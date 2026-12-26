@@ -33,7 +33,7 @@ class MgmtOpsIn(MgmtIn):
         "sales_delivery 销售交付、backlog 在手订单；缺省六段全出",
     )
     idle_days: StrictInt = Field(
-        DEFAULT_IDLE_DAYS, ge=30, le=1095, description="多少天没有出库算呆滞，30 到 1095，缺省 180"
+        DEFAULT_IDLE_DAYS, ge=30, le=1095, description="呆滞判定天数（无出库天数），30 到 1095，缺省 180"
     )
 
     @field_validator("sections")

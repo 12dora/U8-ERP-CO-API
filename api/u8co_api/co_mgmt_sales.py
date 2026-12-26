@@ -101,7 +101,7 @@ def compute_sales(run: MgmtRun, body: MgmtSalesIn, ic: bool = True) -> dict[str,
         by_account[acc]["ic_totals"] = ic_totals_of(found)
         by_account[acc]["concentration"] = account_concentration(body.group_by, found, rows_of(found))
         if found.get("sa_enabled") is False:
-            warnings.append(f"账套 {acc} 没有启用销售管理，销售统计为空")
+            warnings.append(f"账套 {acc} 未启用销售管理，销售统计为空")
     out: dict[str, Any] = {"by_account": by_account, "warnings": warnings, "complete": len(bodies) == len(results)}
     if run.consolidating and out["complete"] and run.group is not None:
         merged = consolidate_sales(run, body, bodies)

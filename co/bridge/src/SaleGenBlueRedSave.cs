@@ -69,7 +69,7 @@ namespace U8Co
             CoRows.Note(item, "GetNegaVouchData " + job.Want.Vouch + " " + Values.Text(ret) + " " + err);
             if (!Values.Flag(ret) || DomRows.RowsOf(doms[0]).Count < 1)
             {
-                throw new BridgeException(409, "u8_rejected", err.Length > 0 ? err : "U8 没有生成红字发票");
+                throw new BridgeException(409, "u8_rejected", err.Length > 0 ? err : "U8 未生成红字发票");
             }
             List<object> rows = DomRows.RowsOf(doms[1]);
             if (rows.Count > 0)
@@ -181,7 +181,7 @@ namespace U8Co
                 string no = SoSave.VoucherNo(co, doms, ctx.Item, "cSBVCode");
                 if (no.Length == 0)
                 {
-                    throw new BridgeException(409, "u8_rejected", "没有生成发票号");
+                    throw new BridgeException(409, "u8_rejected", "未生成发票号");
                 }
                 SoDom.SetAttr(doms[0], "cSBVCode", no);
                 SoDom.SetAttr(doms[0], "sbvid", "");

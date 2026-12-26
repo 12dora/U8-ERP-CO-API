@@ -43,7 +43,7 @@ CREATE_HELP = (
 )
 DELETE_SUMMARY = "删除票据"
 DELETE_HELP = (
-    "删除登记后还没有处理的票据，连同登记生成的收款单（应付票据为付款单）。"
+    "删除登记后尚未处理的票据，连同登记生成的收款单（应付票据为付款单）。"
     "应付票据默认关闭且只对测试账套开放。"
 )
 
@@ -95,7 +95,7 @@ class CoNoteCreateIn(CoAuth):
         None,
         min_length=1,
         max_length=40,
-        description="票据科目（末级）；省略取基本科目 pjkm，应付票据在 pjkm 没有设置时必填",
+        description="票据科目（末级）；省略时取基本科目 pjkm，应付票据在 pjkm 未设置时必填",
     )
     digest: str | None = Field(None, min_length=1, max_length=120, description="摘要；收款单摘要省略为「票据登记」")
     sub_start: StrictInt | None = Field(

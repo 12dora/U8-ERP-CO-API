@@ -275,7 +275,7 @@ namespace U8Co
         {
             if (receiptId <= 0)
             {
-                return "U8 没有返回新收付款单的主键";
+                return "U8 未返回新收付款单的主键";
             }
             string no = plan.Ask.NoteNo;
             string coId = NoteSplit.CoId(no, plan.Ask.SubStart, plan.Ask.SubEnd);
@@ -321,7 +321,7 @@ namespace U8Co
             string why = NoteSplit.RangeRefusal(NotesProcSql.Avail(conn, note.Link), note);
             if (why.Length > 0)
             {
-                return "票据 " + note.Code + " " + why + "，没有删除";
+                return "票据 " + note.Code + " " + why + "，未删除";
             }
             GlSql.Exec(conn, DropAvailSql, new object[] { note.Link });
             GlSql.Exec(conn, DropDepositSql, new object[] { note.Link });
@@ -329,15 +329,15 @@ namespace U8Co
             GlSql.Exec(conn, DropNoteSql, new object[] { note.Id, note.Link, note.CloseId });
             if (Rows.Scalar(conn, LeftSql, new object[] { note.Id }) != "0")
             {
-                return "票据状态已变化（已处理、换票或收付款单关联改变），没有删除";
+                return "票据状态已变化（已处理、换票或收付款单关联改变），未删除";
             }
             if (Rows.Scalar(conn, LeftAvailSql, new object[] { note.Link }) != "0")
             {
-                return "票据的可用子票区间没有删干净，没有删除";
+                return "票据的可用子票区间未全部删除";
             }
             if (Rows.Scalar(conn, LeftReceiptSql, LeftReceiptArgs(note)) != "0")
             {
-                return "仍有以该票据为来源的收付款单，没有删除";
+                return "仍有以该票据为来源的收付款单，未删除";
             }
             return "";
         }

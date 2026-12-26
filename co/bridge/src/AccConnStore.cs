@@ -16,7 +16,7 @@ namespace U8Co
     {
         public const string NoMaintenanceSeedHint = "需先有一次 U8 登录";
         public const string NoSysAdminSeedHint = "请确认 U8 应用服务器数据库登录具备 sysadmin 权限";
-        public const string NeedLoginForSysAdminHint = "账套维护需要 sysadmin，配置了 sql.json 时只能用它的登录；要用账套维护就删去 sql.json";
+        public const string NeedLoginForSysAdminHint = "账套维护需要 sysadmin，配置了 sql.json 时仅使用其登录；需使用账套维护时请删除 sql.json";
         internal const int ProbeTimeoutSeconds = 10;
         const int MaintenanceConnectTimeoutSeconds = 15;
         // 同一账套的年度库里排在最前的是当前年度库。

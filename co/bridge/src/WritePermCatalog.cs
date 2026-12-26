@@ -79,7 +79,7 @@ namespace U8Co
             object[] rows = root == null ? null : Value(root, "operations") as object[];
             if (rows == null || !SchemaName.Equals(Value(root, "schema")) || !SchemaVersion.Equals(Value(root, "version")))
             {
-                throw Bad("schema、version 或 operations 不对");
+                throw Bad("schema、version 或 operations 无效");
             }
             Dictionary<string, PermNeed[]> map = new Dictionary<string, PermNeed[]>(StringComparer.Ordinal);
             for (int i = 0; i < rows.Length; i++)
@@ -136,14 +136,14 @@ namespace U8Co
                 Dictionary<string, object> group = groups[i] as Dictionary<string, object>;
                 if (group == null || string.IsNullOrEmpty(Value(group, "from") as string))
                 {
-                    throw Bad(id + " 的 u8 项没有写出处 from");
+                    throw Bad(id + " 的 u8 项未填写出处 from");
                 }
                 string[] auths = Texts(id, Value(group, "any"));
                 for (int j = 0; j < auths.Length; j++)
                 {
                     if (!AuthPattern.IsMatch(auths[j]))
                     {
-                        throw Bad(id + " 的功能 id 写法不对：" + auths[j]);
+                        throw Bad(id + " 的功能 id 格式无效：" + auths[j]);
                     }
                 }
                 needs.Add(new PermNeed(auths, PermNeed.U8, Subtype(id, group)));

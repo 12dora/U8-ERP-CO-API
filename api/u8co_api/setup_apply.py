@@ -115,7 +115,7 @@ def _events(writer: Writer, plan: Plan) -> None:
         if plan.push_url:
             use_push(config, plan.push_url, found.events_view(PUSH_SECRET))
     except (ValueError, AttributeError, TypeError):
-        raise SetupError(f"现有的 {found.events_config} 不是合法的配置，改好后再运行") from None
+        raise SetupError(f"现有 {found.events_config} 配置无效，请修正后再运行") from None
     if found.runtime != COMPOSE:
         config.setdefault("state_path", found.path("data", "events-state.sqlite3"))
     if plan.push:

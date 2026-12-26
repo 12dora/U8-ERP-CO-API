@@ -60,7 +60,7 @@ $BridgeFiles = @("u8co-bridge.exe", "u8co-bridge.exe.config")
 function Write-Rollback {
     Write-Host "回滚：以管理员运行 uninstall.ps1（-Root、-ServiceName 与安装时相同）"
     Write-Host ("  或：Stop-Service " + $ServiceName + "; sc.exe delete " + $ServiceName)
-    Write-Host "  netsh http delete urlacl url=<config.json 里的 listenPrefix>"
+    Write-Host "  netsh http delete urlacl url=<config.json 中的 listenPrefix>"
     Write-Host ("  Remove-NetFirewallRule -Name '" + $ServiceName + "'（分组 " + $FirewallGroup + "）")
     Write-Host "  config.json 与 secret.hex 默认保留，避免调用方的密钥对不上"
 }
@@ -87,10 +87,10 @@ function Assert-SiteParams([string[]]$Clients, [string[]]$Accounts) {
     if ($U8Server -match '[\s"'';<>&|]') { throw "-U8Server 不能含空白、引号、分号等字符" }
     if ($Clients.Count -eq 0) { throw "首次安装必须给 -AllowedClients（允许调用桥的来源 IP，逗号分隔）" }
     foreach ($item in $Clients) {
-        if (-not (Test-ClientIp $item)) { throw ("-AllowedClients 只能写单个 IP 的规范写法：" + $item) }
+        if (-not (Test-ClientIp $item)) { throw ("-AllowedClients 仅可填写单个 IP 的规范格式：" + $item) }
     }
     Assert-AccountCodes $Accounts "-AllowedAccounts"
-    if ($ListenHost -notmatch '^(\+|\*|[A-Za-z0-9.\-]+)$') { throw "-ListenHost 只能是 +、* 或主机名/IP" }
+    if ($ListenHost -notmatch '^(\+|\*|[A-Za-z0-9.\-]+)$') { throw "-ListenHost 仅可为 +、* 或主机名/IP" }
 }
 
 function New-ConfigJson([string[]]$Clients, [string[]]$Accounts, [string[]]$Tests) {
@@ -138,9 +138,9 @@ function Write-DefaultConfig {
     $utf8 = New-Object System.Text.UTF8Encoding $false
     [System.IO.File]::WriteAllText($path, $json.Trim() + "`r`n", $utf8)
     Write-Host "已写入 config.json"
-    if ($accounts.Count -eq 0) { Write-Warn "allowedAccounts 为空，所有账套的请求都会被拒绝。需要时编辑 config.json 后重跑本脚本" }
+    if ($accounts.Count -eq 0) { Write-Warn "allowedAccounts 为空，所有账套的请求将被拒绝。需要时请编辑 config.json 后重新运行本脚本" }
     if ($tests.Count -gt 0 -and -not $EnableReplicatedWrites) {
-        Write-Host "提示: 未给 -EnableReplicatedWrites，第二级写入一律 403 feature_disabled；需要时在 config.json 设 enableReplicatedWrites 为 true 后重跑本脚本"
+        Write-Host "提示: 未指定 -EnableReplicatedWrites，第二级写入一律 403 feature_disabled；需要时请在 config.json 中设 enableReplicatedWrites 为 true 后重新运行本脚本"
     }
 }
 
@@ -203,7 +203,7 @@ function Invoke-SignatureCheck {
             Write-Host ("  " + $prop.Name + ": " + [string]$prop.Value.status)
         }
     } catch {
-        Write-Warn ("签名自检没有完成：" + $_.Exception.Message)
+        Write-Warn ("签名自检未完成：" + $_.Exception.Message)
     }
 }
 
@@ -242,9 +242,9 @@ function Restore-Bridge($Programs) {
         [void](Stop-ServiceIfRunning $ServiceName 30)
         Restore-FileState $Programs
         Start-ServiceAndWait $ServiceName 20
-        Write-Host "已换回原来的程序并重新启动"
+        Write-Host "已恢复原程序并重新启动"
     } catch {
-        Write-Warn ("换回原来的程序没有成功：" + $_.Exception.Message)
+        Write-Warn ("恢复原程序失败：" + $_.Exception.Message)
     }
 }
 

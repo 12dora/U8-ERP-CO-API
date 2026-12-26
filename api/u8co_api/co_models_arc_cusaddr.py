@@ -51,7 +51,7 @@ def _check_fields(fields: dict[str, str | bool]) -> None:
         raise ValueError("fields 至少要有一项")
     unknown = sorted(set(fields) - set(FIELD_KEYS))
     if unknown:
-        raise ValueError(f"fields 有不认识的键: {', '.join(unknown)}；可用 {'、'.join(FIELD_KEYS)}")
+        raise ValueError(f"fields 包含未知键: {', '.join(unknown)}；可用 {'、'.join(FIELD_KEYS)}")
     for key, value in fields.items():
         if key == "code":
             _check_code(value)

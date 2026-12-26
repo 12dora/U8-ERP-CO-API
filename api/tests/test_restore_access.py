@@ -127,7 +127,7 @@ def test_a_restore_that_widens_needs_the_flag(tmp_path: Path, capsys) -> None:
     capsys.readouterr()
     assert _run("restore", root, tmp_path, "--in", out, "--inspect") == 0
     shown = capsys.readouterr().out
-    assert "[放宽] 账套 802 加入可访问名单" in shown and "现在已停用或到期，还原后重新可用" in shown
+    assert "[放宽] 账套 802 加入可访问名单" in shown and "当前已停用或到期，还原后将重新启用" in shown
     assert _run("restore", root, tmp_path, "--in", out) == 1
     assert "--confirm-widening" in capsys.readouterr().err
     assert (root / "keys/u8co-keys.json").read_bytes() == disabled and not (root / "backup").exists()
@@ -186,7 +186,7 @@ def test_widening_of_keys_and_trust() -> None:
     assert "权限变宽: 写、账套、来源地址" in found[0]
     assert found[1].endswith("调用统计、账套、认证和授权条件")
     assert backup_widening.widening(wide, narrow)[1:] == []
-    assert "还原后接受" in backup_widening.widening(_state(trust=trust(disabled=True)), _state(trust=trust()))[0]
+    assert "还原后将接受" in backup_widening.widening(_state(trust=trust(disabled=True)), _state(trust=trust()))[0]
 
 
 def test_widening_of_the_write_policy() -> None:
@@ -212,12 +212,12 @@ def test_widening_of_the_event_push_address() -> None:
 
     one, two = "https://app.example.com/a", "https://app.example.com/b"
     for before in (None, events(one, "redis"), events(two), "{"):
-        assert found(before, events(one)) == ["事件推送地址与现在的不同，单据内容将发往 https://app.example.com"]
+        assert found(before, events(one)) == ["事件推送地址与当前配置不同，单据内容将发往 https://app.example.com"]
     for before, after in ((events(one), events(one)), (events(one), events(one, "redis")), (events(one), None)):
         assert found(before, after) == []
     hidden = found(None, events("https://u:p@app.example.com:8443/hooks/DEMO-001?token=t"))
-    assert hidden == ["事件推送地址与现在的不同，单据内容将发往 https://app.example.com:8443"]
-    assert "写法不对" in found(None, events("http://["))[0]
+    assert hidden == ["事件推送地址与当前配置不同，单据内容将发往 https://app.example.com:8443"]
+    assert "地址格式无效" in found(None, events("http://["))[0]
 
 
 def test_the_push_address_is_read_like_the_event_service_reads_it() -> None:
@@ -225,7 +225,7 @@ def test_the_push_address_is_read_like_the_event_service_reads_it() -> None:
     new = json.dumps(document)
     assert managed_dir.push_settings(new.encode("utf-8")) == {"url": "https://app.example.com/a"}
     assert backup_widening.widening(_state(), _state(events=new)) == [
-        "事件推送地址与现在的不同，单据内容将发往 https://app.example.com"
+        "事件推送地址与当前配置不同，单据内容将发往 https://app.example.com"
     ]
 
 
@@ -356,5 +356,5 @@ def test_a_backup_without_a_key_file_restores_an_empty_list(tmp_path: Path, caps
     out.write_bytes(backup_file.pack(replace(loaded, parts=(part,)), PASSWORD))
     capsys.readouterr()
     assert _run("restore", root, tmp_path, "--in", str(out)) == 0
-    assert "还原成空名单" in capsys.readouterr().out
+    assert "将还原为空名单" in capsys.readouterr().out
     assert (root / "keys/u8co-keys.json").read_bytes() == managed_dir.EMPTY_KEYS

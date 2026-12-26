@@ -17,7 +17,7 @@ namespace U8Co
         public const string Path = "/u8co/v1/vouchers/" + Op;
         public const string LineKey = "line_id";
         public const string PeriodCode = "period_closed";
-        public const string NoBins = "单据没有指定货位";
+        public const string NoBins = "单据未指定货位";
         public const string ClosedText = "库存已结账的月份不能取消货位";
         public const string LineRefused = "U8 拒绝取消该行货位（货位结存不允许为负）";
         public const string Mismatch = "U8 取消货位的结果与请求不一致";

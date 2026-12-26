@@ -94,7 +94,7 @@ namespace U8Co
             if (rd.Length == 0)
             {
                 throw BridgeException.BadField("head.crdcode", "必须指定收发类别")
-                    .WithHint("采购类型没有设置收发类别，请在请求里给 crdcode");
+                    .WithHint("采购类型未设置收发类别，请在请求中提供 crdcode");
             }
             return rd;
         }

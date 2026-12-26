@@ -134,7 +134,7 @@ namespace U8Co
             target.Num = CoRows.Col(row, "num");
             if (!StockUnits.Dec(CoRows.Col(row, "qty"), out target.Qty))
             {
-                throw new BridgeException(409, "u8_rejected", "读不到明细行数量，货位没有保存");
+                throw new BridgeException(409, "u8_rejected", "未能读取明细行数量，货位未保存");
             }
             StockPosReq.RequireSum(recs, target.Qty, at);
             StockPosReq.RequireSame(recs, delegate(string name) { return CoRows.Col(row, name); }, at);

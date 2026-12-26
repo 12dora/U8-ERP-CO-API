@@ -38,7 +38,7 @@ namespace U8Co.ServiceHost
             catch (Exception ex)
             {
                 // 服务账户不一定能写事件日志，原因同时记入服务日志。
-                _log.Host(_spec.ProcessTitle + "没有启动：" + ex.Message);
+                _log.Host(_spec.ProcessTitle + "启动失败：" + ex.Message);
                 _log.Dispose();
                 throw;
             }

@@ -94,7 +94,7 @@ def _load_connection(path: str, password_file: str, asker: Asker) -> connect_fil
             if attempt == _PASSWORD_TRIES:
                 raise
             print(exc)
-    raise SetupError("连接文件打不开")
+    raise SetupError("无法打开连接文件")
 
 
 def _bridge_url(args: argparse.Namespace, given, env: dict, asker: Asker) -> str:
@@ -103,7 +103,7 @@ def _bridge_url(args: argparse.Namespace, given, env: dict, asker: Asker) -> str
     url = url.rstrip("/")
     problem = bridge_url_error(url)
     if problem:
-        raise SetupError(f"桥地址不对: {problem}")
+        raise SetupError(f"桥地址无效: {problem}")
     return url
 
 
@@ -155,12 +155,12 @@ def _check_retained(found: Layout, env: dict, accounts: tuple[str, ...], read_on
     try:
         parse_exceptions(env.get("U8CO_READONLY_EXCEPTIONS", ""), read_only)
     except SystemExit as exc:
-        raise SetupError(f"{exc}。先改好 U8CO_READONLY_EXCEPTIONS，再改账套") from None
+        raise SetupError(f"{exc}。请先修正 U8CO_READONLY_EXCEPTIONS，再修改账套") from None
     routed = managed_dir.routes(found, env, managed_dir.reader(found))
     named = [acc for row in routed for acc in row.get("accounts") or () if isinstance(acc, str)]
     dropped = sorted(set(named) - set(accounts))
     if dropped:
-        raise SetupError(f"分流桥路由里还有账套 {'、'.join(dropped)}：先改 {managed_dir.ROUTES} 指向的文件，再改账套")
+        raise SetupError(f"分流桥路由中仍包含账套 {'、'.join(dropped)}：请先修改 {managed_dir.ROUTES} 指向的文件，再修改账套")
 
 
 def _listen(args: argparse.Namespace, env: dict, runtime: str, asker: Asker) -> tuple[str, int]:
@@ -268,7 +268,7 @@ def _first_key(plan: Plan, args, found: Layout, asker: Asker) -> tuple[str, tupl
     raw = args.key_permissions or (asker.text("密钥权限（read,write,mgmt）", "read") if not args.key_name else "read")
     levels = tuple(item.strip() for item in raw.split(",") if item.strip())
     if not levels or set(levels) - set(LEVELS):
-        raise SetupError("密钥权限只能从 read、write、mgmt 里选")
+        raise SetupError("密钥权限仅可从 read、write、mgmt 中选择")
     return name, levels
 
 

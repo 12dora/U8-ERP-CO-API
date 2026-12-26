@@ -48,7 +48,7 @@ namespace U8Co
                     && SameText(one.Batch, spec.Batch))
                 {
                     throw BridgeException.BadField(FieldPath.Item("lines", spec.At) + ".source_line_id",
-                        "同一发货行、同一批号分到多个货位时只能写一行，把全部货位写进 positions");
+                        "同一发货行、同一批号分到多个货位时只能写一行，请将全部货位写入 positions");
                 }
             }
         }

@@ -35,7 +35,7 @@ def _unavailable(
 def _content(read: managed_dir.Read, rel: str) -> bytes:
     data = read(rel)
     if data is None:
-        raise SetupError(f"读不到 {rel}")
+        raise SetupError(f"无法读取 {rel}")
     return data
 
 
@@ -104,7 +104,7 @@ def _standard_directories(writer: Writer) -> None:
         try:
             writer.directory(path, mode, owner)
         except SetupError as exc:
-            print(f"警告：文件已还原，目录属主和权限没有设好: {exc}")
+            print(f"警告：文件已还原，但目录属主和权限未设置成功: {exc}")
 
 
 def apply(
@@ -128,7 +128,7 @@ def apply(
     except secure_files.NotRestored as exc:
         raise SetupError(f"还原失败: {exc}") from None
     except (OSError, SetupError) as exc:
-        raise SetupError(f"还原失败，已放回原来的文件: {exc}") from None
+        raise SetupError(f"还原失败，已恢复原文件: {exc}") from None
     _standard_directories(writer)
     for path in left:
         print(f"警告：旧文件没能删除，请手工删除: {path}")

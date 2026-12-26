@@ -190,7 +190,7 @@ namespace U8Co
             co.Push(doms[2], doms[3]);
             if (co.RowCount() < 1)
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有接收表体行");
+                throw new BridgeException(409, "u8_rejected", "U8 未接收表体行");
             }
             QmRejTpl.Require(conn, job.Spec.Vt, doms[2], doms[3], QmOthReq.TplAsk(job.Spec.CodeColumn));
         }

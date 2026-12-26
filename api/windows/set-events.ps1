@@ -38,12 +38,12 @@ $script:Applied = $false
 function Set-PushChanges($Config, $Given, $Files) {
     $key = $Given.PushSecret
     if ($NewPushSecret) {
-        if ($key -ne "") { Stop-Script "invalid" "-NewPushSecret 不能与设置文件的 push_secret 同时给" }
+        if ($key -ne "") { Stop-Script "invalid" "-NewPushSecret 不能与设置文件的 push_secret 同时指定" }
         $key = New-PushSecret
         $script:NewSecret = $key
     }
     if ($Given.PushUrl -eq "" -and $key -eq "") { return }
-    if ([string]$Config.publisher.kind -cne "http") { Stop-Script "invalid" "config.json 的 publisher.kind 不是 http，没有推送地址和签名密钥可改" }
+    if ([string]$Config.publisher.kind -cne "http") { Stop-Script "invalid" "config.json 的 publisher.kind 不是 http，无可修改的推送地址和签名密钥" }
     if ($Given.PushUrl -ne "") {
         Set-EventsPushUrl $Config $Given.PushUrl
         "push_url"
@@ -59,7 +59,7 @@ function Set-GivenChanges($Config, $Files) {
     $given = Read-EventsSettings $SettingsFile $PushUrl
     $removed = Split-List $RemoveAccounts
     Assert-AccountCodes $removed "-RemoveAccounts"
-    foreach ($row in $given.Accounts) { if ($removed -ccontains $row.acc) { Stop-Script "invalid" ("账套 " + $row.acc + " 同时出现在设置文件和 -RemoveAccounts 里") } }
+    foreach ($row in $given.Accounts) { if ($removed -ccontains $row.acc) { Stop-Script "invalid" ("账套 " + $row.acc + " 同时出现在设置文件和 -RemoveAccounts 中") } }
     Set-PushChanges $Config $given $Files
     Set-EventsAccounts $Config $given.Accounts $Files
     if ($removed.Count -gt 0) { Remove-EventsAccounts $Config $removed $Files }
@@ -91,7 +91,7 @@ function Update-Events {
     $config = Read-EventsConfig
     $files = [ordered]@{}
     $changed = [string[]]@(Set-GivenChanges $config $files)
-    if ($changed.Count -eq 0) { Stop-Script "invalid" "没有要改的内容" }
+    if ($changed.Count -eq 0) { Stop-Script "invalid" "无待修改内容" }
     $files["config\config.json"] = ConvertTo-EventsText $config
     $running = (Get-Service -Name $ServiceName).Status -eq "Running"
     Set-Events $files $running
@@ -101,7 +101,7 @@ function Update-Events {
     $script:Result["restarted"] = $running
     $script:Result["health_url"] = Get-EventsHealthUrl $config
     Write-Host "事件推送服务的设置已更新"
-    if (-not $running) { Write-Warn "事件推送服务没有在运行，未启动" }
+    if (-not $running) { Write-Warn "事件推送服务未运行，未启动" }
 }
 
 # 日志关闭之后执行：生成的签名密钥不进日志。
@@ -109,7 +109,7 @@ function Write-NewSecret {
     if ($script:NewSecret -eq "" -or -not $script:Applied) { return }
     $script:Result["push_secret"] = $script:NewSecret
     if ($Json) { return }
-    Write-Host "新的签名密钥，接收方要换成它："
+    Write-Host "新的签名密钥，接收方须更新为该密钥："
     Write-Host ("  " + $script:NewSecret)
 }
 

@@ -49,7 +49,7 @@ namespace U8Co
             {
                 CoRows.Note(ctx.Item, "GlReverse reply year=" + GlReverseReq.Int(reply.Year) + " period="
                     + GlReverseReq.Int(reply.Period) + " no=" + GlReverseReq.Int(reply.No));
-                throw new BridgeException(504, "outcome_unknown", GlReverseBack.Unknown(plan, "U8 没有返回凭证号"));
+                throw new BridgeException(504, "outcome_unknown", GlReverseBack.Unknown(plan, "U8 未返回凭证号"));
             }
             plan.Red.No = reply.No;
             GlReverseBack.Finish(ctx, plan);

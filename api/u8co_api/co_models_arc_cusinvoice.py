@@ -44,11 +44,11 @@ CUSTOMER_INVOICE_COMPANY_ADD_HELP = op_doc(
 )
 
 CUSTOMER_INVOICE_COMPANY_DELETE_HELP = op_doc(
-    "删除客户的一个开票单位，用于回滚新增或清理多余行。expect.bdefault 必填；默认行不能删，须先把默认设到别的行。"
+    "删除客户的一个开票单位，用于回滚新增或清理多余行。expect.bdefault 必填；默认行不可删除，须先将默认设为其他行。"
 )
 
 CUSTOMER_INVOICE_COMPANY_HELP = op_doc(
-    "把客户的某个开票单位设为默认，同客户其余行取消默认。"
+    "将客户的指定开票单位设为默认，同客户其余行取消默认。"
     "expect.bdefault 必填；这一行已是唯一默认时返回 changed=false。"
 )
 

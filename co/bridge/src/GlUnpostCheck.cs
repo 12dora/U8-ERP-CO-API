@@ -46,7 +46,7 @@ namespace U8Co
             List<Dictionary<string, object>> rows = Rows.Query(conn, GlUnpostSql.BatchSql, new object[] { ask.Year }, GlUnpostReq.Max + 1);
             if (rows.Count == 0)
             {
-                throw GlState.Refuse(ask.Year.ToString(CultureInfo.InvariantCulture) + " 年度没有可恢复的记账（GL_mpostcond 为空：本年还没记过账，"
+                throw GlState.Refuse(ask.Year.ToString(CultureInfo.InvariantCulture) + " 年度没有可恢复的记账（GL_mpostcond 为空：本年尚未记账，"
                     + "或最近一次记账已恢复）");
             }
             if (rows.Count > GlUnpostReq.Max)

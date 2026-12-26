@@ -333,13 +333,13 @@ namespace U8Co
                 }
                 if (spec.BodyCloserCol.Length > 0 && spec.WholeWritesLines && !Reached(action, null, after))
                 {
-                    throw new BridgeException(409, "state_mismatch", "U8 没有处理任何行");
+                    throw new BridgeException(409, "state_mismatch", "U8 未处理任何行");
                 }
                 return;
             }
             if (!Reached(action, lineIds, after))
             {
-                throw new BridgeException(409, "state_mismatch", "U8 没有处理任何行");
+                throw new BridgeException(409, "state_mismatch", "U8 未处理任何行");
             }
             if (!Untouched(lineIds, before, after))
             {

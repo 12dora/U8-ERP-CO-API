@@ -135,7 +135,7 @@ namespace U8Co
 
         static string HomeProblem(string dir)
         {
-            return Directory.Exists(dir) ? dir + " 下没有 EAI\\XML\\RsXml，不是 U8 安装目录" : "目录不存在：" + dir;
+            return Directory.Exists(dir) ? dir + " 下缺少 EAI\\XML\\RsXml，不是 U8 安装目录" : "目录不存在：" + dir;
         }
 
         internal static string RegisteredHome(HostFacts facts, Func<SigComp> lookup)

@@ -20,7 +20,7 @@ from u8co_api.openapi_document import describe, describe_with
 from u8co_api.config import Settings, parse_accounts
 from u8co_api.main import AppDeps, create_app
 
-PLACEHOLDER_SERVER = {"url": "https://u8co.example.com", "description": "示例地址，换成你的部署地址"}
+PLACEHOLDER_SERVER = {"url": "https://u8co.example.com", "description": "示例地址，请替换为实际部署地址"}
 PLACEHOLDER_ACCOUNTS = "允许的账套以部署配置为准（环境变量 U8CO_ACCOUNTS）；名单为空时所有业务调用都返回 403。"
 
 

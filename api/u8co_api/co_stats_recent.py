@@ -19,9 +19,9 @@ from u8co_api.errors import default_hint
 
 ENABLE_HINT = "审计按日文件未启用：设置 U8CO_AUDIT_DIR=<目录绝对路径> 后重启服务（Docker 部署在 .env 写 U8CO_AUDIT_DIR=/data/audit）"
 _STATUS = {
-    400: ("bad_request", "请求参数不对"),
+    400: ("bad_request", "请求参数无效"),
     401: ("unauthorized", "访问令牌或调用方密钥无效"),
-    403: ("forbidden", "没有权限或不允许这个操作"),
+    403: ("forbidden", "无权限或不允许此操作"),
     404: ("not_found", "接口、单据或档案不存在"),
     409: ("conflict", "与当前状态冲突"),
     422: ("unprocessable", "请求无法执行"),

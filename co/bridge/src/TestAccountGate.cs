@@ -13,7 +13,7 @@ namespace U8Co
         public const string Hint = "在桥的 config.json 的 testAccounts 里加上这个账套（只加测试账套），重启服务";
         // 开关关闭时消息以此开头，再接调用点原文：账套已在测试账套名单里的调用方也先看到真正的原因。
         public const string FeaturePrefix = "第二级写入未开启：";
-        public const string FeatureHint = "在桥的 config.json 设 enableReplicatedWrites 为 true 并把测试账套加入 testAccounts，重启服务；"
+        public const string FeatureHint = "在桥的 config.json 中设 enableReplicatedWrites 为 true 并将测试账套加入 testAccounts，重新启动服务；"
             + "这类写入复现 U8 界面的 SQL，只用于测试账套";
         public const string OpeningPostText = "期初记账只对配置为测试账套的账套开放";
         public const string OpeningsArapText = "期初单据只对配置为测试账套的账套开放";

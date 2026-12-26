@@ -74,16 +74,16 @@ function Write-BackupSummary($Document, $Differences) {
 
 function Assert-RestoreTarget($Item) {
     if ($Item.name -eq "bridge") {
-        if ($script:BridgeRoot -eq "" -or -not (Assert-LocalBridgeService $BridgeServiceName)) { Stop-Script "invalid" "备份里有桥的部分，本机没有装桥：先安装，或用 -Part Api" }
+        if ($script:BridgeRoot -eq "" -or -not (Assert-LocalBridgeService $BridgeServiceName)) { Stop-Script "invalid" "备份包含桥配置，但本机未安装桥：请先安装，或使用 -Part Api" }
         $installed = Get-BridgeVersion
     } elseif ($Item.name -eq "events") {
-        if (-not (Test-EventsService $EventsServiceName)) { Stop-Script "invalid" "备份里有事件推送服务的部分，本机没有装：先安装，或用 -Part 只还原其他部分" }
+        if (-not (Test-EventsService $EventsServiceName)) { Stop-Script "invalid" "备份包含事件推送服务配置，但本机未安装：请先安装，或使用 -Part 仅还原其他部分" }
         $installed = Get-AppVersion $script:EventsRoot
     } else {
-        if (-not (Test-ApiInstalled)) { Stop-Script "invalid" "备份里有 API 服务的部分，本机没有装 API 服务：先安装，或用 -Part Bridge" }
+        if (-not (Test-ApiInstalled)) { Stop-Script "invalid" "备份包含 API 服务配置，但本机未安装 API 服务：请先安装，或使用 -Part Bridge" }
         $installed = Get-AppVersion $script:RuntimeRoot
     }
-    if (Test-NewerVersion $Item.version $installed) { Stop-Script "invalid" ("备份来自更高版本 " + $Item.version + "，本机是 " + $installed + "，先升级") }
+    if (Test-NewerVersion $Item.version $installed) { Stop-Script "invalid" ("备份来自更高版本 " + $Item.version + "，本机当前版本为 " + $installed + "，请先升级") }
 }
 
 # 要还原的部分。Linux 的备份在这里只能查看。
@@ -93,9 +93,9 @@ function Get-WantedParts($Document) {
 }
 
 function Select-RestoreParts($Document) {
-    if ($Document.platform -ne "windows") { Stop-Script "invalid" "备份来自 Linux，只能在 Linux 上用 u8co-api restore 还原" }
+    if ($Document.platform -ne "windows") { Stop-Script "invalid" "备份来自 Linux，仅可在 Linux 上使用 u8co-api restore 还原" }
     $wanted = Get-WantedParts $Document
-    if ($wanted.Count -eq 0) { Stop-Script "invalid" "备份里没有可还原的部分" }
+    if ($wanted.Count -eq 0) { Stop-Script "invalid" "备份中无可还原的部分" }
     foreach ($item in $wanted) { Assert-RestoreTarget $item }
     return , $wanted
 }
@@ -127,10 +127,10 @@ function Get-BridgeWrites($Item, $Local) {
         if ($file.path -eq "config.json") { $bytes = Edit-BridgeConfig $bytes ([string]$Item.root) $Local }
         $files[[string]$file.path] = $bytes
     }
-    if (-not $files.Contains("config.json")) { Stop-Script "invalid" "备份里没有 config.json" }
+    if (-not $files.Contains("config.json")) { Stop-Script "invalid" "备份中缺少 config.json" }
     $names = Get-BridgeFileNames (ConvertFrom-Json ([System.Text.Encoding]::UTF8.GetString($files["config.json"])))
     foreach ($name in @($files.Keys)) {
-        if ($names -notcontains $name) { Stop-Script "invalid" ("备份里有桥配置之外的文件：" + $name) }
+        if ($names -notcontains $name) { Stop-Script "invalid" ("备份中包含桥配置之外的文件：" + $name) }
         New-Write $script:BridgeRoot $name $files[$name]
     }
 }
@@ -186,9 +186,9 @@ function Edit-RoutesFile([byte[]]$Bytes, $Item) {
 }
 
 function Get-ApiWrites($Item) {
-    if (@($Item.files | Where-Object { $_.path -eq "config/api.env" }).Count -eq 0) { Stop-Script "invalid" "备份里没有 api.env" }
+    if (@($Item.files | Where-Object { $_.path -eq "config/api.env" }).Count -eq 0) { Stop-Script "invalid" "备份中缺少 api.env" }
     foreach ($file in @($Item.files)) {
-        if ([string]$file.path -notmatch '^(config|keys)/') { Stop-Script "invalid" ("备份里有 API 配置之外的文件：" + $file.path) }
+        if ([string]$file.path -notmatch '^(config|keys)/') { Stop-Script "invalid" ("备份中包含 API 配置之外的文件：" + $file.path) }
         $bytes = [Convert]::FromBase64String([string]$file.content)
         if ($file.setting -eq "U8CO_BRIDGE_ROUTES_FILE") { $bytes = Edit-RoutesFile $bytes $Item }
         New-Write $script:RuntimeRoot $file.path $bytes
@@ -202,7 +202,7 @@ function Get-Removals([string]$Base, $Local, $Writes) {
     foreach ($file in @($Local.files)) {
         $path = Assert-UnderRoot $Base (Join-Path $Base $file.path)
         if ($kept -contains $path) { continue }
-        Write-Host ("备份里没有、还原时删除：" + $file.path)
+        Write-Host ("备份中无此文件，还原时删除：" + $file.path)
         [pscustomobject]@{ Root = $Base; Path = $path; Bytes = $null }
     }
 }
@@ -261,7 +261,7 @@ function Test-SecretMatch($Plan) {
     foreach ($side in @($files.Keys)) {
         $secret = Get-PlannedText $Plan.Writes $files[$side]
         if ($null -eq $secret -or $secret.Trim() -ceq $bridge.Trim()) { continue }
-        Write-Warn ("还原后" + $labels[$side] + "的共享密钥与本机桥的不同，调不通桥。还原后执行 " + (Get-RotateCommand $side $path))
+        Write-Warn ("还原后" + $labels[$side] + "的共享密钥与本机桥不一致，无法调用桥。还原后请执行 " + (Get-RotateCommand $side $path))
     }
 }
 
@@ -338,7 +338,7 @@ function Invoke-Restore($Plan) {
 }
 
 function Restore-Config([string]$Source) {
-    if ($Source -eq "") { Stop-Script "invalid" "要用 -In 给出备份文件" }
+    if ($Source -eq "") { Stop-Script "invalid" "须使用 -In 指定备份文件" }
     Assert-ServiceName $BridgeServiceName
     Assert-ServiceName $EventsServiceName
     $password = Get-BackupPassword $PasswordFile
@@ -357,7 +357,7 @@ function Restore-Config([string]$Source) {
     $script:Result["widening"] = $widening
     if ($Inspect) { return }
     $selected = Select-RestoreParts $document
-    if ($widening.Count -gt 0 -and -not $ConfirmWidening) { Stop-Script "confirm_widening" "还原会放宽上面列出的限制，什么都没改；核对后加 -ConfirmWidening" }
+    if ($widening.Count -gt 0 -and -not $ConfirmWidening) { Stop-Script "confirm_widening" "还原将放宽上述限制，未作修改；核对后请加 -ConfirmWidening" }
     Test-SecretMatch $plan
     if ($present.Count -gt 0) { Save-PresentBackup $present $password }
     Invoke-Restore $plan

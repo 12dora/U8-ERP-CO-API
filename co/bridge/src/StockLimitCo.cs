@@ -36,7 +36,7 @@ namespace U8Co
                 {
                     if (StockLimit.RoundOpen(StockMisc.Head(conn, kind, id)))
                     {
-                        throw new BridgeException(409, "u8_rejected", "U8 审核后没有清空本轮的出库单号");
+                        throw new BridgeException(409, "u8_rejected", "U8 审核后未清空本轮的出库单号");
                     }
                 };
                 StockCall.RunAt(ctx, co, at);
@@ -44,7 +44,7 @@ namespace U8Co
             Dictionary<string, object> after = Reread(ctx, kind, id);
             if (after == null || StockLimit.RoundOpen(after))
             {
-                throw CommitReadback.Mismatch("本轮没有结束");
+                throw CommitReadback.Mismatch("本轮未结束");
             }
             return StockMsg.RoundEnded(ctx.Item, kind, id, after);
         }

@@ -39,7 +39,7 @@ function Find-UcrtDir([string]$KitsRoot) {
 function Copy-Ucrt([string]$From, [string]$To) {
     $sets = @([System.IO.Directory]::GetFiles($From, "api-ms-win-crt-*.dll"))
     $base = Join-Path $From "ucrtbase.dll"
-    if (-not [System.IO.File]::Exists($base) -or $sets.Count -eq 0) { throw ("目录里没有完整的 Universal CRT：" + $From) }
+    if (-not [System.IO.File]::Exists($base) -or $sets.Count -eq 0) { throw ("目录中缺少完整的 Universal CRT：" + $From) }
     foreach ($file in (@($base) + $sets | Sort-Object { [System.IO.Path]::GetFileName($_) })) {
         $name = [System.IO.Path]::GetFileName($file)
         [System.IO.File]::Copy($file, (Join-Path $To $name), $true)
@@ -66,7 +66,7 @@ function Read-Requirements([string]$Text) {
             $found.Add([pscustomobject]@{ Name = $Matches[1].ToLowerInvariant(); Version = $Matches[2]; Text = $line })
         } elseif ($line -match '^\s+--hash=' -and $found.Count -gt 0) {
             $found[$found.Count - 1].Text += "`n" + $line
-        } else { throw ("requirements.txt 里有不认识的行：" + $line) }
+        } else { throw ("requirements.txt 包含无法识别的行：" + $line) }
     }
     return $found.ToArray()
 }
@@ -129,7 +129,7 @@ function Copy-WheelLicense([string]$DistInfo, [string]$LicenseDir) {
         [System.IO.File]::Copy($file, (Join-Path $target $name), $true)
         $count++
     }
-    if ($count -eq 0 -or $meta.License -eq "") { throw ("没有找到许可信息：" + $meta.Name) }
+    if ($count -eq 0 -or $meta.License -eq "") { throw ("未找到许可信息：" + $meta.Name) }
     return ($meta.Name + " " + $meta.Version + "  " + $meta.License + "  licenses/" + $meta.Name + "-" + $meta.Version + "/")
 }
 
@@ -143,7 +143,7 @@ function Get-PackageVersion([string]$SitePackages, [string]$Name) {
         $meta = Read-WheelMetadata ([System.IO.File]::ReadAllText((Join-Path $dir "METADATA")))
         if ($meta.Name -eq $Name) { return $meta.Version }
     }
-    throw ("依赖目录里没有 " + $Name)
+    throw ("依赖目录中缺少 " + $Name)
 }
 
 function Write-Utf8([string]$Path, [string]$Text) {

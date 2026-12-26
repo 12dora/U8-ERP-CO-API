@@ -112,7 +112,7 @@ namespace U8Co
             string want = ctx.SalePriceTaxed;
             if (want.Length == 0)
             {
-                NoteOnce(ctx, ref ctx.SaleTaxNotedOption, "账套销售选项 SA.bSalePrice 读不到或认不出，未写 " + Name);
+                NoteOnce(ctx, ref ctx.SaleTaxNotedOption, "账套销售选项 SA.bSalePrice 未能读取或无效，未写入 " + Name);
                 return;
             }
             List<string> names = schema ?? SchemaOf(ctx, bodyDom);

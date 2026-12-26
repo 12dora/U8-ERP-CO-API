@@ -77,7 +77,7 @@ namespace U8Co
             Locate(ctx, plan, saver, before);
             if (plan.BillId <= 0 || plan.BillCode.Length == 0)
             {
-                return "U8 保存了退回生成的" + bill + "，但找不到唯一的一张";
+                return "U8 已保存退回生成的" + bill + "，但未找到唯一记录";
             }
             if (plan.BillCode.Length > CodeMax)
             {
@@ -86,7 +86,7 @@ namespace U8Co
             DocMark.Created(conn, saver.Kind, plan.BillId, plan.BillCode);
             if (!NotesProcReturnSql.Stamp(conn, plan))
             {
-                return bill + " " + plan.BillCode + " 的处理标记、审核列没有写上";
+                return bill + " " + plan.BillCode + " 的处理标记、审核列未写入";
             }
             NotesProcReturnSql.InsertDetail(conn, plan);
             return null;

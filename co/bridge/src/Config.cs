@@ -483,7 +483,7 @@ namespace U8Co
             if (extra.Count > 0)
             {
                 extra.Sort(StringComparer.Ordinal);
-                throw Error("配置项 " + ConfigKey + " 里有不认识的键 '" + extra[0] + "'；可用的键："
+                throw Error("配置项 " + ConfigKey + " 包含无法识别的键 '" + extra[0] + "'；可用的键："
                     + string.Join(", ", Keys));
             }
         }

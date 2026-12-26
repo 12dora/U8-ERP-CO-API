@@ -165,7 +165,7 @@ namespace U8Co
         {
             if (state == null)
             {
-                throw new BridgeException(500, "internal", "幂等台账写入后读不到行");
+                throw new BridgeException(500, "internal", "幂等台账写入后未能读取记录");
             }
             return state;
         }

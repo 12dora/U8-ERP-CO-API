@@ -23,13 +23,13 @@ _INV = "存货编码，1 到 20 个，每个 1 到 60 个字符"
 
 CLOSE_CHECK_SUMMARY = "月末结账检查"
 CLOSE_CHECK_DOC = op_doc(
-    "查某个会计期间各模块是否已结账，以及没结账的模块还有多少单据挡着结账（未审核、未记账、未制单等），每项最多给 5 个示例单号。"
+    "查询指定会计期间各模块的结账状态，以及未结账模块的阻断单据数量（未审核、未记账、未制单等），每项最多返回 5 个示例单号。"
     "只读，期间缺省取登录月份。"
 )
 
 IA_ANOMALIES_SUMMARY = "存货核算检查"
 IA_ANOMALIES_DOC = op_doc(
-    "列出暂估未回冲的采购入库行和存货核算还没记账的库存单据行，不分页，两张清单各按 limit 截断。"
+    "列出暂估未回冲的采购入库行和存货核算尚未记账的库存单据行，不分页，两张清单各按 limit 截断。"
     "billed_qty 取查询时的开票状态，不是期末当天的。"
 )
 
@@ -84,7 +84,7 @@ class CloseCheckOut(_Out):
     )
     checks: list[dict[str, Any]] | None = Field(
         None,
-        description="还没结账的模块相关的检查项：module（模块代码）、item（检查项）、count（单据张数，0 也列出）、"
+        description="未结账模块相关的检查项：module（模块代码）、item（检查项）、count（单据张数，0 也列出）、"
         "samples（最多 5 个示例单号，pl_not_transferred 为科目编码）",
     )
 

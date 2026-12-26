@@ -51,7 +51,7 @@ namespace U8Co
                 // 组里第一个单位就是主计量单位，换算率 1。
                 if (main == "0" || (rate != null && Rate(rate) != 1m))
                 {
-                    throw ArcReq.Bad("计量单位组 " + group + " 还没有主计量单位：第一个单位必须是主计量单位（main_flag=1、changerate=1）", "fields.main_flag");
+                    throw ArcReq.Bad("计量单位组 " + group + " 暂无主计量单位：第一个单位必须是主计量单位（main_flag=1、changerate=1）", "fields.main_flag");
                 }
                 ArcGuard.Put(bag, req, "main_flag", "1");
                 ArcGuard.Put(bag, req, "changerate", "1");

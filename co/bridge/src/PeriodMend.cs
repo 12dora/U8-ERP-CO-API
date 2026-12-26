@@ -138,11 +138,11 @@ namespace U8Co
             int first = m.FirstOpen(mod, year);
             if (first != period)
             {
-                return "上一期间还没结账（" + N(year) + " 年第一个未结账期间是 " + N(first) + " 期）";
+                return "上一期间尚未结账（" + N(year) + " 年第一个未结账期间是 " + N(first) + " 期）";
             }
             if (period == 1 && m.Has(year - 1, 12) && !m.Closed(mod, year - 1, 12))
             {
-                return "上一期间还没结账（" + N(year - 1) + " 年 12 期未结账）";
+                return "上一期间尚未结账（" + N(year - 1) + " 年 12 期未结账）";
             }
             return null;
         }
@@ -152,7 +152,7 @@ namespace U8Co
         {
             if (!m.Closed(mod, year, period))
             {
-                return "该期间还没结账";
+                return "该期间尚未结账";
             }
             if (m.LaterClosed(mod, year, period))
             {
@@ -170,7 +170,7 @@ namespace U8Co
                 {
                     if (started[other] && !m.Closed(other, year, period))
                     {
-                        return PeriodModules.Title(other) + "本期还没结账，请先结账（" + PeriodModules.OrderText + "）";
+                        return PeriodModules.Title(other) + "本期尚未结账，请先结账（" + PeriodModules.OrderText + "）";
                     }
                 }
                 return null;

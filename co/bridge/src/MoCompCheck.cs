@@ -169,7 +169,7 @@ namespace U8Co
             {
                 if (run.Ops[i].IsAdd && run.Ops[i].NewId == 0)
                 {
-                    bad.Add("新增子件 " + run.Ops[i].InvCode + " 没有写入");
+                    bad.Add("新增子件 " + run.Ops[i].InvCode + " 未写入");
                 }
             }
         }

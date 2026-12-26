@@ -81,13 +81,13 @@ namespace U8Co
             plan.NoteKm = ask.NoteKm.Length > 0 ? ask.NoteKm : basic;
             if (plan.NoteKm.Length == 0)
             {
-                throw State(side + "款管理没有设置票据科目（基本科目 pjkm），请在 U8 客户端设置，或在 note_km 里给出票据科目");
+                throw State(side + "款管理未设置票据科目（基本科目 pjkm），请在 U8 客户端设置，或在 note_km 中提供票据科目");
             }
             NoteKmFree(conn, ask.NoteKm, basic, year);
             plan.CtrlKm = ask.Km.Length > 0 ? ask.Km : NotesRegSql.Km(conn, ask.Flag, "kzkm", year, plan.Currency);
             if (plan.CtrlKm.Length == 0)
             {
-                throw State(side + "款管理没有设置" + side + "科目（基本科目 kzkm），请在 U8 客户端设置，或在 km 里给出"
+                throw State(side + "款管理未设置" + side + "科目（基本科目 kzkm），请在 U8 客户端设置，或在 km 里给出"
                     + NotesReg.CloseTitle(ask.Flag) + "表体科目");
             }
         }

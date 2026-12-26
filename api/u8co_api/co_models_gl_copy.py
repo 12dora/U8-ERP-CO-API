@@ -8,7 +8,7 @@ from u8co_api.co_models_dry import DryRunFlag
 from u8co_api.co_models_gl import DATE, PASS, GlKeyIn, Scalar, Sign
 
 GL_COPY_HELP = (
-    "把一张凭证的分录复制成新的总账手工凭证，copies 可一次复制多份，源凭证不变。源凭证所在月份已结账时必须给新的 "
+    "将一张凭证的分录复制为新的总账手工凭证，copies 可一次复制多份，源凭证不变。源凭证所在月份已结账时必须提供新的 "
     "voucher_date；新凭证未审核、未记账。"
 )
 

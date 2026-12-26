@@ -184,7 +184,7 @@ namespace U8Co
             Dictionary<string, object> rule = Rows.One(conn, RuleSql, new object[] { ask.Card });
             if (rule == null)
             {
-                throw new BridgeException(409, "code_auto_only", "读不到" + ask.Spec[4] + "的编号规则，不能指定单号");
+                throw new BridgeException(409, "code_auto_only", "未能读取" + ask.Spec[4] + "的编号规则，不能指定单号");
             }
             if (!Manual(CoRows.Col(rule, "hand"), CoRows.Col(rule, "redo")))
             {

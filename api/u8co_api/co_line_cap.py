@@ -51,6 +51,6 @@ def warn_if_cap_differs(bridge: Any, api_cap: int = VOUCHER_LINES_MAX, timeout: 
     features = meta.get("features") if isinstance(meta, dict) else None
     bridge_cap = features.get("max_lines") if isinstance(features, dict) else None
     if type(bridge_cap) is int and bridge_cap != api_cap:
-        _log.warning("API 单据行数上限 U8CO_MAX_LINES=%d 与桥 maxLines=%d 不一致，请保持两边配置一致", api_cap, bridge_cap)
+        _log.warning("API 单据行数上限 U8CO_MAX_LINES=%d 与桥 maxLines=%d 不一致，请保持双方配置一致", api_cap, bridge_cap)
         return True
     return False

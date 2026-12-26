@@ -55,10 +55,10 @@ namespace U8Co
         {
             Dictionary<string, object> both = Rule("create", So);
             both["operators"] = new object[] { "op009" };
-            ExpectError("roc both", both, "恰好写 operators 或 callers 之一");
+            ExpectError("roc both", both, "仅可指定 operators 或 callers 之一");
             Dictionary<string, object> neither = Rule("create", So);
             neither.Remove("callers");
-            ExpectError("roc neither", neither, "恰好写 operators 或 callers 之一");
+            ExpectError("roc neither", neither, "仅可指定 operators 或 callers 之一");
             ExpectError("roc empty", WithCallers(Rule("create", So), new object[0]), "不能为空");
             ExpectError("roc dup", WithCallers(Rule("create", So), new object[] { App, App }), "重复");
             string[] bad = new string[] { "sha256", "1app", "app-a:x", "app x", "", new string('c', 64), "客户" };

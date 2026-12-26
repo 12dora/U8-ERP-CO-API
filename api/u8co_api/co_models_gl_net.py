@@ -15,7 +15,7 @@ from u8co_api.co_models_dry import DryRunFlag
 from u8co_api.co_models_gl import PASS, Scalar
 
 GL_COMPACT_HELP = (
-    "把一个期间未记账凭证的断号重新连续编号（同 U8「凭证整理」），已记账凭证的号码不动。默认关闭，"
+    "将一个期间未记账凭证的断号重新连续编号（同 U8「凭证整理」），已记账凭证的号码不变。默认关闭，"
     "仅对测试账套开放；没有反向操作，一次改号超过 2000 张时 409。"
 )
 
@@ -46,7 +46,7 @@ class GlCompactIn(CoAuth):
 class GlCompactSignOut(BaseModel):
     model_config = PASS
     sign: Scalar = Field(None, description="凭证类别字")
-    renumbered: Scalar = Field(None, description="改了号的凭证张数")
+    renumbered: Scalar = Field(None, description="已重排编号的凭证张数")
     last_no: Scalar = Field(None, description="整理后该类别未记账凭证的最大号")
 
 

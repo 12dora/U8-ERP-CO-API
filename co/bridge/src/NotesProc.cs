@@ -112,7 +112,7 @@ namespace U8Co
             string no = NotesProcSql.Number(conn, plan.Op, plan.Flag);
             if (!NotesProcRule.NoValid(plan.Op, plan.Flag, no))
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有给出有效的处理号（Ap_Proc_CancelNo 返回 " + (no ?? "空") + "）");
+                throw new BridgeException(409, "u8_rejected", "U8 未返回有效的处理号（Ap_Proc_CancelNo 返回 " + (no ?? "空") + "）");
             }
             if (NotesProcSql.Used(conn, plan.Style, no))
             {
@@ -150,11 +150,11 @@ namespace U8Co
         {
             if (NotesProcSql.SubRows(conn, plan.Style, plan.CancelNo) != 1)
             {
-                return "票据处理记录数不对";
+                return "票据处理记录数不符";
             }
             if (TransferSql.CountRows(conn, plan.Flag, plan.Style, plan.CancelNo) != (plan.Return ? 2 : 1))
             {
-                return (plan.Flag == "AP" ? "应付" : "应收") + "往来明细的处理行数不对";
+                return (plan.Flag == "AP" ? "应付" : "应收") + "往来明细的处理行数不符";
             }
             if (plan.Return && NotesProcReturnSql.BillRows(conn, plan) != 2)
             {
@@ -162,7 +162,7 @@ namespace U8Co
             }
             if (plan.Endorse && TransferSql.CountRows(conn, "AP", plan.Style, plan.CancelNo) != NotesProcEndorse.ApRows(plan))
             {
-                return "应付往来明细的处理行数不对";
+                return "应付往来明细的处理行数不符";
             }
             return null;
         }

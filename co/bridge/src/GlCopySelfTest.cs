@@ -178,7 +178,7 @@ namespace U8Co
         {
             BridgeException conflict = GlCopy.Partial(new BridgeException(409, "state_mismatch", "制单序时控制"), Made(), 3, Target());
             Expect("partial 409", conflict.Status == 409 && conflict.Code == "state_mismatch");
-            Expect("partial 409 text", conflict.Message.StartsWith("第 3 份没有生成（制单序时控制）", StringComparison.Ordinal)
+            Expect("partial 409 text", conflict.Message.StartsWith("第 3 份未生成（制单序时控制）", StringComparison.Ordinal)
                 && conflict.Message.Contains("付 字 20、21 号"));
             Expect("partial detail head", conflict.Detail != null && conflict.Detail["period"].Equals(2)
                 && conflict.Detail["sign"].Equals("付"));
@@ -197,7 +197,7 @@ namespace U8Co
                 && unknown.Message.Contains("20、21"));
             BridgeException inner = GlCopy.Partial(new BridgeException(500, "internal", "第 3 份保存时出现内部错误，结果不明"),
                 Made(), 3, Target());
-            Expect("partial 500", inner.Status == 500 && inner.Message.Contains("20、21") && !inner.Message.Contains("没有生成"));
+            Expect("partial 500", inner.Status == 500 && inner.Message.Contains("20、21") && !inner.Message.Contains("未生成"));
         }
 
         static void CheckRegistered()

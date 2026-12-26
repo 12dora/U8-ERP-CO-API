@@ -83,7 +83,7 @@ def default_as_of(fiscal_year: int, period: int) -> str:
 
 
 class MgmtArapIn(MgmtIn):
-    side: ArapSide = Field("both", description="ar 应收、ap 应付、both 两边（缺省）")
+    side: ArapSide = Field("both", description="ar 应收、ap 应付、both 双向（缺省）")
     as_of: str | None = Field(
         None,
         pattern=DATE,

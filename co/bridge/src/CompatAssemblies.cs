@@ -120,7 +120,7 @@ namespace U8Co
             for (int i = 0; i < all.Count; i++)
             {
                 string path = Resolve(all[i]);
-                items[all[i].File] = path == null ? CompatFacts.Missing("找不到文件") : CompatFacts.OfBinary(path);
+                items[all[i].File] = path == null ? CompatFacts.Missing("未找到文件") : CompatFacts.OfBinary(path);
             }
             return items;
         }

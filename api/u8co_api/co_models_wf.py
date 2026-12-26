@@ -22,18 +22,18 @@ WfType = Literal[
 
 
 # 待办所在节点：取自实例所跑版本的 U8 流程定义。旧版桥不返回这两个字段时省略。
-_NODE_NAME = "节点显示名（U8 流程定义里的活动名称）；定义里找不到该节点时省略（API 响应不带 null 字段）"
-_MOBILE = "该节点是否在 U8 流程定义里带「移动审批」（推送到 U8 移动端）；定义里找不到该节点时为 false"
+_NODE_NAME = "节点显示名（U8 流程定义中的活动名称）；定义中未找到该节点时省略（API 响应不带 null 字段）"
+_MOBILE = "该节点是否在 U8 流程定义中带「移动审批」（推送到 U8 移动端）；定义中未找到该节点时为 false"
 # 审批流各路由的接口说明（co_table 登记）。
 WF_HELP = {
     "state": "查询质量单据的审批状态：是否受审批流控制、当前节点和待办。",
     "history": "按时间返回质量单据的审批记录。",
     "tasks": "返回当前操作员的待办；type 可省略，给出时只接受四张质量单据。",
-    "submit": "把质量单据提交到审批流，不能带 opinion。",
+    "submit": "将质量单据提交至审批流，不可携带 opinion。",
     "withdraw": "撤回尚未审完的提交，不能带 opinion。",
     "approve": "审批同意，opinion 可省略，最长 500 字。",
     "disagree": "不同意并继续往后流转，opinion 必填，最长 500 字。",
-    "return": "把单据退回提交人，opinion 必填，最长 500 字。",
+    "return": "将单据退回提交人，opinion 必填，最长 500 字。",
     "abandon": "撤销本人最近一次同意，opinion 可省略，最长 500 字。",
     "resubmit": "退回提交人之后重新提交，不能带 opinion。",
 }
@@ -146,7 +146,7 @@ class CoLoadState(_KeepMasked, CoDocState):
     verifier: str | None = Field(description="审核人" + _MASKED_NULL)
     verified_at: str | None = Field(description="审核时间" + _MASKED_NULL)
     closed: bool | None = Field(None, description="生产订单、限额领料单是否已整单关闭。其它类型不返回")
-    round_open: bool | None = Field(None, description="限额领料单：本轮已分单、还没有审核（结束本轮）。其它类型不返回")
+    round_open: bool | None = Field(None, description="限额领料单：本轮已分单、尚未审核（结束本轮）。其他类型不返回")
     # 采购发票、销售发票的应付 / 应收审核状态（verified 仍是采购复核 / 销售复核）。
     arap_verified: bool | None = Field(None, description="采购发票、销售发票是否已在应付 / 应收款管理审核。其它类型不返回")
     arap_verifier: str | None = Field(None, description="应付 / 应收审核人。其它类型不返回")
@@ -182,9 +182,9 @@ class CoMergeSource(BaseModel):
     concession: float | None = Field(None, description="该来源的让步接收数量")
     stocked: float | None = Field(None, description="该来源的累计入库数量")
     remaining: float | None = Field(None, description="剩余可入库数量：合格 + 让步接收 − 累计入库，不小于 0")
-    done: bool | None = Field(None, description="U8 是否已把该来源标为入库完毕，为 true 时不能再生成蓝字入库单，红字退回不受限")
+    done: bool | None = Field(None, description="U8 是否已将该来源标记为入库完毕，为 true 时不可再生成蓝字入库单，红字退回不受限")
     unqualified: float | None = Field(None, description="该来源的不良数量")
-    reject_remaining: float | None = Field(None, description="还没有生成不良品处理单的不良数量，已生成时为 0")
+    reject_remaining: float | None = Field(None, description="尚未生成不良品处理单的不良数量，已生成时为 0")
 
 
 class CoLoadOut(_KeepMasked):

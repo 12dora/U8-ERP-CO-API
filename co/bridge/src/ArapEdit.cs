@@ -105,7 +105,7 @@ namespace U8Co
             CoRows.Note(ctx.Item, "GetVouchData " + (ok ? "true" : "false") + " " + err);
             if (!ok)
             {
-                throw new BridgeException(409, "u8_rejected", ArapCo.Said(err, "U8 没有返回单据"));
+                throw new BridgeException(409, "u8_rejected", ArapCo.Said(err, "U8 未返回单据"));
             }
         }
 

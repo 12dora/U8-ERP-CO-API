@@ -195,7 +195,7 @@ namespace U8Co
             decimal used = RejSrc.Used(conn, _kind, _lineId);
             if (!StockUnits.QtySame(used, _used + _qty))
             {
-                throw MfgGen.Mismatch("U8 没有把入库行挂到不良品处理单", _used, used);
+                throw MfgGen.Mismatch("U8 未将入库行关联至不良品处理单", _used, used);
             }
             return used;
         }
@@ -204,7 +204,7 @@ namespace U8Co
         {
             if (RejSrc.RejCheckFlag && !StockUnits.QtyOver(_base, used) && RejSrc.Flag(conn, _lineId) != 1m)
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有把不良品处理单标为已入库");
+                throw new BridgeException(409, "u8_rejected", "U8 未将不良品处理单标记为已入库");
             }
         }
 
@@ -248,7 +248,7 @@ namespace U8Co
             {
                 if (RejSrc.Used(conn, _kind, _lines[i]) == 0m && RejSrc.Flag(conn, _lines[i]) != 0m)
                 {
-                    throw new BridgeException(409, "u8_rejected", "U8 没有回退不良品处理单的已入库标记");
+                    throw new BridgeException(409, "u8_rejected", "U8 未回退不良品处理单的已入库标记");
                 }
             }
         }

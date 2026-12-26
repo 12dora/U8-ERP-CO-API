@@ -31,7 +31,7 @@ namespace U8Co
         {
             if (!HasCounts || (key != null && !Counts.ContainsKey(key)))
             {
-                throw new BridgeException(500, "internal", "存货核算脚本没有返回结果计数 " + (key ?? "") + "，已回滚");
+                throw new BridgeException(500, "internal", "存货核算脚本未返回结果计数 " + (key ?? "") + "，已回滚");
             }
         }
     }

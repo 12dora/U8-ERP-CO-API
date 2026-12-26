@@ -89,7 +89,7 @@ def _check(row: dict, value: object, field: str) -> None:
         if code in codes[:index]:
             raise FieldValueError(f"{field}.{index}.cposcode", "货位重复：" + code)
     if len({qty > 0 for _, qty, _ in items}) > 1 or len({num for _, _, num in items}) > 1:
-        raise FieldValueError(field, "各货位的数量方向须一致，件数 inum 要么都填要么都不填")
+        raise FieldValueError(field, "各货位的数量方向须一致，件数 inum 须全部填写或全部留空")
     _check_sum(row, abs(sum(qty for _, qty, _ in items)), field)
 
 

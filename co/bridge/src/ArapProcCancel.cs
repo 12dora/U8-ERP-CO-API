@@ -131,7 +131,7 @@ namespace U8Co
             {
                 if (ProcCancelSql.CountRows(conn, ledger, plan.Kind.Style, plan.CancelNo) != 0)
                 {
-                    return "处理行没有删干净";
+                    return "处理行未全部删除";
                 }
             }
             foreach (ProcRemain line in plan.Lines)
@@ -139,7 +139,7 @@ namespace U8Co
                 decimal[] now = ProcCancelSql.Line(conn, line);
                 if (now == null)
                 {
-                    return "收付款单 " + line.Code + " 的行读不到";
+                    return "未能读取收付款单 " + line.Code + " 的明细行";
                 }
                 if (Math.Abs(now[0] - (line.Before + line.Back)) > Tolerance || !ArapProcCancelGate.Within(now[0], line.Amount, Tolerance))
                 {

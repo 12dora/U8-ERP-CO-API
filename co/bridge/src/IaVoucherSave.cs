@@ -52,7 +52,7 @@ namespace U8Co
             if (reply.No <= 0 || (reply.Period > 0 && reply.Period != key.Period) || (reply.Year > 0 && reply.Year != key.Year))
             {
                 CoRows.Note(ctx.Item, "存货核算制单 reply year=" + Int(reply.Year) + " period=" + Int(reply.Period) + " no=" + Int(reply.No));
-                throw Unknown(job, plan, "U8 没有返回凭证号或返回的期间不符");
+                throw Unknown(job, plan, "U8 未返回凭证号或返回的期间不符");
             }
             key.No = reply.No;
             CoRows.Note(ctx.Item, "凭证 " + key.Text() + " " + plan.PzId + " 制单系统 " + plan.MakingSystem);
@@ -158,7 +158,7 @@ namespace U8Co
             GlKey key = plan.Key;
             string at = Int(key.Year) + "年" + Int(key.Period) + "期 " + key.Sign + (key.No > 0 ? "-" + Int(key.No) : " 字");
             return Partial(job, new BridgeException(504, "outcome_unknown", "凭证可能已保存（" + at + "，外部业务号 " + plan.PzId + "），" + why
-                + "；存货明细账可能还没有凭证号，请先在总账凭证里按外部业务号核对，不要直接重试"));
+                + "；存货明细账可能尚未写入凭证号，请先在总账凭证中按外部业务号核对，不要直接重试"));
         }
 
         public static BridgeException Saved(IaJob job, IaPlan plan, string why)
@@ -175,7 +175,7 @@ namespace U8Co
             {
                 return ex;
             }
-            string message = (ex.Code == "outcome_unknown" ? ex.Message : "第 " + Int(job.Done + 1) + " 张凭证没有生成（" + ex.Message + "）")
+            string message = (ex.Code == "outcome_unknown" ? ex.Message : "第 " + Int(job.Done + 1) + " 张凭证未生成（" + ex.Message + "）")
                 + Tail(job);
             return new BridgeException(ex.Status, ex.Code, message).WithDetail(Progress(job));
         }

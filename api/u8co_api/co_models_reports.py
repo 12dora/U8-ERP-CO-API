@@ -108,7 +108,7 @@ class ReportGlAuxIn(CoAuth):
     project_class: str | None = Field(
         None,
         pattern=r"^[0-9A-Za-z]{1,20}$",
-        description="项目大类编码，只能和 dim=project 一起用",
+        description="项目大类编码，仅可与 dim=project 同时使用",
     )
     nonzero: StrictBool | None = Field(None, description=_NONZERO)
     after: After | None = Field(None, description=_AFTER)
@@ -118,7 +118,7 @@ class ReportGlAuxIn(CoAuth):
     def _ranges(self) -> ReportGlAuxIn:
         _periods(self.period_from, self.period_to)
         if self.project_class is not None and self.dim != "project":
-            raise ValueError("project_class 只能和 dim=project 一起用")
+            raise ValueError("project_class 仅可与 dim=project 同时使用")
         return self
 
     def audit_ref(self) -> str:
@@ -179,13 +179,13 @@ class ReportAgingIn(ReportArapIn):
     )
     overdue_only: StrictBool | None = Field(
         None,
-        description="为 true 时只留逾期金额（overdue）大于 0 且余额（balance）大于 0 的行。只能和 basis=due 一起用",
+        description="为 true 时仅保留逾期金额（overdue）大于 0 且余额（balance）大于 0 的行，仅可与 basis=due 同时使用",
     )
     default_credit_days: StrictInt | None = Field(
         None,
         ge=0,
         le=3650,
-        description="缺省信用天数，0 到 3650，只能和 basis=due 一起用。信用期为 0 或空、又没有收款日期的单据：到期日 = 信用起算日 + 本值",
+        description="缺省信用天数，0 到 3650，仅可与 basis=due 同时使用。信用期为 0 或空且无收款日期的单据：到期日 = 信用起算日 + 本值",
         examples=[30],
     )
 
@@ -199,7 +199,7 @@ class ReportAgingIn(ReportArapIn):
     @model_validator(mode="after")
     def _overdue(self) -> ReportAgingIn:
         if self.overdue_only and self.basis != "due":
-            raise ValueError("overdue_only 只能和 basis=due 一起用")
+            raise ValueError("overdue_only 仅可与 basis=due 同时使用")
         return self
 
     @field_validator("default_credit_days")
@@ -207,7 +207,7 @@ class ReportAgingIn(ReportArapIn):
     def _credit_days(cls, value: int | None, info: ValidationInfo) -> int | None:
         # 写成字段校验，400 的 field 才是 default_credit_days（basis 在它前面声明，info.data 里已有）。
         if value is not None and info.data.get("basis") != "due":
-            raise ValueError("default_credit_days 只能和 basis=due 一起用")
+            raise ValueError("default_credit_days 仅可与 basis=due 同时使用")
         return value
 
 

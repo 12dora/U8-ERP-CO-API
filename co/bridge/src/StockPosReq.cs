@@ -126,7 +126,7 @@ namespace U8Co
                 }
                 if (Math.Sign(recs[i].Qty) != Math.Sign(recs[0].Qty) || recs[i].Num.HasValue != recs[0].Num.HasValue)
                 {
-                    throw BridgeException.BadField(here, "各货位的数量方向须一致，件数 inum 要么都填要么都不填");
+                    throw BridgeException.BadField(here, "各货位的数量方向须一致，件数 inum 须全部填写或全部留空");
                 }
             }
             return recs;

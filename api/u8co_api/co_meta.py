@@ -126,7 +126,7 @@ class MetaCache:
         if flight.error is not None:
             raise flight.error
         if flight.value is None:
-            raise unavailable("CO 桥没有返回元数据")
+            raise unavailable("CO 桥未返回元数据")
         return flight.value
 
 

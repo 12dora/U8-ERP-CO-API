@@ -98,7 +98,7 @@ namespace U8Co
             no = no == null ? "" : no.Trim();
             if (!IsNumber(no, flag))
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有分配并账号" + (no.Length > 0 ? "：" + no : ""));
+                throw new BridgeException(409, "u8_rejected", "U8 未分配并账号" + (no.Length > 0 ? "：" + no : ""));
             }
             if (Count(conn, flag, no) != 0)
             {

@@ -152,7 +152,7 @@
         "U8CO_OIDC_ISSUER": "https://idp.example.com"
       },
       "expect": [
-        "环境变量定义的 OIDC 信任项与现在不同: U8CO_OIDC_ACCOUNTS_CLAIM"
+        "环境变量定义的 OIDC 信任项与当前配置不同: U8CO_OIDC_ACCOUNTS_CLAIM"
       ]
     },
     {

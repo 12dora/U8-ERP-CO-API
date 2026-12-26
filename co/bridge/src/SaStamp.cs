@@ -46,7 +46,7 @@ namespace U8Co
             DateTime at;
             if (!DateTime.TryParseExact(text, SqlFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out at))
             {
-                throw new BridgeException(500, "internal", "读不到数据库服务器时间");
+                throw new BridgeException(500, "internal", "未能读取数据库服务器时间");
             }
             return at;
         }

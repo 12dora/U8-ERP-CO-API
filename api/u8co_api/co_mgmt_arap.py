@@ -111,7 +111,7 @@ def _account_warnings(acc: str, view: dict[str, dict]) -> list[str]:
     warnings: list[str] = []
     for side, found in view.items():
         if found.get("enabled") is False:
-            warnings.append(f"账套 {acc} 没有启用{SIDE_NAME[side]}款管理，{SIDE_NAME[side]}为空")
+            warnings.append(f"账套 {acc} 未启用{SIDE_NAME[side]}款管理，{SIDE_NAME[side]}为空")
         totals = _totals(found)
         prepaid = dec(totals.get("prepaid"))
         aging = sum((dec(value) for value in totals.get("aging") or []), ZERO)

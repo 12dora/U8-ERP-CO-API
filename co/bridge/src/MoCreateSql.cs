@@ -125,7 +125,7 @@ namespace U8Co
             }
             if (!AccOption.Bool(conn, "AA", "MultiFactoryEnabled", false))
             {
-                throw Bad(line, "账套没有启用多工厂，不能给 factory_code");
+                throw Bad(line, "账套未启用多工厂，不能提供 factory_code");
             }
             if (Count(conn, FactorySql, factory) == 0)
             {
@@ -213,7 +213,7 @@ namespace U8Co
                 string n = BomReq.Num(i);
                 if (cells.Text("free" + n).Length > 0 && CoRows.Col(row, "f" + n) != "1")
                 {
-                    throw Bad(line, "存货 " + inv + " 没有启用自由项 free" + n);
+                    throw Bad(line, "存货 " + inv + " 未启用自由项 free" + n);
                 }
             }
         }
@@ -261,7 +261,7 @@ namespace U8Co
             ask.Since = row == null ? "" : CoRows.Col(row, "t");
             if (ask.Since.Length == 0)
             {
-                throw new BridgeException(500, "internal", "读不到数据库时间");
+                throw new BridgeException(500, "internal", "未能读取数据库时间");
             }
         }
 

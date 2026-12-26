@@ -25,7 +25,7 @@ namespace U8Co
             string[] parts = ArcProject.Split(req.Code, "code");
             if (string.Equals(parts[0], "ch", StringComparison.OrdinalIgnoreCase))
             {
-                throw ArcReq.Bad("项目大类 ch（存货核算）借用存货档案，不能在这里维护", "code");
+                throw ArcReq.Bad("项目大类 ch（存货核算）借用存货档案，不能经此接口维护", "code");
             }
             if (req.Op == "create" && !req.Fields.Has("citemccode"))
             {
@@ -144,7 +144,7 @@ namespace U8Co
             }
             if (row == null)
             {
-                throw new BridgeException(504, "outcome_unknown", "项目 " + req.Code + " 已提交，但回读查不到，结果未知");
+                throw new BridgeException(504, "outcome_unknown", "项目 " + req.Code + " 已提交，但回读未找到，结果未知");
             }
             string wrong = ArcProjectSql.Mismatch(row, cells);
             if (wrong != null)

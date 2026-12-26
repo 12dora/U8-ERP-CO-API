@@ -128,7 +128,7 @@ namespace U8Co
             if (target.Kept ? count < want : count != want)
             {
                 throw new BridgeException(409, "state_mismatch", "U8 要求该行的序列号个数为 "
-                    + count.ToString(CultureInfo.InvariantCulture) + "，与请求不符，序列号没有保存").WithField(target.At);
+                    + count.ToString(CultureInfo.InvariantCulture) + "，与请求不符，序列号未保存").WithField(target.At);
             }
             for (int k = 0; k < want; k++)
             {

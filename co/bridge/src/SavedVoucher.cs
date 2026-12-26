@@ -194,7 +194,7 @@ namespace U8Co
             Dictionary<string, object> row = Rows.One(conn, ReadSql(kind, ask), new object[] { id });
             if (row == null)
             {
-                throw new BridgeException(409, "u8_rejected", "U8 保存后读不到新单据（标识 " + Id(id) + "）");
+                throw new BridgeException(409, "u8_rejected", "U8 保存后未能读取新单据（标识 " + Id(id) + "）");
             }
             ask.SavedCode = CoRows.Col(row, "code").Trim();
             if (CoRows.Col(row, "own") != "1")

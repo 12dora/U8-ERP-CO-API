@@ -97,7 +97,7 @@ namespace U8Co
             int id = CoRows.AsId(Rows.Scalar(conn, NextIdSql, new object[] { type }));
             if (id <= 0)
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有分配结算单" + (type == "PurSTID" ? "表头" : "表体") + "主键");
+                throw new BridgeException(409, "u8_rejected", "U8 未分配结算单" + (type == "PurSTID" ? "表头" : "表体") + "主键");
             }
             return id;
         }

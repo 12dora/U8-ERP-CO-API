@@ -29,7 +29,7 @@ from u8co_api.co_models_mgmt import MgmtPnlIn
 
 PNL_PATH = MGMT_BRIDGE + "pnl"
 NOTE_UNREALIZED = "未抵销存货中未实现的内部利润"
-NOTE_NO_RULE = "公司组没有为所选账套配置收入成本抵销（rev_cogs），合并营业收入、营业成本含内部交易"
+NOTE_NO_RULE = "公司组未为所选账套配置收入成本抵销（rev_cogs），合并营业收入、营业成本含内部交易"
 # 抵销额没有拆到期间时记在这个期间：只进合计。
 UNSPLIT = 0
 

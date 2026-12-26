@@ -57,7 +57,7 @@ namespace U8Co
             string no = TransferSql.CancelNo(conn, plan.Flag);
             if (!ArapTransferRule.NoValid(plan.Flag, no))
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有给出有效的处理号（Ap_Proc_CancelNo 返回 " + (no ?? "空") + "）");
+                throw new BridgeException(409, "u8_rejected", "U8 未返回有效的处理号（Ap_Proc_CancelNo 返回 " + (no ?? "空") + "）");
             }
             if (TransferSql.Used(conn, plan.Style, no))
             {
@@ -142,7 +142,7 @@ namespace U8Co
                 int want = Expected(side == "AP" ? plan.Ap : plan.Ar);
                 if (TransferSql.CountRows(conn, side, plan.Style, plan.CancelNo) != want)
                 {
-                    return (side == "AP" ? "应付" : "应收") + "往来明细的处理行数不对（应为 " + want + "）";
+                    return (side == "AP" ? "应付" : "应收") + "往来明细的处理行数不符（应为 " + want + "）";
                 }
             }
             foreach (TransferDoc d in plan.Docs)

@@ -52,7 +52,7 @@ namespace U8Co
             }
             catch (BridgeException ex)
             {
-                throw ArapVoucherDoc.Refuse("上次凭证重做没有完成（凭证的来源列待补回），但" + ex.Message + "，请在 U8 客户端核对该凭证");
+                throw ArapVoucherDoc.Refuse("上次凭证重做未完成（凭证的来源列待补回），但" + ex.Message + "，请在 U8 客户端核对该凭证");
             }
             work.Date = head.Date;
             List<int> ids = ArapVoucherRedoCheck.SourceIds(conn, work.Ask.Kind, work.Ask.PzId);

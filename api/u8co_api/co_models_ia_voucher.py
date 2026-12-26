@@ -21,7 +21,7 @@ _TYPE = r"^[0-9]{2,4}$"
 
 VOUCHER_SUMMARY = "生成存货凭证"
 VOUCHER_HELP = (
-    "把已记账、未制单的出入库单据生成总账凭证（U8「存货核算 → 生成凭证」），可按 ids "
+    "将已记账、未制单的出入库单据生成总账凭证（U8「存货核算 → 生成凭证」），可按 ids "
     "或 month 选单据。默认关闭，仅对测试账套开放；ids 中任一张不合格整笔 409，"
     "504 outcome_unknown 时先核对再重试。"
 )
@@ -48,7 +48,7 @@ class CoIaVoucherIn(CoAuth):
         None, ge=1, le=12, description="按月份选：登录年度该月已记账、未制单的单据；与 ids 二选一"
     )
     types: list[StrictStr] | None = Field(
-        None, min_length=1, max_length=20, description="只和 month 一起用：只要这些单据类型；省略为全部支持的类型"
+        None, min_length=1, max_length=20, description="仅与 month 同时使用：仅包含指定的单据类型；省略时为全部支持的类型"
     )
     merge: Literal["per_bill", "all"] | None = Field(
         None, description="per_bill（缺省）：一张单据一张凭证，最多 10 张；all：全部合成一张凭证，最多 100 张"
@@ -70,7 +70,7 @@ class CoIaVoucherIn(CoAuth):
             raise ValueError("ids（按单据）与 month（按月份）必须给且只能给一个")
         if self.ids is not None:
             if self.types is not None:
-                raise ValueError("types 只能和 month 一起用")
+                raise ValueError("types 仅可与 month 同时使用")
             if len({(ref.type, ref.id) for ref in self.ids}) != len(self.ids):
                 raise ValueError("ids 有重复的单据")
             if self.merge != "all" and len(self.ids) > PER_BILL_MAX:

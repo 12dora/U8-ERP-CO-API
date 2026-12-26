@@ -26,13 +26,13 @@ namespace U8Co
                 }
                 catch (DirectoryNotFoundException)
                 {
-                    throw new AdminRefusal("write_failed", "目录不存在，原文件未改");
+                    throw new AdminRefusal("write_failed", "目录不存在，原文件未修改");
                 }
                 catch (IOException)
                 {
                     if (DateTime.UtcNow >= deadline)
                     {
-                        throw new AdminRefusal("locked", "另一个命令正在修改同一个文件，稍后重试");
+                        throw new AdminRefusal("locked", "另一命令正在修改同一文件，请稍后重试");
                     }
                     Thread.Sleep(50);
                 }
@@ -138,7 +138,7 @@ namespace U8Co
             catch (IOException ex)
             {
                 throw new AdminRefusal("write_failed",
-                    Path.GetFileName(path) + " 写入失败（" + ex.GetType().Name + "），原文件未改");
+                    Path.GetFileName(path) + " 写入失败（" + ex.GetType().Name + "），原文件未修改");
             }
             finally
             {

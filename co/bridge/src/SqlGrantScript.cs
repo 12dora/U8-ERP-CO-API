@@ -51,17 +51,17 @@ namespace U8Co
             Line(sql, "-- U8 CO 桥专用 SQL 登录的授权脚本，登录名 " + login);
             Line(sql, "-- 可写账套：" + Names(facts.WriteAccounts) + "；只读账套：" + Names(facts.ReadAccounts));
             Line(sql, "-- 在 U8 的 SQL Server 实例上由 sysadmin 角色的登录执行，可以重复执行。");
-            Line(sql, "-- 桥用这个登录连接的数据库服务器：" + facts.Server);
-            Line(sql, "-- 改了 config.json 里的账套名单或功能开关（含通用报表和幂等台账），或 U8 新建年度库后，重新生成并执行。");
+            Line(sql, "-- 桥使用该登录连接的数据库服务器：" + facts.Server);
+            Line(sql, "-- 修改 config.json 中的账套名单或功能开关（含通用报表和幂等台账），或 U8 新建年度库后，请重新生成并执行。");
             if (SqlGrants.For(SqlGrants.Temp, facts.WriteAccounts.Count > 0, facts).Count > 0)
             {
                 Line(sql, "-- SQL Server 每次启动都重建 tempdb，其中的授权随之消失，重启后须再执行一次。");
             }
             if (facts.WriteAccounts.Count > 0)
             {
-                Line(sql, "-- 可写账套的权限是已知的最小范围：U8 组件在同一连接上还可能访问别的对象，启用前先在测试账套上验证要用的写入。");
+                Line(sql, "-- 可写账套的权限为已知最小范围：U8 组件在同一连接上可能访问其他对象，启用前请先在测试账套上验证所需写入。");
             }
-            Line(sql, "-- 任何冲突或错误都会停止脚本；各库的用户先全部核对，有冲突时什么都不改。");
+            Line(sql, "-- 任何冲突或错误均会停止脚本；各库用户先全部核对，存在冲突时不作修改。");
             Line(sql, "SET NOCOUNT ON;");
             Line(sql, "SET XACT_ABORT ON;");
         }
@@ -214,10 +214,10 @@ namespace U8Co
             Line(body, "SET @why = NULL;");
             Line(body, "SELECT @user = name FROM sys.database_principals WHERE sid = SUSER_SID(" + name + ");");
             Line(body, "IF @user = N'dbo' RETURN;");
-            Line(body, "IF @user <> " + name + " SET @why = N'登录在这个库里已对应到另一个用户 ' + @user + N'，请先处理';");
+            Line(body, "IF @user <> " + name + " SET @why = N'登录在该库中已映射到另一用户 ' + @user + N'，请先处理';");
             Line(body, "IF @user IS NULL SELECT @type = type, @sid = sid FROM sys.database_principals WHERE name = " + name + ";");
             Line(body, "IF @type <> 'S' OR DATALENGTH(@sid) <> 16 OR EXISTS (SELECT 1 FROM sys.server_principals WHERE sid = @sid)");
-            Line(body, "  SET @why = N'已有同名的数据库用户或角色，它不是失去登录的用户；换一个登录名，或由 DBA 处理它';");
+            Line(body, "  SET @why = N'已存在同名数据库用户或角色，且非孤立用户；请更换登录名，或由 DBA 处理';");
         }
 
         static string Grant(GrantItem item, string user)
@@ -238,7 +238,7 @@ namespace U8Co
         static void Check(StringBuilder sql)
         {
             Line(sql, "");
-            Line(sql, "-- 核对各库的用户，这一步不做改动");
+            Line(sql, "-- 核对各库用户，本步骤不作修改");
             Line(sql, "SET @conflicts = 0;");
             Open(sql, "0");
             Line(sql, "  IF @why IS NOT NULL");
@@ -248,7 +248,7 @@ namespace U8Co
             Line(sql, "    PRINT @first;");
             Line(sql, "  END;");
             Close(sql);
-            Line(sql, "IF @conflicts > 0 RAISERROR(N'%d 个库里的用户有冲突，例如 %s', 16, 1, @conflicts, @first);");
+            Line(sql, "IF @conflicts > 0 RAISERROR(N'%d 个库中的用户存在冲突，例如 %s', 16, 1, @conflicts, @first);");
         }
 
         static void Apply(StringBuilder sql)
@@ -285,7 +285,7 @@ namespace U8Co
         {
             Line(sql, "BEGIN CATCH");
             Line(sql, "  SET @why = LEFT(ERROR_MESSAGE(), 1000);");
-            Line(sql, "  RAISERROR(N'脚本已停止，后面的语句没有执行。%s', 16, 1, @why);");
+            Line(sql, "  RAISERROR(N'脚本已停止，后续语句未执行。%s', 16, 1, @why);");
             Line(sql, "END CATCH;");
         }
 
@@ -298,7 +298,7 @@ namespace U8Co
                 return;
             }
             Line(sql, "");
-            Line(sql, "-- 服务器级权限：组合写入和通用报表的只读核对用；都不用时可以删去这一段");
+            Line(sql, "-- 服务器级权限：用于组合写入及通用报表只读核对；均不使用时可删除本段");
             foreach (GrantItem item in items)
             {
                 Line(sql, "EXEC master.sys.sp_executesql " + Text(Grant(item, Ident(login))) + ";");

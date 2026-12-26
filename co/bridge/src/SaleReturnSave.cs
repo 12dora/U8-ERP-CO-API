@@ -39,7 +39,7 @@ namespace U8Co
                 string no = SoSave.VoucherNo(co, doms, ctx.Item, "cDLCode");
                 if (no.Length == 0)
                 {
-                    throw new BridgeException(409, "u8_rejected", "没有生成退货单号");
+                    throw new BridgeException(409, "u8_rejected", "未生成退货单号");
                 }
                 SoDom.SetAttr(doms[0], "cDLCode", no);
                 object[] args = new object[] { doms[0], doms[1], (short)0, "" };
@@ -195,7 +195,7 @@ namespace U8Co
             }
             NoteBack(item, "发货行" + Id(lineId) + " ret " + Num(base0[0]) + "→" + Num(r)
                 + (invoiced ? " ykp " : " wkp ") + Num(base0[1]) + "→" + Num(acc) + " 应变 " + Num(base0[2]));
-            throw new BridgeException(409, "u8_rejected", "U8 没有回写原发货单的累计退货数量");
+            throw new BridgeException(409, "u8_rejected", "U8 未回写原发货单的累计退货数量");
         }
 
         // 订单行：sign 1 为生单（fretquantity 加、iFHQuantity 减），-1 为删除（反向）。
@@ -213,7 +213,7 @@ namespace U8Co
                 }
                 NoteBack(item, "订单行" + Id(pair.Key) + " fret " + Num(slot[0]) + "→" + Num(ret)
                     + " fh " + Num(slot[1]) + "→" + Num(fh) + " 应变 " + Num(sign * slot[2]) + "/" + Num(-sign * slot[2]));
-                throw new BridgeException(409, "u8_rejected", "U8 没有回写销售订单的退货数量或累计发货数量");
+                throw new BridgeException(409, "u8_rejected", "U8 未回写销售订单的退货数量或累计发货数量");
             }
         }
 

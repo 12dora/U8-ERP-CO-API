@@ -53,7 +53,7 @@ class ReportOpeningIn(CoAuth):
         for module, fields in _OWN.items():
             for name in fields:
                 if module != self.module and name not in own and getattr(self, name) is not None:
-                    raise ValueError(f"{name} 不能和 module={self.module} 一起用")
+                    raise ValueError(f"{name} 不可与 module={self.module} 同时使用")
         if self.module == "arap" and self.side is None:
             raise ValueError("module=arap 时 side 必填")
         return self
@@ -67,7 +67,7 @@ class ReportOpeningOut(BaseModel):
     ok: bool = Field(description="是否读到")
     module: Scalar = Field(None, description="stock、arap 或 gl")
     side: Scalar = Field(None, description="module=arap 时的 ar / ap，其余为 null")
-    start_date: Scalar = Field(None, description="该模块的启用日期 yyyy-MM-dd；模块没有启用时为 null")
+    start_date: Scalar = Field(None, description="该模块的启用日期 yyyy-MM-dd；模块未启用时为 null")
     opening_year: Scalar = Field(None, description="期初所在年度：库存、往来是启用年度，总账是 fiscal_year")
     posted: Scalar = Field(
         None,

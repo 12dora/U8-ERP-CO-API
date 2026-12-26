@@ -225,7 +225,7 @@ namespace U8Co
             }
             if (nos.Count != 1 || no == null || !no.StartsWith("HX", StringComparison.Ordinal))
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有写入核销记录");
+                throw new BridgeException(409, "u8_rejected", "U8 未写入核销记录");
             }
             return no;
         }

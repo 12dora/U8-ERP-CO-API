@@ -271,7 +271,7 @@ namespace U8Co
             if (PuInv.Num(linked) < 1m)
             {
                 NoteBack(job.Ctx.Item, "退货单 " + Id(job.NewId) + " 没有行指向申请行" + Id(line.AppLine));
-                throw new BridgeException(409, "u8_rejected", "U8 没有保存退货单与退货申请单的关联");
+                throw new BridgeException(409, "u8_rejected", "U8 未保存退货单与退货申请单的关联");
             }
             RequireApplyMoved(conn, job.Ctx.Item, line.AppLine, line.AppBefore, -line.Qty);
         }
@@ -314,7 +314,7 @@ namespace U8Co
                 return;
             }
             NoteBack(item, "申请行" + Id(appLine) + " fretqty " + Num(before) + "→" + Num(now) + " 应变 " + Num(delta));
-            throw new BridgeException(409, "u8_rejected", "U8 没有回写退货申请单的累计退货数量");
+            throw new BridgeException(409, "u8_rejected", "U8 未回写退货申请单的累计退货数量");
         }
     }
 }

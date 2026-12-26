@@ -72,7 +72,7 @@ namespace U8Co
             List<Dictionary<string, object>> rows = Rows.Query(conn, OwnerSql, new object[] { outId }, 2);
             if (rows == null || rows.Count != 1)
             {
-                throw new BridgeException(409, "state_mismatch", "找不到生成该材料出库单的限额领料单");
+                throw new BridgeException(409, "state_mismatch", "未找到生成该材料出库单的限额领料单");
             }
             return CoRows.AsId(CoRows.Col(rows[0], "ID"));
         }
@@ -177,7 +177,7 @@ namespace U8Co
             round.Made = outs.ConvertAll<int>(StockLimit.IdOf);
             if (round.Made.Count == 0)
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有生成材料出库单");
+                throw new BridgeException(409, "u8_rejected", "U8 未生成材料出库单");
             }
             IdemMark.Result(round.Out.Name, round.Made[0], CoRows.Col(outs[0], "cCode"));
             round.Made.ForEach(delegate(int made) { DryRun.Created(round.Out, made); });

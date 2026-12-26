@@ -170,7 +170,7 @@ namespace U8Co
             }
             if (Count(counts, FlagKey) != (ask.Post ? 1 : 0))
             {
-                throw new BridgeException(409, "u8_rejected", "存货核算期初记账标志没有改过来，已回滚");
+                throw new BridgeException(409, "u8_rejected", "存货核算期初记账标志未更新，已回滚");
             }
         }
 

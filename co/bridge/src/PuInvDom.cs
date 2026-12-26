@@ -89,7 +89,7 @@ namespace U8Co
             CoRows.Note(item, "GetVoucherDataById 0 " + Values.Text(ret));
             if (DomRows.Schema(doms[0]).Count == 0 || DomRows.Schema(doms[1]).Count == 0)
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有返回单据模板");
+                throw new BridgeException(409, "u8_rejected", "U8 未返回单据模板");
             }
         }
 
@@ -179,7 +179,7 @@ namespace U8Co
                 decimal now = Num(Rows.Scalar(conn, BilledSql, new object[] { line.RdsId }));
                 if (!StockUnits.QtySame(now - line.Billed, line.Qty))
                 {
-                    throw new BridgeException(409, "u8_rejected", "U8 没有回写入库单累计开票数量");
+                    throw new BridgeException(409, "u8_rejected", "U8 未回写入库单累计开票数量");
                 }
             }
             foreach (KeyValuePair<int, decimal> kv in job.PoInvDelta)
@@ -188,7 +188,7 @@ namespace U8Co
                 decimal want = job.PoInvBefore[kv.Key] + kv.Value;
                 if (!StockUnits.QtySame(now, want))
                 {
-                    throw new BridgeException(409, "u8_rejected", "U8 没有回写采购订单行累计开票数量");
+                    throw new BridgeException(409, "u8_rejected", "U8 未回写采购订单行累计开票数量");
                 }
             }
         }

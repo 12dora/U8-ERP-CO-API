@@ -76,7 +76,7 @@ def read(path: str, password: str = "") -> Connection:
         with open(path, "rb") as handle:
             data = handle.read(MAX_BYTES + 1)
     except OSError as exc:
-        raise ConnectFileError(f"连接文件读不到: {path}（{exc.strerror}）") from None
+        raise ConnectFileError(f"无法读取连接文件: {path}（{exc.strerror}）") from None
     return loads(data, password)
 
 
@@ -120,7 +120,7 @@ def _parse(data: bytes) -> dict:
     if not isinstance(value, dict) or value.get("format") != FORMAT:
         raise ConnectFileError("不是连接文件（format 应为 u8co-connect）")
     if value.get("version") != VERSION:
-        raise ConnectFileError(f"不认识的连接文件版本 {value.get('version')!r}，请升级本程序")
+        raise ConnectFileError(f"无法识别的连接文件版本 {value.get('version')!r}，请升级本程序")
     return value
 
 

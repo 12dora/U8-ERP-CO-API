@@ -138,7 +138,7 @@ namespace U8Co
                 dsc = el.GetAttribute("dsc").Trim();
                 if (dsc.Length == 0)
                 {
-                    dsc = "U8 拒绝了档案操作，没有返回原因";
+                    dsc = "U8 拒绝了档案操作，未返回原因";
                 }
                 return 0;
             }
@@ -150,7 +150,7 @@ namespace U8Co
             string text = raw == null ? "" : raw.Trim();
             if (text.Length == 0)
             {
-                return "U8 没有返回结果";
+                return "U8 未返回结果";
             }
             return text.Length > 500 ? text.Substring(0, 500) : text;
         }

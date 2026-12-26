@@ -117,7 +117,7 @@ namespace U8Co
                 object[] inv = new object[] { doc.Invoices[i], doc.Invoices[i] };
                 if (Count(Rows.Scalar(conn, Counted(StampLeftSql), inv)) != 0)
                 {
-                    throw new BridgeException(409, "u8_rejected", "U8 没有清除发票的结算日期");
+                    throw new BridgeException(409, "u8_rejected", "U8 未清除发票的结算日期");
                 }
                 // 闸门之后别人可能做了应付审核：提交前在本事务里再查一次（加更新锁，持到提交）。
                 if (Rows.Scalar(conn, ApSql, new object[] { doc.Invoices[i] }) != null)

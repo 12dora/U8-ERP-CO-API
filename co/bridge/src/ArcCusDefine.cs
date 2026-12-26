@@ -29,7 +29,7 @@ namespace U8Co
                 {
                     return wanted;
                 }
-                throw ArcCusRefs.Invalid(col, col.Label + "没有设置：" + col.Column);
+                throw ArcCusRefs.Invalid(col, col.Label + "未设置：" + col.Column);
             }
             if (wanted.Length == 0)
             {

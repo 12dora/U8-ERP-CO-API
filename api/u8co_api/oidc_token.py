@@ -23,7 +23,7 @@ from u8co_api.trust import TrustEntry, enabled
 
 _SHOWN = ("iss", "aud", "exp", "scope", "scp")
 _TEXT = {
-    "no_trust": "没有启用的信任项",
+    "no_trust": "无已启用的信任项",
     "not_jwt": "不是 JWT；提供方缺省签发不透明令牌时，要改成签发 JWT",
     "issuer": "没有这个发行者的信任项",
     "disabled": "匹配的信任项已停用",
@@ -33,9 +33,9 @@ _TEXT = {
     "kid": "令牌头里没有 kid",
     "unknown_kid": "提供方的签名公钥里没有令牌所用的密钥（kid）",
     "key_type": "签名算法与提供方公钥的类型不一致",
-    "signature": "签名不对",
+    "signature": "签名无效",
     "expired": "令牌已过期",
-    "not_yet_valid": "令牌还没有生效（nbf / iat 在将来），核对两边的时间",
+    "not_yet_valid": "令牌尚未生效（nbf / iat 晚于当前时间），请核对双方时钟",
     "claim_missing": "令牌缺少必需的声明",
     "invalid": "令牌内容不合规则",
 }
@@ -164,7 +164,7 @@ def _time(value: object) -> str:
 def _accepted(caller: Caller, payload: dict, entry: TrustEntry, env: Mapping[str, str]) -> dict:
     accounts, warnings = _accounts(caller, env)
     if not (caller.read or caller.write or caller.mgmt):
-        warnings.append("令牌通过了验证，但没有读、写、经营管理中的任何权限")
+        warnings.append("令牌已通过验证，但无读、写、经营管理中的任何权限")
     rule = caller.operators
     result = {
         "entry": caller.name,

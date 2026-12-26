@@ -51,7 +51,7 @@ namespace U8Co
             }
             if (ArcRead.Cell(def, "arc") != "1")
             {
-                throw ArcReq.Bad("自定义项 " + id + " 没有设置为需要建档，不能维护档案值");
+                throw ArcReq.Bad("自定义项 " + id + " 未设置为需要建档，不能维护档案值");
             }
             string rel = (ArcRead.Cell(def, "rel") ?? "").Trim();
             if (rel.Length > 0)

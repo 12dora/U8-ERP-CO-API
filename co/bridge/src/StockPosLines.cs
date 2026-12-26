@@ -223,7 +223,7 @@ namespace U8Co
                 target.Line = DomRows.IntOf(row, Kind.LineIdColumn);
                 if (target.Line <= 0)
                 {
-                    throw new BridgeException(500, "internal", "读不到明细行主键，货位没有保存");
+                    throw new BridgeException(500, "internal", "未能读取明细行主键，货位未保存");
                 }
                 target.Binned = binned != null && binned.Contains(target.Line);
                 // 只有一个货位时 U8 把它写在明细行上，多个货位时明细行为空；Update 之前已写好货位的行，DOM 要与它一致。
@@ -290,7 +290,7 @@ namespace U8Co
             }
             if (id <= 0)
             {
-                throw new BridgeException(409, "u8_rejected", "未能确定新单主键，货位没有保存");
+                throw new BridgeException(409, "u8_rejected", "未能确定新单主键，货位未保存");
             }
             Locate(list, added, sent, StockNewRows.Saved(ctx.Conn, StockSn.Find(Kind), id).FindAll(delegate(StockBodyLine l) { return !had.Contains(l.Line); }));
             Save(ctx, co, id, list, true);
@@ -301,7 +301,7 @@ namespace U8Co
         {
             if (sent.Count != added || fresh.Count != added)
             {
-                throw new BridgeException(409, "state_mismatch", "保存后的明细行数与请求不符，货位没有保存");
+                throw new BridgeException(409, "state_mismatch", "保存后的明细行数与请求不符，货位未保存");
             }
             foreach (StockPosTarget target in list)
             {

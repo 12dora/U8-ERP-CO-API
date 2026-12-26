@@ -437,7 +437,7 @@ namespace U8Co
                 : "select convert(varchar(12), count(*)) from PurBillVouchs where PBVID=? and isnull(cClue,N'')<>?";
             if (ArapProcVoucherBack.Count(conn, invSql, new object[] { doc.Id, plan.PzId }) != 0)
             {
-                return "现结发票表体的凭证线索号没有写上";
+                return "现结发票表体的凭证线索号未写入";
             }
             if (doc.XjVouchId.Length > 0 && (doc.XjVouchType == "48" || doc.XjVouchType == "49"))
             {
@@ -446,7 +446,7 @@ namespace U8Co
                     new object[] { doc.Flag, doc.XjVouchType, doc.XjVouchId, plan.PzId });
                 if (cbBad != 0)
                 {
-                    return "现结关联收付款单的凭证号没有写上";
+                    return "现结关联收付款单的凭证号未写入";
                 }
             }
             return null;

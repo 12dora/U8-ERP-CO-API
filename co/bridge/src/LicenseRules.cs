@@ -17,7 +17,7 @@ namespace U8Co
             lines.Add("licenseSampleMinutes（许可采样间隔，分钟）: " + Num(cfg.LicenseSampleMinutes)
                 + (cfg.LicenseSampleMinutes == 0 ? "（不采样）" : ""));
             lines.Add("licenseWarnFree（剩余点数不超过此数算接近用满）: " + Num(cfg.LicenseWarnFree));
-            lines.Add("licenseLimits（读不到 U8 许可总数时的备用值）: " + Limits(cfg.LicenseLimits));
+            lines.Add("licenseLimits（未能读取 U8 许可总数时的备用值）: " + Limits(cfg.LicenseLimits));
             lines.Add("licenseServer（加密服务器，读点数租约）: " + Server(cfg));
             lines.Add("licenseLeases（经 U8 许可客户端库读点数租约）: " + LeasesLabel(cfg.LicenseLeases, LicenseHooks.Available()));
             lines.Add("cleanOrphanTasks（终审后清孤儿任务行，写 UFSystem）: " + (cfg.CleanOrphanTasks ? "true" : "false"));
@@ -89,7 +89,7 @@ namespace U8Co
                 return cfg.LicenseServer;
             }
             string found = LicenseServer.TryFromBoConfig(cfg.U8Home);
-            return "未配置，取应用服务器配置 AppServer\\UFSoft.U8.Framework.Login.BO.config：" + (found ?? "没找到");
+            return "未配置，取应用服务器配置 AppServer\\UFSoft.U8.Framework.Login.BO.config：" + (found ?? "未找到");
         }
 
         static string Limits(Dictionary<string, int> limits)

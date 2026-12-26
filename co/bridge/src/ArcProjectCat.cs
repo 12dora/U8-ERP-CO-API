@@ -41,7 +41,7 @@ namespace U8Co
             }
             if (string.Equals(Split(req.Code, "code")[0], "ch", StringComparison.OrdinalIgnoreCase))
             {
-                throw ArcReq.Bad("项目大类 ch（存货核算）借用存货分类，不能在这里维护", "code");
+                throw ArcReq.Bad("项目大类 ch（存货核算）借用存货分类，不能经此接口维护", "code");
             }
             string name = req.Fields.Get("name");
             if (name != null && (name.Trim().Length == 0 || name.Length > MaxName))

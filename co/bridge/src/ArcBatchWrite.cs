@@ -111,7 +111,7 @@ namespace U8Co
                 string value = req.Fields.Get(tags[i]);
                 if (value.Length > 0 && !Enabled(enabled, column))
                 {
-                    throw ArcReq.Bad("存货没有启用批次属性 " + column, path);
+                    throw ArcReq.Bad("存货未启用批次属性 " + column, path);
                 }
                 string parsed = ArcColType.Parse(def, value) ?? "";
                 cells.Add(ArcProjectCols.Cell(def, ArcCusDefine.Check(conn, def.Col, parsed, UserDefClass)));

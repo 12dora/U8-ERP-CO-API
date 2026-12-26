@@ -189,7 +189,7 @@ namespace U8Co
             }
             if (CoRows.Col(c, "Rej") == "1")
             {
-                throw new BridgeException(409, "state_mismatch", what + "已标记生成不良品处理单，但找不到对应单据，需在 U8 中核对");
+                throw new BridgeException(409, "state_mismatch", what + "已标记生成不良品处理单，但未找到对应单据，需在 U8 中核对");
             }
             decimal dis = QmSql.Dec(CoRows.Col(c, "Dis"));
             if (dis <= 0m)

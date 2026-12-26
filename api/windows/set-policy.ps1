@@ -52,7 +52,7 @@ function Invoke-Policy($Side, [string[]]$Arguments, [string]$InputText = "") {
     } else {
         $run = Invoke-ApiHost "app" (@("--run", "policy") + $Arguments + @("--json")) $InputText -Utf8
     }
-    if ($run.Out.Length -eq 0) { throw ($Side.Label + "没有返回结果（版本过旧时先升级）：" + $run.Err) }
+    if ($run.Out.Length -eq 0) { throw ($Side.Label + "未返回结果（版本过旧时请先升级）：" + $run.Err) }
     $answer = ConvertFrom-LastLine $run.Out
     if (-not $answer.ok) {
         if ($answer.differences) { $script:Result["differences"] = @($answer.differences) }
@@ -82,12 +82,12 @@ function Get-PolicySide([string]$Name) {
 function Assert-PolicyParams {
     $accounts = Split-List $Freeze
     $given = @(($Policy -ne ""), ($accounts.Count -gt 0), [bool]$Unfreeze, [bool]$Undo | Where-Object { $_ })
-    if ($given.Count -ne 1) { Stop-Script "invalid" "-Policy、-Freeze、-Unfreeze、-Undo 要且只能给一个" }
+    if ($given.Count -ne 1) { Stop-Script "invalid" "-Policy、-Freeze、-Unfreeze、-Undo 须且仅可指定一项" }
     foreach ($item in (Split-List $Expect)) {
-        if ($item -notmatch '^([0-9a-f]{64}|none)\z') { Stop-Script "invalid" "-Expect 要写策略文件的 SHA-256，没有文件时写 none；桥和 API 服务都装了时依次写两个，逗号分隔" }
+        if ($item -notmatch '^([0-9a-f]{64}|none)\z') { Stop-Script "invalid" "-Expect 须填写策略文件的 SHA-256，无文件时填 none；桥与 API 服务均已安装时依次填写两项，以逗号分隔" }
     }
-    if ($Reason -ne "" -and $accounts.Count -eq 0) { Stop-Script "invalid" "-Reason 只和 -Freeze 一起用" }
-    if ($accounts -contains "none") { Stop-Script "invalid" "解除冻结用 -Unfreeze" }
+    if ($Reason -ne "" -and $accounts.Count -eq 0) { Stop-Script "invalid" "-Reason 仅可与 -Freeze 同时使用" }
+    if ($accounts -contains "none") { Stop-Script "invalid" "解除冻结请使用 -Unfreeze" }
 }
 
 function Read-PolicyFile([string]$Path) {
@@ -102,7 +102,7 @@ function Get-NewDocument($Primary) {
     if ($Policy -ne "") { return (Read-PolicyFile $Policy) }
     if ($Undo) {
         $previous = $Primary.File + ".prev"
-        if (-not [System.IO.File]::Exists($previous)) { Stop-Script "no_previous" "没有上一版策略" }
+        if (-not [System.IO.File]::Exists($previous)) { Stop-Script "no_previous" "无上一版策略" }
         return (Read-PolicyFile $previous)
     }
     $target = "none"
@@ -139,7 +139,7 @@ function Test-NewDocument($Sides, [string]$Document) {
     $missing = @($widening | Where-Object { $named -cnotcontains $_ })
     if ($missing.Count -gt 0) {
         foreach ($item in $differences) { if ($item.widens) { Write-Host ("[放宽] " + $item.id + "  " + $item.text) } }
-        Stop-Script "confirm_widening" ("有放宽项没有确认，核对后用 -Confirm 逐个写明：" + ($missing -join ","))
+        Stop-Script "confirm_widening" ("存在未确认的放宽项，核对后请使用 -Confirm 逐项写明：" + ($missing -join ","))
     }
     return $widening
 }
@@ -191,7 +191,7 @@ function Restore-SideState($State) {
 }
 
 function Assert-OwnContent($State, $File, [string]$Now) {
-    if ($Now -cne $File.Written) { throw ($State.Label + "的 " + $File.Path + " 已被别处修改，保留现在的内容，没有放回") }
+    if ($Now -cne $File.Written) { throw ($State.Label + "的 " + $File.Path + " 已被其他会话修改，保留当前内容，未恢复") }
 }
 
 function Restore-AllSides($States) {
@@ -201,7 +201,7 @@ function Restore-AllSides($States) {
 # 写入命令在锁内按 --expect 再核对一次；这里保证留着放回用的原样也是查看时的那一版，没有改动的一侧也核对。
 function Assert-SameRevision($Side, [string]$Now) {
     if ($Now -ceq $Side.Revision) { return }
-    Stop-Script "conflict" ($Side.Label + "的写入策略刚被别处修改，本次没有写入；重新查看后再改")
+    Stop-Script "conflict" ($Side.Label + "的写入策略已被其他会话修改，本次未写入；请重新查看后再修改")
 }
 
 function Set-SidePolicy($Side, [string]$Document, [string[]]$Confirmed, $State) {
@@ -253,9 +253,9 @@ function Set-AllSides($Sides, [string]$Document, [string[]]$Confirmed) {
 # -Expect 依次对应装了的各侧；只给一个时核对第一侧。
 function Assert-ExpectedRevisions($Sides) {
     $expected = Split-List $Expect
-    if ($expected.Count -gt $Sides.Count) { Stop-Script "invalid" "-Expect 的个数多于装了的服务" }
+    if ($expected.Count -gt $Sides.Count) { Stop-Script "invalid" "-Expect 的数量多于已安装的服务数" }
     for ($i = 0; $i -lt $expected.Count; $i++) {
-        if ($Sides[$i].Revision -cne $expected[$i]) { Stop-Script "conflict" "写入策略已被别人修改，请重新核对后再保存" }
+        if ($Sides[$i].Revision -cne $expected[$i]) { Stop-Script "conflict" "写入策略已被其他会话修改，请重新核对后再保存" }
     }
 }
 
@@ -276,14 +276,14 @@ function Update-Policy {
         $script:Result["changed"] = $false
         $script:Result["activated"] = @()
         $script:Result["differences"] = @()
-        Write-Host "没有启用写入策略，不需要解除"
+        Write-Host "未启用写入策略，无需解除"
         return
     }
     $confirmed = @(Test-NewDocument $sides $document)
     Set-AllSides $sides $document $confirmed
     foreach ($item in @($script:Result["differences"])) { Write-Host ($item.id + "  " + $item.text) }
     if ($script:Result["changed"]) { Write-Host "写入策略已应用" }
-    else { Write-Host "写入策略没有变化" }
+    else { Write-Host "写入策略无变化" }
 }
 
 Initialize-ScriptResult "set-policy" $ServiceName

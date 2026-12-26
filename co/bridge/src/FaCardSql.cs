@@ -110,7 +110,7 @@ namespace U8Co
             string local = Rows.Scalar(conn, BaseSql, new object[0]);
             if (local == null || local.Trim().Length == 0)
             {
-                throw ArcGuard.State("读不到账套的本位币");
+                throw ArcGuard.State("未能读取账套的本位币");
             }
             local = local.Trim();
             if (given != null && !string.Equals(given, local, StringComparison.Ordinal))

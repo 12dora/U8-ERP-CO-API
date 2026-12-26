@@ -51,16 +51,16 @@ class DryRunOut(BaseModel):
     ok: bool = Field(description="总是 true")
     dry_run: Literal[True] = Field(description="总是 true，表示这是预演结果")
     mode: str = Field(
-        description="rollback：真实执行后回滚（U8 自己的校验、编号、金额都跑过）；validate：只做了 U8 组件之前的检查"
+        description="rollback：真实执行后回滚（完整执行 U8 校验、编号与金额计算）；validate：仅执行 U8 组件之前的检查"
     )
     route: str | None = Field(None, description="桥路由，如 vouchers/create")
     type: str | None = Field(None, description="单据类型")
     action: str | None = Field(None, description="操作")
     docs: list[DryRunDoc] | None = Field(None, description="受影响的单据映像，最多 10 张")
-    detail: dict[str, Any] | None = Field(None, description="各操作自己的补充信息")
+    detail: dict[str, Any] | None = Field(None, description="各操作的补充信息")
     warnings: list[str] | None = Field(
         None,
-        description="提醒码：number_may_skip（预演占用的单号 U8 可能不退回）、validate_only（U8 保存时的检查没有跑）、"
+        description="提醒码：number_may_skip（预演占用的单号 U8 可能不退回）、validate_only（未执行 U8 保存时检查）、"
         "locks_held（预演期间持有与正式写入相同的锁）",
     )
     parity_warnings: list[ParityWarning] | None = Field(None, description=PARITY_WARNINGS_HELP)

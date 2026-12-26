@@ -48,7 +48,7 @@ namespace U8Co
                 {
                     return;
                 }
-                throw BridgeException.BadField("lines.cinvcode", "红字材料出库不能指定替代料，请参照替代料自己的子件行退料");
+                throw BridgeException.BadField("lines.cinvcode", "红字材料出库不能指定替代料，请参照替代料自身的子件行退料");
             }
             Dictionary<string, object> sub = PickSub(inv, free, own, LineCap.QueryLines(conn, SubSql, new object[] { line.Id, inv }));
             if (sub == null)
@@ -111,7 +111,7 @@ namespace U8Co
                 if (parts.Exists(delegate(string[] part) { return !string.Equals(part[i], parts[0][i], StringComparison.OrdinalIgnoreCase); }))
                 {
                     return BridgeException.BadField("lines." + names[i], "存货 " + inv + " 对应子件或替代料的多种物料，须用自由项 " + names[i] + " 等指明")
-                        .WithHint("给出该物料的全部自由项（free1–free10）；出子件本身时不填 cinvcode");
+                        .WithHint("给出该物料的全部自由项（free1–free10）；出子件本身时留空 cinvcode");
                 }
             }
             return BridgeException.BadField("lines.cinvcode", "存货 " + inv + " 在该子件的有效替代料中重复，无法认定");
@@ -162,14 +162,14 @@ namespace U8Co
                     if (rows == null || rows.Count != 1 || !SubLinked(rows[0], line)
                         || _old.Contains(CoRows.AsId(CoRows.Col(rows[0], "AllocateId"))))
                     {
-                        throw new BridgeException(409, "u8_rejected", "U8 没有为替代料建立生产订单子件（原子件标识 "
+                        throw new BridgeException(409, "u8_rejected", "U8 未为替代料建立生产订单子件（原子件标识 "
                             + line.Id.ToString(CultureInfo.InvariantCulture) + "）");
                     }
                     RequireSubQty(rows[0], line, _job.Supplement);
                     Dictionary<string, object> left = Rows.One(conn, SubNeedSql, new object[] { line.Id }) ?? new Dictionary<string, object>();
                     if (!NeedCut(_need[i], Num(left, "Qty"), Num(left, "Iss"), line.Replaced))
                     {
-                        throw new BridgeException(409, "u8_rejected", "U8 没有按替代数量减少原子件的需用量（保存前 " + Dec(_need[i])
+                        throw new BridgeException(409, "u8_rejected", "U8 未按替代数量减少原子件的需用量（保存前 " + Dec(_need[i])
                             + "，保存后 " + Dec(Num(left, "Qty")) + "，标识 " + line.Id.ToString(CultureInfo.InvariantCulture) + "）");
                     }
                 }
@@ -192,12 +192,12 @@ namespace U8Co
         {
             if (!StockUnits.QtySame(Num(row, "Qty"), line.Qty) || !StockUnits.QtySame(Num(row, "Iss"), line.Qty))
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有回写替代料子件已领数量（应为 " + Dec(line.Qty) + "，实为 "
+                throw new BridgeException(409, "u8_rejected", "U8 未回写替代料子件已领数量（应为 " + Dec(line.Qty) + "，实为 "
                     + Dec(Num(row, "Iss")) + "，原子件标识 " + line.Id.ToString(CultureInfo.InvariantCulture) + "）");
             }
             if (supplement && !StockUnits.QtySame(Num(row, "Rep"), line.Qty))
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有回写替代料子件补料数量（应为 " + Dec(line.Qty) + "，实为 "
+                throw new BridgeException(409, "u8_rejected", "U8 未回写替代料子件补料数量（应为 " + Dec(line.Qty) + "，实为 "
                     + Dec(Num(row, "Rep")) + "，原子件标识 " + line.Id.ToString(CultureInfo.InvariantCulture) + "）");
             }
         }

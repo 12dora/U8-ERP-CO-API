@@ -57,7 +57,7 @@ def _keys(url: str) -> dict:
     except ApiError:
         raise _not_provider("签名公钥的格式无效") from None
     if not found:
-        raise _not_provider("没有可用的非对称签名公钥（提供方没有配置签名密钥时常见）")
+        raise _not_provider("无可用的非对称签名公钥（常见于提供方未配置签名密钥）")
     return found
 
 

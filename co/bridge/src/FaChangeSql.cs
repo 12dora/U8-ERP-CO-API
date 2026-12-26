@@ -188,7 +188,7 @@ namespace U8Co
             string name = Rows.Scalar(conn, BaseSql, new object[0]);
             if (name == null || name.Trim().Length == 0)
             {
-                throw ArcGuard.State("读不到账套的本位币");
+                throw ArcGuard.State("未能读取账套的本位币");
             }
             return name.Trim();
         }

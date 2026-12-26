@@ -187,7 +187,7 @@ def _json(path: str) -> Any:
         with open(path, encoding="utf-8") as handle:
             text = handle.read(_LIMIT + 1)
     except (OSError, UnicodeDecodeError) as exc:
-        raise _fail("文件读不到") from exc
+        raise _fail("无法读取文件") from exc
     if len(text) > _LIMIT:
         raise _fail("文件超过 256 KiB")
     try:
@@ -271,7 +271,7 @@ def _parties(where: str, raw: object, accounts: tuple[str, ...]) -> dict[str, di
         for company, code in inner.items():
             _acc_in(f"{where}.{acc}", company, accounts)
             if company == acc:
-                raise _fail(f"{where}.{acc} 不能对照本账套自己")
+                raise _fail(f"{where}.{acc} 不能对照本账套自身")
             codes[company] = _code(f"{where}.{acc}.{company}", code)
         if len(set(codes.values())) != len(codes):
             raise _fail(f"{where}.{acc} 有两家公司用了同一个编码")

@@ -41,7 +41,7 @@ ARAP_FLAG = {
 
 VOUCHER_SUMMARY = "生成往来凭证"
 VOUCHER_HELP = (
-    "为已审核的单据（id）生成一张总账凭证，ids 可把同侧 2 到 20 张单据合并成一张；手工编号账套可用 no 指定该期间和类别下的空闲凭证号。"
+    "为已审核的单据（id）生成一张总账凭证，ids 可将同侧 2 到 20 张单据合并为一张；手工编号账套可用 no 指定该期间和类别下的空闲凭证号。"
     "支持发票（现结 XJ 仅测试账套）、收付款单、退款单、应收应付单及外币与红字单据；收到 504 outcome_unknown "
     "时先在总账核对，不要直接重试。"
 )
@@ -96,7 +96,7 @@ INCOME_ACCOUNTS_HELP = (
     "适用于销售发票、采购发票、应收单、应付单：按表体行改写收入 / 采购 / 对方科目 {表体行主键: "
     "科目编码}，最多 200 行；科目须为末级、未封存。一张销售发票加一张应收单合并时只收发票的行，其他混合类型不支持。"
 )
-VERIFY_FIRST_HELP = "仅发票，且须与 dry_run 一起用：预览尚未应收（应付）审核的发票会生成的凭证，审核随预演一并回滚。"
+VERIFY_FIRST_HELP = "仅发票，且须与 dry_run 同时使用：预览尚未应收（应付）审核的发票会生成的凭证，审核随预演一并回滚。"
 
 
 def check_income_accounts(value: dict[str, str] | None) -> dict[str, str] | None:
@@ -263,7 +263,7 @@ class CoArapVoucherIn(CoAuth):
     with_arap_verify: StrictBool | None = Field(None, description=VERIFY_FIRST_HELP)
     use_engine: StrictBool | None = Field(
         None,
-        description="仅与 dry_run 一起用：强制走 U8 制单引擎（AP_ZD）生成分录以便与常规路径对照"
+        description="仅与 dry_run 同时使用：强制走 U8 制单引擎（AP_ZD）生成分录以便与常规路径对照"
         "（不写总账凭证和单据回写，但会消耗一个 Ap_CancelNo 外部业务号并在调用期间短暂写入后清理 LockVouch）。",
     )
     dry_run: DryRunFlag = False
@@ -298,7 +298,7 @@ class CoArapVoucherIn(CoAuth):
             if not kinds.issubset(INVOICE_TYPES):
                 raise FieldValueError("with_arap_verify", "with_arap_verify 只用于销售发票、采购发票")
             if not self.dry_run:
-                raise FieldValueError("with_arap_verify", "with_arap_verify 只能和 dry_run 一起用（预览未审核发票的凭证）")
+                raise FieldValueError("with_arap_verify", "with_arap_verify 仅可与 dry_run 同时使用（预览未审核发票的凭证）")
         self._check_use_engine()
 
     def _check_mixed_rows(self) -> None:
@@ -314,11 +314,11 @@ class CoArapVoucherIn(CoAuth):
         if not self.use_engine:
             return
         if not self.dry_run:
-            raise FieldValueError("use_engine", "use_engine 只能和 dry_run 一起用（对照 U8 制单引擎预演分录）")
+            raise FieldValueError("use_engine", "use_engine 仅可与 dry_run 同时使用（对照 U8 制单引擎预演分录）")
         if self.with_arap_verify:
-            raise FieldValueError("use_engine", "use_engine 不能和 with_arap_verify 一起用")
+            raise FieldValueError("use_engine", "use_engine 不可与 with_arap_verify 同时使用")
         if self.income_accounts is not None or self.opposite_accounts is not None:
-            raise FieldValueError("use_engine", "use_engine 不能和 income_accounts、opposite_accounts 一起用")
+            raise FieldValueError("use_engine", "use_engine 不可与 income_accounts、opposite_accounts 同时使用")
 
     def audit_ref(self) -> str:
         refs = self.ids or []
@@ -395,7 +395,7 @@ class CoArapVoucherOut(BaseModel):
 
 
 UNVERIFY_WITH_DROP_HELP = (
-    "仅与 type（sale_invoice / purchase_invoice）一起用：在同一事务内取消制单后对全部来源发票执行应收 / 应付弃审；"
+    "仅与 type（sale_invoice / purchase_invoice）同时使用：在同一事务内取消制单后对全部来源发票执行应收 / 应付弃审；"
     "任何拒绝整笔回滚，凭证与审核都保持原样。支持正式调用与预演（dry_run）。"
 )
 
@@ -434,7 +434,7 @@ class CoArapVoucherDeleteIn(CoAuth):
         if self.ids is not None:
             self.type = merged_type(self.ids, self.type, self.flag)
             if self.with_arap_unverify:
-                raise FieldValueError("with_arap_unverify", "with_arap_unverify 不能和 ids 一起用")
+                raise FieldValueError("with_arap_unverify", "with_arap_unverify 不可与 ids 同时使用")
             return self
         if self.type is not None and self.type not in INVOICE_TYPES:
             raise FieldValueError("type", "type 只能是 sale_invoice 或 purchase_invoice")
@@ -457,7 +457,7 @@ class CoArapVoucherDeleteOut(BaseModel):
     flag: str = Field(description="AR 或 AP")
     pz_id: str = Field(description="已取消的外部业务号")
     deleted: bool = Field(description="凭证已删除")
-    voucher: ArapVoucherKeyOut | None = Field(None, description="删掉的凭证")
+    voucher: ArapVoucherKeyOut | None = Field(None, description="已删除的凭证")
     sources: list[ArapVoucherDropSourceOut] | None = Field(
         None, description="请求带 type 或 ids 时返回本凭证覆盖的全部来源单据；带 with_arap_unverify 时每项另含 arap_verified: false"
     )

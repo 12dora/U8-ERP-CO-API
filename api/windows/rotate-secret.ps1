@@ -34,10 +34,10 @@ $common = Join-Path (Split-Path -Parent (Split-Path -Parent $here)) "co"
 
 function Get-NewSecret([bool]$Bridge) {
     if ($Bridge) {
-        if ($SecretFile -ne "") { Stop-Script "invalid" "-SecretFile 只用于 -Target Api、Events" }
+        if ($SecretFile -ne "") { Stop-Script "invalid" "-SecretFile 仅适用于 -Target Api、Events" }
         return (New-SecretHex)
     }
-    if ($SecretFile -eq "") { Stop-Script "invalid" ("-Target " + $Target + " 要给 -SecretFile") }
+    if ($SecretFile -eq "") { Stop-Script "invalid" ("-Target " + $Target + " 须指定 -SecretFile") }
     return (Read-SecretInput $SecretFile)
 }
 
@@ -65,7 +65,7 @@ function Test-EventsIncluded([bool]$Bridge, $Paths) {
     $path = $Paths.Api
     if ($Bridge) { $path = $Paths.Bridge }
     if ((Read-SecretText $Paths.Events) -ceq (Read-SecretText $path)) { return $true }
-    Write-Warn "事件推送服务用的是另一个共享密钥，没有更换"
+    Write-Warn "事件推送服务使用另一组共享密钥，未更换"
     return $false
 }
 
@@ -88,7 +88,7 @@ function Update-Secret {
     Assert-ServiceName $BridgeServiceName
     Assert-ServiceName $EventsServiceName
     $bridge = @("Both", "Bridge") -contains $Target
-    if ($bridge -and $script:BridgeRoot -eq "") { Stop-Script "invalid" "本机没有找到桥，核对 -BridgeRoot" }
+    if ($bridge -and $script:BridgeRoot -eq "") { Stop-Script "invalid" "本机未找到桥，请核对 -BridgeRoot" }
     $paths = Get-SecretPaths
     $events = Test-EventsIncluded $bridge $paths
     # 没有装 API 服务而有事件推送服务时，Both 只换桥和事件推送服务。
@@ -108,7 +108,7 @@ function Update-Secret {
     }
     $script:Result["changed"] = @(@("Bridge", "Api", "Events") | Where-Object { $pair.$_ } | ForEach-Object { $_.ToLowerInvariant() })
     Write-Host "已更换共享密钥"
-    if ($Target -eq "Bridge") { Write-Warn ("API 服务和其他直接调用桥的客户端要换成新密钥：" + (Join-Path $script:BridgeRoot "secret.hex")) }
+    if ($Target -eq "Bridge") { Write-Warn ("API 服务及其他直接调用桥的客户端须更新为新密钥：" + (Join-Path $script:BridgeRoot "secret.hex")) }
 }
 
 Initialize-ScriptResult "rotate-secret" $ServiceName

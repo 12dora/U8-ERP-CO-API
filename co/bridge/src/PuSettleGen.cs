@@ -148,7 +148,7 @@ namespace U8Co
             }
             if (psvid <= 0)
             {
-                throw Rejected("U8 没有生成结算单");
+                throw Rejected("U8 未生成结算单");
             }
             return psvid;
         }
@@ -172,7 +172,7 @@ namespace U8Co
                 string bs = CoRows.Col(lines[i], "ID");
                 if (!byBs.TryGetValue(bs, out row))
                 {
-                    throw Rejected("发票行 " + bs + " 没有结算");
+                    throw Rejected("发票行 " + bs + " 未结算");
                 }
                 bool sameRd = CoRows.Col(row, "Rds") == CoRows.Col(lines[i], "RdsId");
                 decimal diff = PuInv.Num(CoRows.Col(row, "Qty")) - PuInv.Num(CoRows.Col(lines[i], "Qty"));
@@ -189,7 +189,7 @@ namespace U8Co
             Dictionary<string, object> row = Rows.One(conn, StampSql, new object[] { job.Date, job.Pbvid });
             if (row == null || CoRows.Col(row, "SDate") != job.Date || CoRows.Col(row, "Unstamped") != "0")
             {
-                throw Rejected("U8 没有写发票的结算日期");
+                throw Rejected("U8 未写入发票的结算日期");
             }
             if (CoRows.Col(row, "cPBVVerifier") != CoRows.Col(job.Head, "cPBVVerifier"))
             {

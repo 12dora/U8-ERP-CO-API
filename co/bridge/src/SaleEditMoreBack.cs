@@ -161,7 +161,7 @@ namespace U8Co
                     continue;
                 }
                 NoteBack(item, "订单行" + Id(pair.Key) + " iFHMoney " + Num(slot[0]) + "→" + Num(now) + " 应变 " + Num(slot[1]));
-                throw new BridgeException(409, "u8_rejected", "U8 没有按修改回写销售订单的累计发货金额");
+                throw new BridgeException(409, "u8_rejected", "U8 未按修改回写销售订单的累计发货金额");
             }
         }
 
@@ -179,7 +179,7 @@ namespace U8Co
                 }
                 NoteBack(item, "订单行" + Id(pair.Key) + " kp " + Num(slot[0]) + "→" + Num(qty) + " 应变 " + Num(slot[1])
                     + " kpm " + Num(slot[2]) + "→" + Num(money) + " 应变 " + Num(slot[3]));
-                throw new BridgeException(409, "u8_rejected", "U8 没有按修改回写销售订单的累计开票数量或金额");
+                throw new BridgeException(409, "u8_rejected", "U8 未按修改回写销售订单的累计开票数量或金额");
             }
         }
 
@@ -197,7 +197,7 @@ namespace U8Co
                 }
                 NoteBack(item, "订单行" + Id(pair.Key) + " fh " + Num(slot[1]) + "→" + Num(fh) + " 应变 " + Num(slot[2])
                     + " fret " + Num(slot[0]) + "→" + Num(ret));
-                throw new BridgeException(409, "u8_rejected", "U8 没有按修改回写销售订单的累计发货数量");
+                throw new BridgeException(409, "u8_rejected", "U8 未按修改回写销售订单的累计发货数量");
             }
         }
 
@@ -217,7 +217,7 @@ namespace U8Co
                 }
                 NoteBack(item, "发货行" + Id(pair.Key) + " settle " + Num(b[1]) + "→" + Num(s) + " 应变 " + Num(b[5])
                     + (same ? "" : " 其他累计有变"));
-                throw new BridgeException(409, "u8_rejected", "U8 没有按修改回写发货单的累计开票数量");
+                throw new BridgeException(409, "u8_rejected", "U8 未按修改回写发货单的累计开票数量");
             }
         }
     }

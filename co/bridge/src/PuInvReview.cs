@@ -149,7 +149,7 @@ namespace U8Co
             bool has = row != null && CoRows.Col(row, "cVerifier").Length > 0;
             if (has != want)
             {
-                throw new BridgeException(409, "u8_rejected", want ? "U8 没有写入复核人" : "U8 没有清除复核人");
+                throw new BridgeException(409, "u8_rejected", want ? "U8 未写入复核人" : "U8 未清除复核人");
             }
         }
 
@@ -180,7 +180,7 @@ namespace U8Co
         {
             if (row == null)
             {
-                throw CommitReadback.Mismatch("读不到发票");
+                throw CommitReadback.Mismatch("未找到发票");
             }
             string reviewer = CoRows.Col(row, "cVerifier");
             string at = CoRows.Col(row, "AuditDate");

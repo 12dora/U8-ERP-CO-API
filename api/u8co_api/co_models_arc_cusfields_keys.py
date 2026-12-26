@@ -277,7 +277,7 @@ def check_expect_value(spec: FieldKey, value: str, label: str) -> None:
 def check_key_names(values: dict[str, str], label: str, allowed: tuple[str, ...]) -> None:
     unknown = sorted(set(values) - set(allowed))
     if unknown:
-        raise ValueError(f"{label} 有不认识的键: {', '.join(unknown)}；可用 {'、'.join(allowed)}")
+        raise ValueError(f"{label} 包含未知键: {', '.join(unknown)}；可用 {'、'.join(allowed)}")
 
 
 def check_date_order(fields: dict[str, str]) -> None:

@@ -68,6 +68,6 @@ class CaInputsOut(BaseModel):
         description="表名 → { count（该期间全部行数）、rows（最多 limit 行，列见文档）}；values 是 U8 列原名 → 数值",
     )
     skipped: list[dict[str, Any]] | None = Field(
-        None, description="没指定 tables 时因没有权限而跳过的表：{ table, reason: no_permission }"
+        None, description="未指定 tables 时因无权限而跳过的表：{ table, reason: no_permission }"
     )
-    warnings: list[str] | None = Field(None, description="读不到 U8 系统库会计期间时按自然月取工时日报的提醒")
+    warnings: list[str] | None = Field(None, description="无法读取 U8 系统库会计期间时按自然月取工时日报的提醒")

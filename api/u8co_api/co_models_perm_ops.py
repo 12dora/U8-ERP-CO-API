@@ -35,7 +35,7 @@ class PermCheckIn(BaseModel):
         None,
         min_length=1,
         max_length=600,
-        description="操作编号；省略时是只读例外已开放的操作。同时给 operators 时可以检查还没开放的操作",
+        description="操作编号；省略时为只读例外已开放的操作。同时提供 operators 时可检查尚未开放的操作",
         examples=[["vouchers/create:sale_order"]],
     )
 
@@ -43,7 +43,7 @@ class PermCheckIn(BaseModel):
 class PermCode(BaseModel):
     model_config = _OUT
     code: str = Field(description="U8 功能权限编码")
-    title: str | None = Field(None, description="U8 授权目录里的名称；只对一种子类型需要的前面写明子类型（如专用发票）；读不到时省略")
+    title: str | None = Field(None, description="U8 授权目录中的名称；仅对单一子类型需要的前置标注子类型（如专用发票）；无法读取时省略")
 
 
 class PermNeed(BaseModel):

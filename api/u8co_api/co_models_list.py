@@ -17,7 +17,7 @@ from u8co_api.co_models_source import SOURCE_TYPE_DESC, SourceId, SourceKind, ch
 
 _ID_MAX = 2147483647
 _SINCE = "只返回 ufts 大于该值的行。用上一轮第一页的 watermark"
-_WATERMARK = "读这一页之前的 MIN_ACTIVE_ROWVERSION()-1。整轮读完后，把第一页的 watermark 作为下一轮的 changed_since"
+_WATERMARK = "读取本页之前的 MIN_ACTIVE_ROWVERSION()-1。整轮读完后，将第一页的 watermark 作为下一轮的 changed_since"
 Word = Annotated[str, Field(pattern=r"^[^\x00-\x1f\x7f]{1,60}$")]
 
 
@@ -76,7 +76,7 @@ class CoStockIn(CoAuth):
     batch: Word | None = Field(None, description="批号")
     nonzero: StrictBool | None = Field(
         None,
-        description="为 true 时只要现存量不为 0 的行。缺省 false。带 changed_since 时同样过滤；要收到变为 0 的行（镜像现存量）就不传",
+        description="为 true 时仅返回现存量不为 0 的行，缺省 false。带 changed_since 时同样过滤；如需接收变为 0 的行（镜像现存量），请省略此参数",
     )
     changed_since: Ufts | None = Field(None, description=_SINCE)
     after: int | None = Field(None, ge=0, le=_ID_MAX, description="上一页响应的 next（CurrentStock.AutoID）")

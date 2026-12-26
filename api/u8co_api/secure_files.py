@@ -218,7 +218,7 @@ def _private_folder(folder: Folder, access: Access) -> tuple[str, Folder]:
             # 建好到打开之间可能被目录的属主换成别的目录。
             info = stage.info()
             if info.st_uid != os.geteuid() or info.st_mode & 0o077:
-                raise UnsafePath("暂存目录被换掉了", stage.path)
+                raise UnsafePath("暂存目录已被替换", stage.path)
         if access.private and sys.platform == "win32":
             _win_restrict(stage.path, access.read_accounts, inherit=True)
     except BaseException:
@@ -288,7 +288,7 @@ def _restore(staged: Sequence[_Staged]) -> None:
         except OSError:
             failed.append(item.stage.path_of("old") if item.had else item.path)
     if failed:
-        raise NotRestored("原文件没能全部还原，核对这些文件: " + ", ".join(failed))
+        raise NotRestored("未能全部还原原文件，请核对以下文件: " + ", ".join(failed))
 
 
 @contextmanager

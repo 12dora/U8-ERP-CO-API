@@ -25,7 +25,7 @@ _CODES = "1 到 20 个编码，缺省不限"
 
 
 class StockAgeIn(CoAuth):
-    idle_days: StrictInt | None = Field(None, ge=1, le=3650, description="多少天没有出库算呆滞，1 到 3650，缺省 180")
+    idle_days: StrictInt | None = Field(None, ge=1, le=3650, description="呆滞判定天数（无出库天数），1 到 3650，缺省 180")
     buckets: list[StrictInt] | None = Field(
         None,
         min_length=1,

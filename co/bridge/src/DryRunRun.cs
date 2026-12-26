@@ -10,10 +10,10 @@ namespace U8Co
     {
         const string RoutePrefix = "/u8co/v1/";
         const string SelfCommitText = "预演时 U8 组件已自行提交，写入可能已生效，请核对";
-        const string NoCommitText = "预演没有走到提交点，无法确认没有写入，请核对";
-        const string RolledBackText = "预演完成，已回滚，没有写入";
-        const string ValidateRolledBackText = "预演完成（校验模式），已回滚，没有写入";
-        const string StopText = "预演完成：只做了提交前的校验，没有调用 U8 组件，没有写入";
+        const string NoCommitText = "预演未到达提交点，无法确认未写入，请核对";
+        const string RolledBackText = "预演完成，已回滚，未写入";
+        const string ValidateRolledBackText = "预演完成（校验模式），已回滚，未写入";
+        const string StopText = "预演完成：仅执行提交前校验，未调用 U8 组件，未写入";
         const string NoChangeText = "预演完成：没有需要写入的改动";
 
         // 写线程的处理入口（StaExec.Write）。不是预演时就是 Dispatch.Handle。

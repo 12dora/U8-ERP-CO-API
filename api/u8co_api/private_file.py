@@ -93,7 +93,7 @@ def read_password_file(path: str) -> tuple[str, str]:
             raw = handle.read(_PASSWORD_LIMIT)
         return raw.decode("utf-8-sig").rstrip("\r\n"), ""
     except (OSError, UnicodeDecodeError):
-        return "", "指向的文件读不到"
+        return "", "无法读取指向的文件"
 
 
 def _win_security(fd: int) -> tuple[str, list[tuple[int, int, str]] | None]:

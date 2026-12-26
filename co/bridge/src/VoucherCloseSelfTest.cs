@@ -132,7 +132,7 @@ namespace U8Co
             // 常规整单：核对表头 + 全部行。
             VoucherCloseRun.VerifyClosers(Spec("sale_order"), "close", null, "演示", open2, shut2);
             Refused("so whole head miss", "409 U8 返回成功但表头关闭状态不符", delegate { VoucherCloseRun.VerifyClosers(Spec("sale_order"), "close", null, "", open2, shut2); });
-            Refused("so whole line miss", "409 U8 没有处理任何行", delegate { VoucherCloseRun.VerifyClosers(Spec("sale_order"), "close", null, "演示", open2, Lines(31, "演示", 32, "")); });
+            Refused("so whole line miss", "409 U8 未处理任何行", delegate { VoucherCloseRun.VerifyClosers(Spec("sale_order"), "close", null, "演示", open2, Lines(31, "演示", 32, "")); });
             // 无表体关闭列（sale_quote）：只核对表头关闭人。
             VoucherCloseRun.VerifyClosers(Spec("sale_quote"), "close", null, "演示", empty, null);
             VoucherCloseRun.VerifyClosers(Spec("sale_quote"), "open", null, "", empty, null);

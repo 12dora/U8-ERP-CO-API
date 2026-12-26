@@ -144,7 +144,7 @@ def _json(data: bytes) -> dict:
     if not isinstance(value, dict) or value.get("format") != FORMAT:
         raise BackupError("不是备份文件（format 应为 u8co-backup）")
     if value.get("version") != VERSION:
-        raise BackupError(f"不认识的备份文件版本 {value.get('version')!r}，请升级本程序")
+        raise BackupError(f"无法识别的备份文件版本 {value.get('version')!r}，请升级本程序")
     return value
 
 
@@ -157,7 +157,7 @@ def _backup(document: dict) -> Backup:
         raise BackupError("备份文件内容不完整") from None
     names = [part.name for part in parts]
     if platform not in (WINDOWS, LINUX) or len(set(names)) != len(names) or set(names) - {BRIDGE, API, EVENTS}:
-        raise BackupError("备份文件内容不对")
+        raise BackupError("备份文件内容无效")
     return found
 
 

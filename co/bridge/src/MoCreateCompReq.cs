@@ -90,7 +90,7 @@ namespace U8Co
             bool n = comp.Cells.Has("base_qty_n");
             if (n != comp.Cells.Has("base_qty_d"))
             {
-                throw BridgeException.BadField(n ? "base_qty_d" : "base_qty_n", "base_qty_n、base_qty_d 要么都给，要么都不给");
+                throw BridgeException.BadField(n ? "base_qty_d" : "base_qty_n", "base_qty_n、base_qty_d 须同时提供或同时省略");
             }
             if (n)
             {

@@ -201,7 +201,7 @@ namespace U8Co
             string name = (ctx.OperatorName ?? "").Trim();
             if (name.Length == 0)
             {
-                throw new BridgeException(500, "internal", "读不到登录操作员的姓名");
+                throw new BridgeException(500, "internal", "未能读取登录操作员的姓名");
             }
             if (name.Length > AccounterMax)
             {

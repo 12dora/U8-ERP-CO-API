@@ -148,7 +148,7 @@ namespace U8Co
             string flag = req.Fields.Get("default");
             if (plan.Before.Count == 0 && flag == "0")
             {
-                throw ArcGuard.State(plan.Side.Label + " " + plan.Partner + " 还没有银行账户，第一个账户必须是默认账户");
+                throw ArcGuard.State(plan.Side.Label + " " + plan.Partner + " 暂无银行账户，第一个账户必须是默认账户");
             }
             Dictionary<string, string> row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             row["cAccountNum"] = plan.Account;
@@ -166,7 +166,7 @@ namespace U8Co
             Dictionary<string, string> row = plan.After[at];
             if (row["bDefault"] == "1" && req.Fields.Get("default") == "0")
             {
-                throw ArcGuard.State("默认账户不能取消默认：请把另一个账户设为默认");
+                throw ArcGuard.State("默认账户不能取消默认：请将另一个账户设为默认");
             }
             Apply(req, row);
             plan.Target = row;
@@ -177,7 +177,7 @@ namespace U8Co
         {
             if (plan.Before[at]["bDefault"] == "1" && plan.Before.Count > 1)
             {
-                throw ArcGuard.State("默认账户不能删除：请先把另一个账户设为默认");
+                throw ArcGuard.State("默认账户不能删除：请先将另一个账户设为默认");
             }
             plan.After = Copy(plan.Before);
             plan.After.RemoveAt(at);

@@ -165,7 +165,7 @@ namespace U8Co
             {
                 return vtid;
             }
-            CoRows.Note(item, "getDefaltVTID 没给卡片 03 模板，用缺省 " + SaleReturn.RedVtidFallback);
+            CoRows.Note(item, "getDefaltVTID 未返回卡片 03 模板，使用缺省值 " + SaleReturn.RedVtidFallback);
             return SaleReturn.RedVtidFallback;
         }
 
@@ -259,7 +259,7 @@ namespace U8Co
         // 参照订单生单带核对字段（SalePins）。
         public static int SaveDispatch(WorkContext ctx, object co, object[] doms, SalePins pins, out string savedCode)
         {
-            FreshSpec spec = Fresh("cDLCode", "DLID", "没有生成发货单号", false, "dispatch");
+            FreshSpec spec = Fresh("cDLCode", "DLID", "未生成发货单号", false, "dispatch");
             spec.Pins = pins;
             return SaveFresh(ctx, co, doms, spec, out savedCode);
         }
@@ -268,7 +268,7 @@ namespace U8Co
         public static int SaveFreeDispatch(WorkContext ctx, object co, object[] doms, string kindName, FreshIdCheck after,
             out string savedCode)
         {
-            string empty = kindName == SaleReturn.KindName ? "没有生成退货单号" : "没有生成发货单号";
+            string empty = kindName == SaleReturn.KindName ? "未生成退货单号" : "未生成发货单号";
             FreshSpec spec = Fresh("cDLCode", "DLID", empty, false, kindName);
             spec.AfterId = after;
             return SaveFresh(ctx, co, doms, spec, out savedCode);
@@ -278,7 +278,7 @@ namespace U8Co
         // 无来源（先开票）发票；after 可为 null（见 FreshSpec.AfterId）。
         public static int SaveFreeInvoice(WorkContext ctx, object co, object[] doms, FreshIdCheck after, out string savedCode)
         {
-            FreshSpec spec = Fresh("cSBVCode", "sbvid", "没有生成发票号", true, "sale_invoice");
+            FreshSpec spec = Fresh("cSBVCode", "sbvid", "未生成发票号", true, "sale_invoice");
             spec.AfterId = after;
             return SaveFresh(ctx, co, doms, spec, out savedCode);
         }
@@ -286,7 +286,7 @@ namespace U8Co
         // 参照发货单的蓝字发票：保存后同一事务核对发票行并补写表体扩展自定义项（SalePins.ForInvoice）。
         public static int SaveInvoice(WorkContext ctx, object co, object[] doms, SalePins pins, out string savedCode)
         {
-            FreshSpec spec = Fresh("cSBVCode", "sbvid", "没有生成发票号", true, "sale_invoice");
+            FreshSpec spec = Fresh("cSBVCode", "sbvid", "未生成发票号", true, "sale_invoice");
             spec.Pins = pins;
             if (pins != null)
             {
@@ -299,7 +299,7 @@ namespace U8Co
         // 销售报价单（卡片 16）：GetVoucherNO → cCode，Save 第三参 (short)0；不给号时 Save 报对象变量未设置，所以没号就 409。
         public static int SaveQuote(WorkContext ctx, object co, object[] doms, out string savedCode)
         {
-            FreshSpec spec = Fresh("cCode", "ID", "没有生成报价单号", false, SaleQuoteRead.KindName);
+            FreshSpec spec = Fresh("cCode", "ID", "未生成报价单号", false, SaleQuoteRead.KindName);
             return SaveFresh(ctx, co, doms, spec, out savedCode);
         }
 

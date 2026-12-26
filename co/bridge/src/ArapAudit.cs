@@ -322,11 +322,11 @@ namespace U8Co
             if (!want)
             {
                 bool cleared = auditor.Length == 0 && !dated && own == 0;
-                return cleared ? null : "U8 没有清除" + spec.Side + "审核人、审核日期或审核登记行";
+                return cleared ? null : "U8 未清除" + spec.Side + "审核人、审核日期或审核登记行";
             }
             if (auditor.Length == 0 || !dated || own == 0)
             {
-                return "U8 没有写入" + spec.Side + "审核人、审核日期或审核登记行";
+                return "U8 未写入" + spec.Side + "审核人、审核日期或审核登记行";
             }
             if (!string.Equals(auditor, name, StringComparison.Ordinal))
             {

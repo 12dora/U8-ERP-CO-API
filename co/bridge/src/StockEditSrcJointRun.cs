@@ -165,7 +165,7 @@ namespace U8Co
             if (row == null || !ok)
             {
                 CoRows.Note(ctx.Item, method + " 后审核人 [" + who + "] 审核日期 [" + day + "]");
-                throw new BridgeException(409, "u8_rejected", method == "Verify" ? "U8 审核后出库单的审核人或审核日期不对" : "U8 弃审后出库单仍有审核人");
+                throw new BridgeException(409, "u8_rejected", method == "Verify" ? "U8 审核后出库单的审核人或审核日期不符" : "U8 弃审后出库单仍有审核人");
             }
         }
 

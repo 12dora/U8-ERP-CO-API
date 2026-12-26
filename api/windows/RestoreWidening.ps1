@@ -65,7 +65,7 @@ function Get-BridgeAccessWidening($Old, $New) {
     $clients = @(Get-Added $before $after)
     if ($clients.Count -gt 0) { "桥的防火墙放行地址增加：" + ($clients -join "、") }
     $exceptions = ConvertTo-Json -InputObject @($New.readOnlyExceptions) -Depth 8 -Compress
-    if ($New.readOnlyExceptions -and $exceptions -cne (ConvertTo-Json -InputObject @($Old.readOnlyExceptions) -Depth 8 -Compress)) { "桥的只读账套例外放行与现在不同" }
+    if ($New.readOnlyExceptions -and $exceptions -cne (ConvertTo-Json -InputObject @($Old.readOnlyExceptions) -Depth 8 -Compress)) { "桥的只读账套例外放行与当前不同" }
     if ($New.accountOps.enabled) { Get-AccountOpsWidening $Old $New }
     Get-BridgeSwitchWidening $Old $New
 }

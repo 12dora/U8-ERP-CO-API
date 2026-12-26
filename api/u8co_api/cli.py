@@ -13,9 +13,10 @@ COMMANDS = {
     "tls": ("tls_import:main", "导入 HTTPS 证书"),
     "policy": ("write_policy_cli:main", "管理写入策略"),
     "stats": ("stats_cli:main", "查看本机的调用记录"),
+    "accounts": ("accounts_cli:main", "查询已配置账套的名称"),
     "backup": ("backup_cli:backup", "备份部署目录的配置"),
     "restore": ("backup_cli:restore", "从备份还原配置"),
-    "restore-review": ("backup_widening:main", "比较两份配置哪些地方更宽（还原脚本用）"),
+    "restore-review": ("backup_widening:main", "比较两份配置的权限放宽项（供还原脚本使用）"),
 }
 USAGE = "\n".join(
     (

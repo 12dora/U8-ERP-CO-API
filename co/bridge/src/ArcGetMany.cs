@@ -116,7 +116,7 @@ namespace U8Co
             }
             if (result == null || result.Status >= 500 || result.Status < 400)
             {
-                throw new BridgeException(500, "internal", "档案读取没有返回结果");
+                throw new BridgeException(500, "internal", "档案读取未返回结果");
             }
             object message = null;
             if (result.Body != null)

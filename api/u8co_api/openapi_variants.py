@@ -28,8 +28,8 @@ ROUTES = {
     "/v1/co/archives/update": ("archive", "update", "ArchiveUpdate"),
 }
 FALLBACK = "other"
-CASE_NOTE = "head、lines 的字段名不区分大小写（这里按小写列出）；只收列出的字段，名单外的字段服务返回 400「不能设置字段」。"
-ARCHIVE_NOTE = "fields 的标签名不区分大小写（这里按小写列出）；只收列出的标签，名单外的标签服务返回 400。"
+CASE_NOTE = "head、lines 的字段名不区分大小写（此处按小写列出）；仅接受列出的字段，名单外的字段返回 400「不能设置字段」。"
+ARCHIVE_NOTE = "fields 的标签名不区分大小写（此处按小写列出）；仅接受列出的标签，名单外的标签返回 400。"
 CLOSED = "x-u8co-closed"  # 只收 properties / patternProperties 列出的键（不区分大小写）
 REQUIRED = "x-u8co-required"  # 必填键（不区分大小写）
 LINE_CONTROL = {

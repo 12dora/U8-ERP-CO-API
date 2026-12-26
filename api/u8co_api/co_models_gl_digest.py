@@ -14,7 +14,7 @@ Period = Annotated[StrictInt, Field(ge=1, le=12)]
 
 GL_DIGEST_HELP = (
     "按会计期间列出每张凭证的指纹，供事件服务发现凭证新增、删除、审核、记账、作废和修改。periods "
-    "省略时取该年度全部未结账期间；翻页时把 next 放进 after。"
+    "省略时取该年度全部未结账期间；翻页时将 next 传入 after。"
 )
 
 

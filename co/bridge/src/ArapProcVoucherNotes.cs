@@ -317,7 +317,7 @@ namespace U8Co
                     continue;
                 }
                 string pz = Rows.Scalar(conn, sql, GlSql.With(new object[] { ask.Flag }, GlOutId.Args(sub.Note)));
-                Need(pz == null, "票据 " + sub.Note + " 已有一张没有回写的票据处理凭证（外部业务号 " + pz + "），可能是上次制单结果不明时留下的；"
+                Need(pz == null, "票据 " + sub.Note + " 已有一张未回写的票据处理凭证（外部业务号 " + pz + "），可能是上次制单结果不明时留下的；"
                     + "请先核对，确认后用 arap/voucher/delete 或在 U8 客户端删除该凭证再制单");
             }
         }

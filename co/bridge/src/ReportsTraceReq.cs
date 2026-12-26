@@ -102,7 +102,7 @@ namespace U8Co
             bool other = a.Code.Length + a.DateFrom.Length + a.DateTo.Length + a.Partner.Length + a.Inv.Length > 0;
             if (a.Ids != null && other)
             {
-                throw GlReq.Bad("ids 不能和 code、date_from、date_to、partner、inv_code 一起用", "ids");
+                throw GlReq.Bad("ids 不能与 code、date_from、date_to、partner、inv_code 同时使用", "ids");
             }
         }
 

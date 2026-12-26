@@ -88,7 +88,7 @@ namespace U8Co
             if (found == null)
             {
                 CoRows.Note(ctx.Item, "fa_change reread empty " + ArcXml.Short(raw));
-                throw new BridgeException(504, "outcome_unknown", "U8 已处理卡片 " + now.Card + " 的变动单，但回读不到新变动单，结果未知，"
+                throw new BridgeException(504, "outcome_unknown", "U8 已处理卡片 " + now.Card + " 的变动单，但未能回读新变动单，结果未知，"
                     + "请先用 reports/fa_changes 核对，不要直接重发");
             }
             CoRows.Note(ctx.Item, "fa_change " + FaChangeReq.Int(ask.Type) + " card=" + now.Card + " no=" + found[0]

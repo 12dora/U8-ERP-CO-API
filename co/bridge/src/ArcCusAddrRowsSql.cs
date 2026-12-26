@@ -78,7 +78,7 @@ namespace U8Co
             if (target.Default && rows.Count > 1)
             {
                 throw new BridgeException(409, "address_is_default",
-                    "收货地址 " + target.Code + " 是默认地址，请先把默认地址改到别的地址再删除");
+                    "收货地址 " + target.Code + " 是默认地址，请先将默认地址修改为其他地址后再删除");
             }
             ArcCusAddrRowsPlan plan = Start(rows);
             plan.After.RemoveAt(at);

@@ -72,7 +72,7 @@ def _result(argv: Sequence[str]) -> dict:
     except Refused as exc:
         return {"ok": False, "code": exc.code, "message": str(exc), **exc.extra}
     except (PermissionError, secure_files.UnsafePath) as exc:
-        return {"ok": False, "code": "access_denied", "message": f"读不到策略文件（{exc.strerror}）"}
+        return {"ok": False, "code": "access_denied", "message": f"无法读取策略文件（{exc.strerror}）"}
     except Exception as exc:  # 与桥一致：意外错误只报类型
         return {"ok": False, "code": "internal", "message": f"执行失败：{type(exc).__name__}"}
 
@@ -107,7 +107,7 @@ def _path(args: argparse.Namespace) -> str:
     """策略文件：环境变量指向的；没设时是 --file 给的。"""
     path, given = os.environ.get(ENV, "").strip(), getattr(args, "file", "")
     if path and given and os.path.abspath(path) != os.path.abspath(given):
-        raise Refused("bad_request", f"已设置 {ENV}，--file 只在没设置时使用")
+        raise Refused("bad_request", f"已设置 {ENV}，--file 仅在未设置该变量时使用")
     return path or given
 
 
@@ -210,7 +210,7 @@ def _text(body: dict) -> str:
     for item in body.get("differences", []):
         lines.append(("[放宽] " if item["widens"] else "       ") + item["id"] + "  " + item["text"])
     if "document" in body and "accounts" not in body:
-        lines.append(body["document"] or "没有启用策略，不需要解除")
+        lines.append(body["document"] or "未启用策略，无需解除")
     if body["ok"] and "changed" in body:
         lines.append("文件内容有变化" if body["changed"] else "没有变化")
     return "\n".join(lines)

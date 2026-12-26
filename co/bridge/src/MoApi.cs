@@ -78,8 +78,8 @@ namespace U8Co
             }
             if (SameStatus(before, after))
             {
-                throw new BridgeException(409, "u8_rejected", action == "verify" ? "U8 没有审核该生产订单"
-                    : "U8 没有弃审该生产订单，请检查是否已有报检、领料或入库");
+                throw new BridgeException(409, "u8_rejected", action == "verify" ? "U8 未审核该生产订单"
+                    : "U8 未弃审该生产订单，请检查是否已有报检、领料或入库");
             }
             throw CommitReadback.Mismatch("状态不符");
         }

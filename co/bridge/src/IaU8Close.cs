@@ -26,7 +26,7 @@ namespace U8Co
         const string RpaMsgId = "M1";
         const int MaxAuditLen = 300;
 
-        public const string UnendedText = "本月还没做期末处理，请先做期末处理（ia/period_end）";
+        public const string UnendedText = "本月尚未执行期末处理，请先执行期末处理（ia/period_end）";
         public const string CondFailedText = "U8 拒绝：不满足 U8 月末结账条件，请在 U8 月末结账的月结检查里查看";
         public const string PeriodMismatchText = "存货核算月结登录期间与目标期间不一致";
         public const string GenericRejectText = "U8 拒绝：存货核算月末结账未通过，请在 U8 月末结账的月结检查里查看";

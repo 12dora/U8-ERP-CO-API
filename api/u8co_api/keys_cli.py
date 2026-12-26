@@ -151,7 +151,7 @@ def _set_expiry(row: dict, args: argparse.Namespace) -> None:
     elif args.expires_at is not None:
         row["expires_at"] = format_time(parse_time(args.expires_at, "--expires-at"))
     if "expires_at" in row and parse_time(row["expires_at"], "到期时间") <= now:
-        raise KeyFileError("到期时间必须晚于现在")
+        raise KeyFileError("到期时间必须晚于当前时间")
 
 
 def _after(now: datetime, span: timedelta) -> str:
@@ -279,7 +279,7 @@ def _execute(argv: list[str]) -> tuple[argparse.Namespace, dict]:
     args = build_parser().parse_args(argv)
     path = (args.file or os.environ.get("U8CO_KEYS_FILE", "")).strip()
     if not path:
-        raise KeyFileError("没有指定密钥文件：设置环境变量 U8CO_KEYS_FILE 或使用 --file", "usage")
+        raise KeyFileError("未指定密钥文件：请设置环境变量 U8CO_KEYS_FILE 或使用 --file", "usage")
     return args, run(args, path)
 
 

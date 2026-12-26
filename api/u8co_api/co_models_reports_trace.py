@@ -21,7 +21,7 @@ DocId = Annotated[StrictInt, Field(ge=1, le=2147483647)]
 OrderType = Literal["sale_order", "purchase_order"]
 _ORDER = (
     "排序。asc（缺省）按订单 id、行 id 升序；desc 按订单日期、订单 id、行 id 降序，最新的订单在前。"
-    "桥还没升级时 desc 不生效，响应的 order_applied 为 false"
+    "桥尚未升级时 desc 不生效，响应的 order_applied 为 false"
 )
 # 与桥 ReportsTraceMap 的节点表一致。
 TraceKind = Literal[
@@ -79,7 +79,7 @@ class ReportOrderExecIn(CoAuth):
         None,
         min_length=1,
         max_length=100,
-        description="订单 id，1 到 100 个。不能和 code、date_from、date_to、partner、inv_code 一起用",
+        description="订单 id，1 到 100 个，不可与 code、date_from、date_to、partner、inv_code 同时使用",
     )
     code: Code30 | None = Field(None, description="订单号等于，1 到 30 个字符")
     date_from: str | None = Field(None, pattern=DATE, description="订单日期起 yyyy-MM-dd（含）")
@@ -88,8 +88,8 @@ class ReportOrderExecIn(CoAuth):
     inv_code: Code60 | None = Field(None, description="存货编码等于，只列这个存货的订单行")
     only_open: StrictBool | None = Field(
         None,
-        description="为 true 时只要未执行完且未关闭的行：订单和行都没关闭，且销售的发货、出库、开票（采购的入库、开票）"
-        "有一项未到订单数量",
+        description="为 true 时仅返回未执行完毕且未关闭的行：订单和行均未关闭，且销售的发货、出库、开票（采购的入库、开票）"
+        "至少有一项未达订单数量",
     )
     order: Literal["asc", "desc"] | None = Field(None, description=_ORDER)
     after: After | None = Field(None, description=_AFTER + "。游标不能跨 order 使用，换了 order 要从头读")
@@ -106,7 +106,7 @@ class ReportOrderExecIn(CoAuth):
             raise ValueError("date_from 不能晚于 date_to")
         others = (self.code, self.date_from, self.date_to, self.partner, self.inv_code)
         if self.ids is not None and any(value is not None for value in others):
-            raise ValueError("ids 不能和 code、date_from、date_to、partner、inv_code 一起用")
+            raise ValueError("ids 不可与 code、date_from、date_to、partner、inv_code 同时使用")
         return self
 
     def audit_ref(self) -> str:
@@ -143,8 +143,8 @@ class ReportOrderExecOut(BaseModel):
     order: Scalar = Field(None, description="桥按 desc 排序时为 desc；升序时省略")
     order_applied: bool | None = Field(
         None,
-        description="请求给了 order 时才有。true 表示按请求的顺序排；false 表示桥还没升级、不认识 order，"
-        "列表仍是最旧在前，next 是旧游标，继续读时不要带 order",
+        description="请求传入 order 时返回。true 表示按请求顺序排序；false 表示桥尚未升级或不支持 order，"
+        "列表仍按最旧在前排序，next 为旧游标，继续读取时请省略 order",
     )
 
 

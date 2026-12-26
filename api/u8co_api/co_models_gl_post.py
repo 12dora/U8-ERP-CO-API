@@ -16,7 +16,7 @@ _NO_MAX = 32767
 POST_MAX = 200
 
 GL_POST_HELP = (
-    "调用 U8 总账记账组件记账（同 U8 界面「记账」），把凭证记入科目总账和辅助账。凭证须已审核、"
+    "调用 U8 总账记账组件记账（同 U8 界面「记账」），将凭证记入科目总账和辅助账。凭证须已审核、"
     "未记账，全部凭证在一个事务里记账，任何一张不合格都不记。"
 )
 
@@ -72,4 +72,4 @@ class GlPostOut(BaseModel):
     period: Scalar = Field(None, description="会计期间")
     fiscal_year: Scalar = Field(None, description="会计年度")
     posted: list[GlPostedOut] | None = Field(None, description="已记账的凭证，顺序同请求")
-    local_txn: bool | None = Field(None, description="记账事务是本地事务（提交前已核对没有升级 MSDTC），成功时为 true")
+    local_txn: bool | None = Field(None, description="记账事务为本地事务（提交前已核对未升级为 MSDTC），成功时为 true")

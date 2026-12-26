@@ -136,7 +136,7 @@ namespace U8Co
             {
                 if (Target(req, row))
                 {
-                    Must(row.Book == 1 && row.Poster == req.Poster, "凭证的记账标志没有写上");
+                    Must(row.Book == 1 && row.Poster == req.Poster, "凭证的记账标志未写入");
                     posted.Add(GlPostReq.Pair(row.Seq, row.No));
                     continue;
                 }
@@ -146,7 +146,7 @@ namespace U8Co
                 others++;
             }
             Must(others == snap.Count, "其他凭证的行数与快照不符");
-            Must(posted.Count == req.Items.Count, "有凭证没有记账");
+            Must(posted.Count == req.Items.Count, "存在凭证未记账");
         }
 
         static void Must(bool ok, string what)

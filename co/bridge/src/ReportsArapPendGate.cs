@@ -44,7 +44,7 @@ namespace U8Co
     {
         internal const string NoKind = "该单据类型暂不支持制单，请在 U8 客户端制单";
         internal const string NoStyle = "该处理类型暂不支持制单，请在 U8 客户端制单";
-        internal const string NoHead = "找不到单据表头，请在 U8 客户端核对";
+        internal const string NoHead = "未找到单据表头，请在 U8 客户端核对";
         const int MaxBillRows = 1000;
 
         readonly WorkItem _item;

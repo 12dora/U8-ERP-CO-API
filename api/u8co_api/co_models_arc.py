@@ -408,7 +408,7 @@ class ArcListOut(BaseModel):
     next: Scalar = Field(None, description="下一页的 after。最后一页省略")
     watermark: Scalar = Field(
         None,
-        description="增量水位：整轮读完后，把第一页的 watermark 作为下一轮的 changed_since。没有 rowversion 的档案为 null",
+        description="增量水位：整轮读完后，将第一页的 watermark 作为下一轮的 changed_since。无 rowversion 的档案为 null",
     )
     fiscal_year: int | None = Field(
         None,

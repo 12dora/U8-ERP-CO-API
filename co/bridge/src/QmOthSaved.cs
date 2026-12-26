@@ -184,7 +184,7 @@ namespace U8Co
             {
                 return new BridgeException(409, "u8_rejected", outcome.Error);
             }
-            string text = outcome.Lost == null ? "U8 返回成功但回读不到新" + title : "U8 新增" + title + "调用异常：" + QmGen.Text(outcome);
+            string text = outcome.Lost == null ? "U8 返回成功但未能回读新" + title : "U8 新增" + title + "调用异常：" + QmGen.Text(outcome);
             return new BridgeException(504, "outcome_unknown", text + "，结果未知");
         }
 

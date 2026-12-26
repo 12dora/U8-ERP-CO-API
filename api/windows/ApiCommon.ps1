@@ -61,7 +61,7 @@ function ConvertFrom-EnvText([string]$Text) {
 # API 服务读共享密钥的文件。$Settings 是 api.env 的设置。没写时服务当作没有配置密钥，没有缺省位置，所以拒绝。
 function Get-ApiSecretPath($Settings) {
     $path = ([string]$Settings.U8CO_BRIDGE_SECRET_FILE).Trim()
-    if ($path -eq "") { Stop-Script "invalid" "api.env 没有写 U8CO_BRIDGE_SECRET_FILE（共享密钥文件的路径），什么都没改" }
+    if ($path -eq "") { Stop-Script "invalid" "api.env 未指定 U8CO_BRIDGE_SECRET_FILE（共享密钥文件路径），未作修改" }
     return [System.IO.Path]::GetFullPath($path)
 }
 
@@ -112,7 +112,7 @@ function Get-ApiStopSeconds($Settings) {
 # 设置读不了时按缺省的停机时间等，不妨碍停止。
 function Stop-ApiService([string]$Name) {
     $seconds = 130
-    try { $seconds = Get-ApiStopSeconds (Get-ApiSettings) } catch { Write-Warn "api.env 读不了，按缺省的停机时间等待" }
+    try { $seconds = Get-ApiStopSeconds (Get-ApiSettings) } catch { Write-Warn "无法读取 api.env，按缺省停机时间等待" }
     return (Stop-ServiceIfRunning $Name $seconds)
 }
 
@@ -137,14 +137,14 @@ function Sync-ApiFirewall([string]$Name, $Settings, [bool]$Given, [string[]]$Cli
         Sync-Firewall $Name (Get-ApiPort $Settings) $Clients $OwnService
         return
     }
-    if ($Given -and @($Clients).Count -gt 0) { Stop-Script "invalid" "开放给其他计算机要先监听网络地址并配置 HTTPS 证书" }
+    if ($Given -and @($Clients).Count -gt 0) { Stop-Script "invalid" "开放给其他计算机须先监听网络地址并配置 HTTPS 证书" }
     Remove-NamedFirewall $Name $OwnService
-    if ($open) { Write-Warn "没有允许的来源，未开放防火墙端口，其他计算机连不上" }
+    if ($open) { Write-Warn "无允许的来源，未开放防火墙端口，其他计算机无法连接" }
 }
 
 function Assert-ClientIps([string[]]$Clients, [string]$Name) {
     foreach ($item in $Clients) {
-        if (-not (Test-ClientIp $item)) { Stop-Script "invalid" ($Name + " 只能写单个 IP 的规范写法：" + $item) }
+        if (-not (Test-ClientIp $item)) { Stop-Script "invalid" ($Name + " 仅可填写单个 IP 的规范格式：" + $item) }
     }
 }
 
@@ -164,14 +164,14 @@ function New-ServicePair([bool]$Bridge, [bool]$Api, [string]$BridgeName, [string
 
 function Assert-ServicePair([bool]$Bridge, [bool]$Api, [string]$BridgeName, [string]$ApiName) {
     if ($Bridge) {
-        if ($script:BridgeRoot -eq "") { Stop-Script "invalid" "本机没有找到桥，核对 -BridgeRoot" }
+        if ($script:BridgeRoot -eq "") { Stop-Script "invalid" "本机未找到桥，请核对 -BridgeRoot" }
         if (-not (Assert-LocalBridgeService $BridgeName)) { Stop-Script "invalid" ("桥的服务不存在：" + $BridgeName) }
     }
     if ($Api) {
         if ($script:ApiAbsent -or -not (Assert-ApiService $ApiName)) { Stop-Script "invalid" ("API 服务不存在：" + $ApiName) }
         Assert-ApiTree $ApiName
     }
-    if (-not $Bridge -and -not $Api) { Stop-Script "invalid" "本机没有找到桥或 API 服务" }
+    if (-not $Bridge -and -not $Api) { Stop-Script "invalid" "本机未找到桥或 API 服务" }
 }
 
 # 随后要改防火墙规则的脚本在停服务之前调用：同名规则不是自己的就在这里拒绝。
@@ -233,5 +233,5 @@ function Undo-PairChange($Pair, [scriptblock]$RestoreFiles, [scriptblock]$Restor
     Invoke-RecoveryStep "启动桥" { Start-PairBridge $Pair }
     Invoke-RecoveryStep "启动 API 服务" { Start-PairApi $Pair }
     Invoke-RecoveryStep "启动事件推送服务" { Start-PairEvents $Pair }
-    if ($script:Unrecovered.Count -eq 0) { Write-Host "已放回原来的设置" }
+    if ($script:Unrecovered.Count -eq 0) { Write-Host "已恢复原设置" }
 }

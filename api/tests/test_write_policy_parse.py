@@ -74,7 +74,7 @@ def test_minimal_policy_defaults() -> None:
         ({"version": 1, "freeze": {"global": "yes"}}, "freeze.global 必须是 true 或 false"),
         ({"version": 1, "freeze": {"accounts": ["9050"]}}, "freeze.accounts 的每一项必须是 3 位数字的账套号"),
         ({"version": 1, "freeze": {"why": "x"}}, "含未知字段 freeze.why"),
-        ({"version": 1, "windows": []}, "windows 不能是空数组"),
+        ({"version": 1, "windows": []}, "windows 不能为空数组"),
         ({"version": 1, "windows": [{"days": "1-5", "start": "08:00", "end": "08:00"}]}, "不支持跨午夜"),
         ({"version": 1, "windows": [{"days": "1-8", "start": "08:00", "end": "09:00"}]}, "windows[0].days 不合法"),
         ({"version": 1, "windows": [{"days": "5-1", "start": "08:00", "end": "09:00"}]}, "反了"),

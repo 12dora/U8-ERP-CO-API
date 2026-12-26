@@ -21,7 +21,7 @@ namespace U8Co
 
     internal static class ArapVoucherRedoFind
     {
-        internal const string PendingText = "凭证正在重做（上次重做没有完成），请再提交一次凭证重做补完后再操作";
+        internal const string PendingText = "凭证正在重做（上次重做未完成），请再提交一次凭证重做补完后再操作";
 
         // 往来明细上记的凭证键（两张表合起来去重）：应正好一个。
         internal const string KeySql = "select convert(varchar(4), year(dPZDate)) as y, convert(varchar(10), dPZDate, 23) as d, "

@@ -57,11 +57,11 @@ def test_caller_row_parses_and_summarises() -> None:
 
 def test_both_keys_stop_the_process() -> None:
     raw = json.dumps([{**_BASE, "op": "create", "voucher": "sale_order", "operators": ["op001"], "callers": [_APP]}])
-    _exits(raw, _RO, "恰好写 operators 或 callers 之一")
+    _exits(raw, _RO, "仅可指定 operators 或 callers 之一")
 
 
 def test_neither_key_stops_the_process() -> None:
-    _exits(json.dumps([{**_BASE, "op": "create", "voucher": "sale_order"}]), _RO, "恰好写 operators 或 callers 之一")
+    _exits(json.dumps([{**_BASE, "op": "create", "voucher": "sale_order"}]), _RO, "仅可指定 operators 或 callers 之一")
 
 
 @pytest.mark.parametrize("value", ([], "app-a", None, [""], ["app-a", "app-a"], [1]))

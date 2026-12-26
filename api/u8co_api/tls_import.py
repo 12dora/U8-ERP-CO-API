@@ -34,7 +34,7 @@ def main(argv: Sequence[str]) -> int:
 def _parse(argv: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="u8co-api tls", description="HTTPS 证书")
     sub = parser.add_subparsers(dest="command", required=True)
-    cmd = sub.add_parser("import-pfx", help="把 PFX 转成 PEM 证书和私钥（覆盖已有文件）")
+    cmd = sub.add_parser("import-pfx", help="将 PFX 转换为 PEM 证书和私钥（覆盖已有文件）")
     cmd.add_argument("pfx", help="PFX / P12 文件")
     cmd.add_argument("--cert", default=os.environ.get("U8CO_TLS_CERT_FILE", "").strip(), help="证书输出路径")
     cmd.add_argument("--key", default=os.environ.get("U8CO_TLS_KEY_FILE", "").strip(), help="私钥输出路径")
@@ -76,11 +76,11 @@ def _load(path: str, password: str):
         with open(path, "rb") as handle:
             data = handle.read(_PFX_LIMIT)
     except OSError:
-        raise SystemExit(f"读不到 PFX 文件: {path}") from None
+        raise SystemExit(f"无法读取 PFX 文件: {path}") from None
     try:
         key, leaf, chain = pkcs12.load_key_and_certificates(data, password.encode("utf-8") or None)
     except ValueError:
-        raise SystemExit("PFX 打不开：口令错误，或不是 PKCS#12 文件") from None
+        raise SystemExit("无法打开 PFX 文件：口令错误，或非 PKCS#12 文件") from None
     if key is None or leaf is None:
         raise SystemExit("PFX 里没有私钥和对应的证书")
     return key, leaf, chain

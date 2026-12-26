@@ -51,15 +51,15 @@ $script:NewSecret = ""
 $script:Installed = $false
 
 function Assert-EventsParams {
-    if ($BridgeLater -and -not $ValidateOnly) { Stop-Script "invalid" "-BridgeLater 只和 -ValidateOnly 一起用" }
-    if ($BridgeSecretFile -eq "-" -and $SettingsFile -eq "-") { Stop-Script "invalid" "标准输入只能给一项：-BridgeSecretFile 或 -SettingsFile" }
+    if ($BridgeLater -and -not $ValidateOnly) { Stop-Script "invalid" "-BridgeLater 仅可与 -ValidateOnly 同时使用" }
+    if ($BridgeSecretFile -eq "-" -and $SettingsFile -eq "-") { Stop-Script "invalid" "标准输入仅可用于一项：-BridgeSecretFile 或 -SettingsFile" }
     Assert-WindowsVersion $script:EventsLabel
     Assert-ServiceName $BridgeServiceName
 }
 
 function Assert-EventsPayload([string]$Source) {
     $names = @(Read-PayloadSums $Source | ForEach-Object { $_.Name })
-    if ($names -cnotcontains $script:EventsExeName) { Stop-Script "invalid" ("离线包里没有 " + $script:EventsExeName) }
+    if ($names -cnotcontains $script:EventsExeName) { Stop-Script "invalid" ("离线包中缺少 " + $script:EventsExeName) }
 }
 
 # ---- 本机的桥 ----
@@ -95,7 +95,7 @@ function Add-LocalClient([string]$Url) {
     if ($run.Out.Length -eq 0) { throw ("改桥的允许名单失败：" + $run.Err) }
     $answer = ConvertFrom-LastLine $run.Out
     if (-not $answer.ok) { throw ("改桥的允许名单失败：" + $answer.error.message) }
-    Write-Host "已把本机加进桥的允许名单"
+    Write-Host "已将本机加入桥的允许名单"
 }
 
 # 需要加名单而没有确认时，首次安装在改动之前拒绝，更新时只警告。
@@ -105,8 +105,8 @@ function Assert-LocalClient([string]$State, [bool]$First) {
         if (-not (Assert-ServiceExe $BridgeServiceName (Join-Path $script:BridgeRoot "bin\u8co-bridge.exe") "桥")) { Stop-Script "invalid" ("桥的服务不存在：" + $BridgeServiceName) }
         return
     }
-    if ($First -and -not $ValidateOnly) { Stop-Script "confirm_local_client" "桥没有允许本机调用，什么都没改；确认后加 -AllowLocalClient" }
-    Write-Warn "桥没有允许本机调用，事件推送服务读不到数据"
+    if ($First -and -not $ValidateOnly) { Stop-Script "confirm_local_client" "桥未允许本机调用，未作修改；确认后请加 -AllowLocalClient" }
+    Write-Warn "桥未允许本机调用，事件推送服务无法读取数据"
 }
 
 # ---- 设置 ----
@@ -114,7 +114,7 @@ function Assert-LocalClient([string]$State, [bool]$First) {
 function Get-NewBridgeUrl {
     $url = $BridgeUrl.TrimEnd("/")
     if ($url -eq "") { $url = Get-OwnBridgeUrl }
-    if ($url -eq "") { Stop-Script "invalid" "本机没有找到桥。桥在另一台计算机时给 -BridgeUrl 和 -BridgeSecretFile；桥在本机的其他目录时给 -BridgeRoot" }
+    if ($url -eq "") { Stop-Script "invalid" "本机未找到桥。桥位于其他计算机时请指定 -BridgeUrl 和 -BridgeSecretFile；桥位于本机其他目录时请指定 -BridgeRoot" }
     if (-not (Test-BridgeUrl $url)) { Stop-Script "invalid" "-BridgeUrl 应形如 http://192.0.2.10:18089/u8co，端口在 1 到 65535 之间" }
     return $url
 }
@@ -122,8 +122,8 @@ function Get-NewBridgeUrl {
 # 首次安装要写的文件：相对路径 = 内容。
 function Get-NewFiles([string]$Url, [string]$Secret) {
     $given = Read-EventsSettings $SettingsFile $PushUrl
-    if ($given.PushUrl -eq "") { Stop-Script "invalid" "要给推送地址：-PushUrl 或设置文件的 push_url" }
-    if ($given.Accounts.Count -eq 0) { Stop-Script "invalid" "设置文件里要有至少一个账套和它的操作员" }
+    if ($given.PushUrl -eq "") { Stop-Script "invalid" "须指定推送地址：-PushUrl 或设置文件的 push_url" }
+    if ($given.Accounts.Count -eq 0) { Stop-Script "invalid" "设置文件中须包含至少一个账套及其操作员" }
     $files = [ordered]@{ "config\bridge-secret.hex" = ($Secret + "`r`n") }
     $config = New-EventsConfig $Url $HealthPort
     Set-EventsPushUrl $config $given.PushUrl
@@ -142,7 +142,7 @@ function Get-NewFiles([string]$Url, [string]$Secret) {
 function Write-AccountWarnings([string]$Url, [string[]]$Codes) {
     if ((Get-LocalClientState $Url) -eq "remote") { return }
     $allowed = @((Read-BridgeConfig $script:BridgeRoot).allowedAccounts)
-    foreach ($code in $Codes) { if ($allowed -notcontains $code) { Write-Warn ("桥没有允许账套 " + $code + "，用 set-access.ps1 -Accounts 加进去") } }
+    foreach ($code in $Codes) { if ($allowed -notcontains $code) { Write-Warn ("桥未允许账套 " + $code + "，请使用 set-access.ps1 -Accounts 添加") } }
 }
 
 function Write-KeptSettings {
@@ -195,7 +195,7 @@ function Restore-Events([bool]$Own) {
     Invoke-RecoveryStep "停止服务" { [void](Stop-ServiceIfRunning $ServiceName $script:StopSeconds) }
     if (-not $Own) { Invoke-RecoveryStep "撤掉服务" { if (Assert-EventsService $ServiceName) { Remove-ServiceEntry $ServiceName $script:StopSeconds } } }
     # 同一步：原来的程序没有放回时不启动，否则运行的是没装成的新程序。
-    Invoke-RecoveryStep "换回并启动原来的程序" {
+    Invoke-RecoveryStep "恢复并启动原程序" {
         Restore-AppDir $ServiceName $script:StopSeconds
         if ($script:WasRunning) { Start-ServiceAndWait $ServiceName 30 }
     }
@@ -210,7 +210,7 @@ function Get-InstallFiles([bool]$First) {
     } else {
         $config = Read-EventsConfig
         # 没写时服务用缺省目录的状态库，那是另一套安装的。
-        if (-not $config.state_path -and $script:EventsRoot -ne (Get-DefaultEventsRoot)) { Stop-Script "invalid" ("config.json 要写 state_path：" + (Get-EventsPath "data\state.sqlite3")) }
+        if (-not $config.state_path -and $script:EventsRoot -ne (Get-DefaultEventsRoot)) { Stop-Script "invalid" ("config.json 须指定 state_path：" + (Get-EventsPath "data\state.sqlite3")) }
         $url = [string]$config.bridge.base_url
         $files = [ordered]@{}
         Assert-KeptSettings
@@ -281,7 +281,7 @@ function Write-NewSecret {
     if ($script:NewSecret -eq "" -or -not $script:Installed) { return }
     $script:Result["push_secret"] = $script:NewSecret
     if ($Json) { return }
-    Write-Host "签名密钥（接收方用它核对来源），请保存到接收方："
+    Write-Host "签名密钥（接收方使用该密钥验证来源），请保存至接收方："
     Write-Host ("  " + $script:NewSecret)
 }
 

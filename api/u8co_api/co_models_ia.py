@@ -37,13 +37,13 @@ class IaPostIn(_IaMonth):
     action: Literal["post", "unpost"] = Field(..., description="post 正常单据记账，unpost 恢复记账")
     on_uncosted: Literal["refuse", "skip"] | None = Field(
         None,
-        description="只和 post 一起用。refuse（缺省）：有 U8 无法确定成本的存货就整笔拒绝 409；skip：这些存货不记账，其余照常记账",
+        description="仅与 post 同时使用。refuse（缺省）：存在 U8 无法确定成本的存货时整笔拒绝 409；skip：跳过此类存货，其余正常记账",
     )
 
     @model_validator(mode="after")
     def _shape(self) -> IaPostIn:
         if self.on_uncosted is not None and self.action != "post":
-            raise ValueError("on_uncosted 只能和 action=post 一起用")
+            raise ValueError("on_uncosted 仅可与 action=post 同时使用")
         return self
 
 

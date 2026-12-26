@@ -27,7 +27,7 @@ namespace U8Co
             if (Unissued(conn, ask))
             {
                 throw new BridgeException(409, "code_unissued", ask.Spec[4] + "单号 " + ask.Code
-                    + " 的流水号还没有被编号规则用过，改成它以后可能与自动编号重号")
+                    + " 的流水号尚未被编号规则使用，修改后可能与自动编号重号")
                     .WithField(FieldPath.Join(FieldPath.Side(true), ask.Spec[1]));
             }
         }

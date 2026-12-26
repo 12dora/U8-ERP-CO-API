@@ -184,7 +184,7 @@ namespace U8Co
             }
             if (miss != null)
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有按预期回写" + miss);
+                throw new BridgeException(409, "u8_rejected", "U8 未按预期回写" + miss);
             }
         }
 

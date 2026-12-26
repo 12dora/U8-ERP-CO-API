@@ -219,15 +219,15 @@ def require_managed(found: Layout, env: Mapping[str, str], read: Read | None = N
     outside = [f"{one.label}={one.value}" for one in refs if not _inside(one)]
     if outside:
         raise SetupError(
-            f"这些设置指向 setup 管理范围之外（两个密钥在标准位置 {'、'.join(FIXED.values())}，其他文件在 "
-            f"{'、'.join(f'{name}/' for name in CONFIG_DIRS)} 里），不做任何改动: {'；'.join(outside)}。"
-            "用 setup --check 排查现有部署，或把文件移到上述位置、改好设置后重试"
+            f"以下配置指向 setup 管理范围之外（两项密钥位于标准位置 {'、'.join(FIXED.values())}，其余文件位于 "
+            f"{'、'.join(f'{name}/' for name in CONFIG_DIRS)}），未作任何更改: {'；'.join(outside)}。"
+            "请使用 setup --check 排查现有部署，或将文件移至上述位置并修正配置后重试"
         )
     return refs
 
 
 def _unreadable(exc: OSError) -> None:
-    raise SetupError(f"目录读不了: {exc.filename}（{exc.strerror}）")
+    raise SetupError(f"无法读取目录: {exc.filename}（{exc.strerror}）")
 
 
 def _walk(found: Layout) -> tuple[list[str], list[str]]:

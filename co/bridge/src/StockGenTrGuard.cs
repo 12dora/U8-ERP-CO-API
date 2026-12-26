@@ -80,7 +80,7 @@ namespace U8Co
                 int tvId = CoRows.AsId(Values.Text(_args[6]).Trim());
                 if (tvId <= 0)
                 {
-                    throw new BridgeException(409, "u8_rejected", "U8 没有返回新调拨单的主键");
+                    throw new BridgeException(409, "u8_rejected", "U8 未返回新调拨单的主键");
                 }
                 TrWriteSum(conn, tvId, true);
                 for (int i = 0; i < _want.Count; i++)
@@ -89,9 +89,9 @@ namespace U8Co
                     string linked = Rows.Scalar(conn, TrLinkedSql, new object[] { tvId, item.LineId });
                     if (Num(linked) < 1m)
                     {
-                        throw new BridgeException(409, "u8_rejected", "新调拨单的行没有指向调拨申请单行（iTRIds）");
+                        throw new BridgeException(409, "u8_rejected", "新调拨单的行未指向调拨申请单行（iTRIds）");
                     }
-                    TrSame(TrSum(conn, item.LineId), _base[i] + item.Qty, "U8 没有回写调拨申请单累计调拨数量");
+                    TrSame(TrSum(conn, item.LineId), _base[i] + item.Qty, "U8 未回写调拨申请单累计调拨数量");
                 }
             }
         }
@@ -123,7 +123,7 @@ namespace U8Co
             {
                 for (int i = 0; i < _ids.Count; i++)
                 {
-                    TrSame(TrSum(conn, _ids[i]), _expect[i], "U8 没有回退调拨申请单累计调拨数量");
+                    TrSame(TrSum(conn, _ids[i]), _expect[i], "U8 未回退调拨申请单累计调拨数量");
                 }
             }
         }

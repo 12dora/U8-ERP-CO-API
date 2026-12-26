@@ -113,8 +113,8 @@ def test_eliminations_carry_net_overdue_and_disabled_modules_warn() -> None:
     data = client_for(fake).post(BS, json=body(("801", "802"))).json()
     ar = [item for item in data["eliminations"] if item["side"] == "ar"]
     assert ar and all(item["overdue"] == 100 and item["overdue_net"] == 100 for item in ar)
-    assert any("期初" in line and "802" in line and "没有启用应收款管理" in line for line in data["warnings"])
-    assert any("期末" in line and "802" in line and "没有启用应收款管理" in line for line in data["warnings"])
+    assert any("期初" in line and "802" in line and "未启用应收款管理" in line for line in data["warnings"])
+    assert any("期末" in line and "802" in line and "未启用应收款管理" in line for line in data["warnings"])
 
 
 def test_unclassified_lines_are_summed_across_accounts() -> None:

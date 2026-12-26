@@ -162,7 +162,7 @@ namespace U8Co
             bool full = StockUnits.QtySame(PuInv.Num(parts[0]), PuInv.Num(parts[2]));
             if (full ? parts[1] != date : parts[1].Length > 0)
             {
-                throw Rejected("发票行 " + id + " 的结算日期不对（" + (parts[1].Length > 0 ? parts[1] : "空") + "）");
+                throw Rejected("发票行 " + id + " 的结算日期不符（" + (parts[1].Length > 0 ? parts[1] : "空") + "）");
             }
         }
 

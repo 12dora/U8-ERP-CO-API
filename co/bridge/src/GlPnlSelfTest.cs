@@ -242,7 +242,7 @@ namespace U8Co
             Expect("body message", (string)GlPnl.Body(plan, "9月之前有未记账凭证")["message"] == "9月之前有未记账凭证");
             // 部分保存：列出已保存的凭证和补救办法；一张都没保存时不给补救。
             plan.Vouchers.Add(Expense("GL0000000000010"));
-            string text = GlPnl.Saved(plan, "第 2 张没有保存（x）", false);
+            string text = GlPnl.Saved(plan, "第 2 张未保存（x）", false);
             Expect("partial", All(text.StartsWith("结转凭证已保存（转-198）", StringComparison.Ordinal),
                 text.IndexOf("gl/transfer/pnl", StringComparison.Ordinal) > 0));
             plan.Vouchers[0].Rows = null;
@@ -306,7 +306,7 @@ namespace U8Co
             {
                 text = ex.Message;
             }
-            Expect("all skipped", text.StartsWith("没有生成凭证：1 801 定义不完整", StringComparison.Ordinal));
+            Expect("all skipped", text.StartsWith("未生成凭证：1 801 定义不完整", StringComparison.Ordinal));
         }
 
         // 分录全为零的组同没有分录（GlFx.Totals）：另一张有金额时去掉；都为零时 409「没有需要结转的金额」（同 12f4f11）。
@@ -354,12 +354,12 @@ namespace U8Co
             plan.Vouchers[0].Rows.Add(Saved("801", "120", "0", GlTransferReq.PnlSign));
             plan.Vouchers.Add(Expense("GL0000000000010"));
             BridgeException no = GlPnl.Later(plan, 1, new BridgeException(409, "u8_rejected", "U8 拒绝"));
-            Expect("later refused", All(no.Status == 504, no.Message.IndexOf("第 2 张没有保存（U8 拒绝）", StringComparison.Ordinal) > 0,
-                no.Message.IndexOf("没有标记或不想补生成时", StringComparison.Ordinal) > 0, no.Message.IndexOf("结果未知", StringComparison.Ordinal) < 0));
+            Expect("later refused", All(no.Status == 504, no.Message.IndexOf("第 2 张未保存（U8 拒绝）", StringComparison.Ordinal) > 0,
+                no.Message.IndexOf("未标记或不需补生成时", StringComparison.Ordinal) > 0, no.Message.IndexOf("结果未知", StringComparison.Ordinal) < 0));
             BridgeException unk = GlPnl.Later(plan, 1, new BridgeException(504, "outcome_unknown", "期间损益结转（支出）凭证可能已保存"));
             Expect("later unknown", All(unk.Status == 504, unk.Code == "outcome_unknown",
                 unk.Message.StartsWith("结转凭证已保存（转-198），第 2 张结果未知（", StringComparison.Ordinal),
-                unk.Message.IndexOf("没有保存（", StringComparison.Ordinal) < 0,
+                unk.Message.IndexOf("未保存（", StringComparison.Ordinal) < 0,
                 unk.Message.IndexOf("核对结果未知的那张", StringComparison.Ordinal) > 0));
         }
 

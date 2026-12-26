@@ -225,13 +225,13 @@ namespace U8Co
             IList list = value as IList;
             if (list == null || list.Count == 0 || list.Count > 200)
             {
-                throw new BridgeException(400, "bad_filter", "条件 " + key + " 的取值形状不对", "filters." + key);
+                throw new BridgeException(400, "bad_filter", "条件 " + key + " 的取值格式无效", "filters." + key);
             }
             for (int i = 0; i < list.Count; i++)
             {
                 if (!Scalar(list[i]) || list[i] is bool)
                 {
-                    throw new BridgeException(400, "bad_filter", "条件 " + key + " 的取值形状不对", "filters." + key);
+                    throw new BridgeException(400, "bad_filter", "条件 " + key + " 的取值格式无效", "filters." + key);
                 }
             }
         }

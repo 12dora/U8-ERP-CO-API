@@ -12,7 +12,7 @@ from u8co_api.co_models_gl import PASS, Scalar
 
 PERIODS_CLOSE_SUMMARY = "月末结账"
 PERIODS_CLOSE_HELP = (
-    "结账或取消结账 U8 一个模块的一个月末期间，也可用 through 把各模块逐月结到指定期间。"
+    "结账或取消结账 U8 一个模块的一个月末期间，也可通过 through 将各模块逐月结账至指定期间。"
     "只对测试账套开放，取消结账只能取消最后一个已结账的期间。"
 )
 
@@ -25,14 +25,14 @@ class PeriodsCloseIn(CoAuth):
     period: StrictInt = Field(..., ge=1, le=12, description="期间（月份），1 到 12")
     action: Literal["close", "reopen"] = Field(..., description="close 结账，reopen 取消结账")
     through: StrictBool | None = Field(
-        None, description="true：各已启用模块从最早年度起逐月结账到 fiscal_year 年 period 期，只和 close 一起用"
+        None, description="true：各已启用模块从最早年度起逐月结账至 fiscal_year 年 period 期，仅与 close 同时使用"
     )
     dry_run: DryRunFlag = False
 
     @model_validator(mode="after")
     def _shape(self) -> PeriodsCloseIn:
         if self.through and self.action != "close":
-            raise ValueError("through 只能和 action=close 一起用")
+            raise ValueError("through 仅可与 action=close 同时使用")
         if not self.through and self.module is None:
             raise ValueError("缺少 module（只有 through 为 true 时可以省略）")
         return self

@@ -14,7 +14,7 @@ PRESETS: tuple[dict, ...] = (
         "rights": "roles",
         "fields": {"roles_claim": "realm_access.roles", "write_role": "u8co-write", "read_role": "u8co-read"},
         "hint": [
-            "客户端开启 Service account roles，把角色分给它的服务账号；客户端角色的 roles_claim 为 resource_access.<客户端>.roles。",
+            "客户端开启 Service account roles，将角色分配至其服务账号；客户端角色的 roles_claim 为 resource_access.<客户端>.roles。",
             "访问令牌缺省不含本服务的受众：给客户端范围加 Audience mapper。",
         ],
     },

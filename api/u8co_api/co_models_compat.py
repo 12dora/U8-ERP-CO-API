@@ -46,7 +46,7 @@ class CompatSection(BaseModel):
     status: str | None = Field(
         None,
         description="ok、drift（有差异；最近一次探测失败时按最近一次成功的结果判断）、new（已接受的基线里没有这个范围，"
-        "也没有与自动记录不同的地方；没有可比的基线时不自动记录，COM 签名不匹配或缺失仍是 drift）、unknown（探测失败或还没跑）",
+        "也没有与自动记录不同的地方；没有可比的基线时不自动记录，COM 签名不匹配或缺失仍是 drift）、unknown（探测失败或尚未执行）",
     )
     items: int | None = Field(None, description="当前清单的条数")
     changes: int | None = Field(None, description="与基线或自动记录不同的条数")
@@ -71,7 +71,7 @@ class CompatChange(BaseModel):
     key: str | None = Field(None, description="条目键")
     change: str | None = Field(None, description="added、removed、changed")
     before: Any = Field(None, description="基线或自动记录里的值；added 时为 null")
-    after: Any = Field(None, description="现在的值；removed 时为 null")
+    after: Any = Field(None, description="当前值；removed 时为 null")
 
 
 class CompatOut(BaseModel):
@@ -79,14 +79,14 @@ class CompatOut(BaseModel):
     ok: bool = Field(description="总是 true")
     summary: str | None = Field(None, description=_SUMMARY_HELP)
     checked_at: str | None = Field(None, description="最近一次各节都成功的服务器侧探测的时间（UTC，ISO 8601）；尚无时为 null")
-    baseline: CompatBaseline | None = Field(None, description="已接受的基线；还没有基线为 null")
+    baseline: CompatBaseline | None = Field(None, description="已接受的基线；尚无基线时为 null")
     sections: list[CompatSection] = Field(default_factory=list, description="服务器侧各范围的状态")
     databases: list[CompatDatabase] = Field(default_factory=list, description="已探测过的账套库")
     recorded: int | None = Field(None, description="接受基线之后自动记录的条目数，重新接受基线后归零；没有可比的基线时为 0")
     changes: list[CompatChange] = Field(default_factory=list, description="差异明细，按范围、键排序，最多 200 条")
     changes_truncated: bool = Field(False, description="桥的差异多于 200 条，只给了前 200 条（服务器范围的标志，与调用方看得到几条无关）")
     inventory: dict[str, dict[str, Any] | None] | None = Field(
-        None, description="detail 为 true 时：范围 → 键 → 当前值；探测失败或还没跑的范围为 null"
+        None, description="detail 为 true 时：范围 → 键 → 当前值；探测失败或尚未执行的范围为 null"
     )
     inventory_truncated: bool | None = Field(
         None, description="桥因响应过大省略了所有账套库的清单时为 true（只有 detail 为 true 时才有）"

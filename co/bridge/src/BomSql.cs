@@ -288,7 +288,7 @@ namespace U8Co
             string text = Rows.Scalar(conn, NowSql, new object[0]);
             if (string.IsNullOrEmpty(text))
             {
-                throw new BridgeException(500, "internal", "读不到数据库时间");
+                throw new BridgeException(500, "internal", "未能读取数据库时间");
             }
             return text;
         }

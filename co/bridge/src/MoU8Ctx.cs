@@ -112,7 +112,7 @@ namespace U8Co
             {
                 if (Transaction.Current == null)
                 {
-                    throw new BridgeException(503, "com_unavailable", "U8 生产制造组件没有开启事务，未保存");
+                    throw new BridgeException(503, "com_unavailable", "U8 生产制造组件未开启事务，未保存");
                 }
                 step();
                 bool wide = Transaction.Current.TransactionInformation.DistributedIdentifier != Guid.Empty;

@@ -80,7 +80,7 @@ namespace U8Co.ServiceHost
         {
             string[] lines = text.Trim().Split('\n');
             string last = lines[lines.Length - 1].Trim();
-            return last.Length == 0 ? Title + "读不了这些设置" : last;
+            return last.Length == 0 ? Title + "无法读取配置" : last;
         }
     }
 
@@ -231,7 +231,7 @@ namespace U8Co.ServiceHost
             string path = ConfigPath(root);
             if (!File.Exists(path))
             {
-                throw new SettingsException("配置文件读不到：" + path);
+                throw new SettingsException("无法读取配置文件：" + path);
             }
             EnvFile settings = EnvFile.Parse("");
             settings.Set(ConfigName, path);

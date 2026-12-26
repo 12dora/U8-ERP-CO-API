@@ -235,7 +235,7 @@ namespace U8Co
         {
             if (reply.Status == 0)
             {
-                return "U8 应用服务没有按时回应（" + reply.Error + "），尚未查到凭证";
+                return "U8 应用服务未按时应答（" + reply.Error + "），尚未查到凭证";
             }
             if (reply.Status == 200)
             {

@@ -82,7 +82,7 @@ namespace U8Co
                 dropped = true;
                 if (StockSnRead.Count(conn, spec, id) > 0)
                 {
-                    throw new BridgeException(409, "state_mismatch", "U8 没有清掉单据原有的序列号，单据没有保存");
+                    throw new BridgeException(409, "state_mismatch", "U8 未清除单据原有的序列号，单据未保存");
                 }
                 ZeroCounts(at.Args[2], false);
             }
@@ -146,7 +146,7 @@ namespace U8Co
             }
             else if (StockSnRead.Count(conn, spec, id) > 0)
             {
-                throw new BridgeException(409, "state_mismatch", "清空后单据上仍有序列号，单据没有保存");
+                throw new BridgeException(409, "state_mismatch", "清空后单据上仍有序列号，单据未保存");
             }
         }
 

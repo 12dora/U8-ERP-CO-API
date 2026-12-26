@@ -69,7 +69,7 @@ namespace U8Co
             }
             if (!DryRun.Active)
             {
-                throw BridgeException.BadField(Field, "with_arap_verify 只能和 dry_run 一起用（预览未审核发票的凭证）");
+                throw BridgeException.BadField(Field, "with_arap_verify 仅可与 dry_run 同时使用（预览未审核发票的凭证）");
             }
             PreAudit pre = new PreAudit();
             pre.Spec = ArapAuditSpec.Of(Kinds.Find(ask.Kind));

@@ -142,7 +142,7 @@ namespace U8Co
         {
             if (rows.Count != 1)
             {
-                throw GlState.Refuse(rows.Count == 0 ? "没有设置汇兑损益科目（科目档案「汇兑损益」类科目）"
+                throw GlState.Refuse(rows.Count == 0 ? "未设置汇兑损益科目（科目档案「汇兑损益」类科目）"
                     : "汇兑损益科目设置了 " + GlTransferReq.Int(rows.Count) + " 个，U8 只允许一个");
             }
             Dictionary<string, object> row = rows[0];
@@ -266,7 +266,7 @@ namespace U8Co
             }
             if (sign == null)
             {
-                throw GlState.Refuse("U8 的汇兑损益结转定义没有设置凭证类别，请传 sign");
+                throw GlState.Refuse("U8 的汇兑损益结转定义未设置凭证类别，请传 sign");
             }
             return sign.Trim();
         }

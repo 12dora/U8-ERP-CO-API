@@ -92,7 +92,7 @@ namespace U8Co
         {
             if (UnwriteoffSql.CountRows(conn, plan.Flag, plan.CancelNo) != 0)
             {
-                return "核销行没有删干净";
+                return "核销行未全部删除";
             }
             foreach (UnwriteoffLine line in plan.Lines)
             {

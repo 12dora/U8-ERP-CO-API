@@ -66,7 +66,7 @@ def ic_eliminations(run: MgmtRun, body: MgmtBsIn) -> tuple[list[dict[str, Any]] 
 
 def _disabled(bodies: dict[str, dict[str, dict]], when: str) -> list[str]:
     return [
-        f"账套 {acc} 没有启用{_SIDE_NAME[side]}款管理，{when}内部{_SIDE_NAME[side]}未抵销"
+        f"账套 {acc} 未启用{_SIDE_NAME[side]}款管理，{when}内部{_SIDE_NAME[side]}未抵销"
         for acc, view in bodies.items()
         for side, found in view.items()
         if found.get("enabled") is False

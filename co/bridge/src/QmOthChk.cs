@@ -123,7 +123,7 @@ namespace U8Co
             }
             if (flag == "1")
             {
-                throw new BridgeException(409, "state_mismatch", "其他报检单行 " + line + " 已标记检验，但找不到对应的检验单，需在 U8 中核对");
+                throw new BridgeException(409, "state_mismatch", "其他报检单行 " + line + " 已标记检验，但未找到对应的检验单，需在 U8 中核对");
             }
         }
 
@@ -148,7 +148,7 @@ namespace U8Co
             co.Push(doms[2], doms[3]);
             if (co.RowCount() < 1)
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有接收检验项目行");
+                throw new BridgeException(409, "u8_rejected", "U8 未接收检验项目行");
             }
             QmRejTpl.Require(conn, spec.Vt, doms[2], doms[3], QmOthReq.TplAsk(spec.CodeColumn));
         }

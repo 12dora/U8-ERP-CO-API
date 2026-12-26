@@ -36,16 +36,16 @@ $common = Join-Path (Split-Path -Parent (Split-Path -Parent $here)) "co"
 . (Join-Path $here "BackupCommon.ps1")
 
 function Backup-Config([string]$Target) {
-    if ($Target -eq "") { Stop-Script "invalid" "要用 -Out 给出备份文件" }
-    if ((Test-Path -LiteralPath $Target) -and -not $Force) { Stop-Script "invalid" ("文件已存在，要覆盖请加 -Force：" + $Target) }
+    if ($Target -eq "") { Stop-Script "invalid" "须使用 -Out 指定备份文件" }
+    if ((Test-Path -LiteralPath $Target) -and -not $Force) { Stop-Script "invalid" ("文件已存在，如需覆盖请加 -Force：" + $Target) }
     Assert-ServiceName $EventsServiceName
     $password = Get-BackupPassword $PasswordFile
     $parts = Get-PresentParts $ServiceName $EventsServiceName
-    if ($parts.Count -eq 0) { Stop-Script "invalid" "这台计算机上没有桥、API 服务和事件推送服务的配置" }
+    if ($parts.Count -eq 0) { Stop-Script "invalid" "本机未找到桥、API 服务或事件推送服务的配置" }
     Write-PrivateText $Target (ConvertTo-BackupContent $parts $password)
     $script:Result["file"] = $Target
     $script:Result["parts"] = @($parts | ForEach-Object { $_.name })
-    Write-Host ("已写入 " + $Target + "。里面有全部密钥，妥善保存；口令丢失后无法还原。")
+    Write-Host ("已写入 " + $Target + "。文件包含全部密钥，请妥善保存；口令丢失后无法还原。")
 }
 
 Initialize-ScriptResult "backup-config" $ServiceName

@@ -168,7 +168,7 @@ def test_address_and_secret_without_connect_file(tmp_path, bridge, capsys):
     [
         ((), "--bridge-url"),
         (("--bridge-url", "http://192.0.2.10:18089/u8co"), "--bridge-secret-file"),
-        (("--bridge-url", "http://192.0.2.10:18089/"), "桥地址不对"),
+        (("--bridge-url", "http://192.0.2.10:18089/"), "桥地址无效"),
     ],
 )
 def test_missing_values_name_the_option(tmp_path, capsys, options, wanted):
@@ -362,7 +362,7 @@ def test_check_reads_the_files_the_service_uses(tmp_path, bridge, capsys):
     ("line", "wanted"),
     [
         ('U8CO_READONLY_EXCEPTIONS=[{"acc":"802","operator":"op001","allow":["*"]}]', "U8CO_READONLY_EXCEPTIONS"),
-        ("U8CO_BRIDGE_ROUTES_FILE={root}/config/routes.json", "路由里还有账套 802"),
+        ("U8CO_BRIDGE_ROUTES_FILE={root}/config/routes.json", "路由中仍包含账套 802"),
     ],
 )
 def test_dropping_an_account_checks_what_stays(tmp_path, bridge, capsys, line, wanted):
@@ -419,7 +419,7 @@ def test_a_bad_bridge_address_is_refused_before_writing(tmp_path, capsys, url):
     secret.write_text(SECRET, encoding="ascii")
     options = ("--bridge-url", url, "--bridge-secret-file", str(secret), "--accounts", "801")
     assert _setup(tmp_path, *options) == 1
-    assert "桥地址不对" in capsys.readouterr().err and not (tmp_path / ".env").exists()
+    assert "桥地址无效" in capsys.readouterr().err and not (tmp_path / ".env").exists()
 
 
 def test_a_missing_key_file_fails_the_check(tmp_path, bridge, capsys):

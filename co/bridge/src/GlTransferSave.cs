@@ -30,7 +30,7 @@ namespace U8Co
             // 核对模式不查结账、未记账、重复三道闸门，绝不能走到保存（GlTransfer.Run 已拒绝，这里兜底）。
             if (plan.Ask.Exclude)
             {
-                throw GlReq.Bad("exclude_existing 只能和 dry_run 一起用（只核对，不生成）", "exclude_existing");
+                throw GlReq.Bad("exclude_existing 仅可与 dry_run 同时使用（仅核对，不生成）", "exclude_existing");
             }
             for (int i = 0; i < plan.Vouchers.Count; i++)
             {
@@ -47,12 +47,12 @@ namespace U8Co
                     {
                         throw;
                     }
-                    throw new BridgeException(504, "outcome_unknown", Saved(plan, "第 " + Int(i + 1) + " 张没有保存（" + ex.Message + "）"));
+                    throw new BridgeException(504, "outcome_unknown", Saved(plan, "第 " + Int(i + 1) + " 张未保存（" + ex.Message + "）"));
                 }
                 if (reply.No <= 0 || (reply.Period > 0 && reply.Period != v.Key.Period) || (reply.Year > 0 && reply.Year != v.Key.Year))
                 {
                     CoRows.Note(ctx.Item, "GlTransfer reply year=" + Int(reply.Year) + " period=" + Int(reply.Period) + " no=" + Int(reply.No));
-                    throw new BridgeException(504, "outcome_unknown", Saved(plan, "第 " + Int(i + 1) + " 张 U8 没有返回凭证号"));
+                    throw new BridgeException(504, "outcome_unknown", Saved(plan, "第 " + Int(i + 1) + " 张 U8 未返回凭证号"));
                 }
                 v.Key.No = reply.No;
                 Mark(ctx, plan, v);

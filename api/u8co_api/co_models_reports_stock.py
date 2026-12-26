@@ -105,8 +105,8 @@ class ReportPriceListIn(CoAuth):
         ...,
         description="customer 客户价格表、inventory 存货价格表（销售）、vendor 供应商存货价格表（采购）",
     )
-    customer: Word | None = Field(None, description="客户编码，只能和 kind=customer 一起用。连同该客户所属分类的价格")
-    vendor: Word | None = Field(None, description="供应商编码，只能和 kind=vendor 一起用")
+    customer: Word | None = Field(None, description="客户编码，仅可与 kind=customer 同时使用，同时包含该客户所属分类的价格")
+    vendor: Word | None = Field(None, description="供应商编码，仅可与 kind=vendor 同时使用")
     inv: Word | None = Field(None, description="存货编码等于")
     currency: Word | None = Field(None, description="币种名称等于")
     as_of: str | None = Field(
@@ -126,11 +126,11 @@ class ReportPriceListIn(CoAuth):
     @model_validator(mode="after")
     def _pairs(self) -> ReportPriceListIn:
         if self.customer is not None and self.kind != "customer":
-            raise ValueError("customer 只能和 kind=customer 一起用")
+            raise ValueError("customer 仅可与 kind=customer 同时使用")
         if self.vendor is not None and self.kind != "vendor":
-            raise ValueError("vendor 只能和 kind=vendor 一起用")
+            raise ValueError("vendor 仅可与 kind=vendor 同时使用")
         if self.all_dates and self.as_of is not None:
-            raise ValueError("as_of 不能和 all_dates 一起用")
+            raise ValueError("as_of 不可与 all_dates 同时使用")
         return self
 
     def audit_ref(self) -> str:
@@ -193,7 +193,7 @@ class ReportPositionStockOut(_Page):
 
 
 class ReportBatchStockOut(_Page):
-    expiring_before: Scalar = Field(None, description="失效日期上限，没给时为 null")
+    expiring_before: Scalar = Field(None, description="失效日期上限，省略时为 null")
     items: list[dict[str, Any]] | None = Field(
         None,
         description="按仓库、存货、批号排序：仓库、存货、batch、qty、qty_aux、qty_frozen、made_date、valid_until、"

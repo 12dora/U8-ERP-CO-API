@@ -37,7 +37,7 @@ namespace U8Co
             {
                 CoRows.Note(ctx.Item, "GlCreate reply year=" + Int(reply.Year) + " period=" + Int(reply.Period)
                     + " no=" + Int(reply.No));
-                throw new BridgeException(504, "outcome_unknown", Unknown(key, "U8 没有返回凭证号"));
+                throw new BridgeException(504, "outcome_unknown", Unknown(key, "U8 未返回凭证号"));
             }
             key.No = reply.No;
             return Finish(ctx, key, seq, draft.Lines.Count);

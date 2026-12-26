@@ -190,7 +190,7 @@ namespace U8Co
             }
             Dictionary<string, object> both = Open(ok);
             both["operators"] = new object[] { "op001" };
-            Fails("open identity", both, "恰好写 operators 或 callers 之一");
+            Fails("open identity", both, "仅可指定 operators 或 callers 之一");
             Dictionary<string, object> stray = Open(ok);
             stray["accounts"] = new object[] { "804" };
             Fails("open account", stray, "readOnlyAccounts");

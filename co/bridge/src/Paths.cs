@@ -41,6 +41,11 @@ namespace U8Co
             get { return Path.Combine(_root, "sql.json"); }
         }
 
+        public static string AccountNamesFile
+        {
+            get { return Path.Combine(_root, "account-names.json"); }
+        }
+
         public static string StartupError
         {
             get { return Path.Combine(_root, "startup-error.txt"); }

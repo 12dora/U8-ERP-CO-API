@@ -103,7 +103,7 @@ REPORT_ROUTES = (
         "arap_aging",
         (ReportAgingIn, ReportAgingOut),
         "账龄分析",
-        "按客户或供应商把截至 as_of 的余额分到账龄区间，未核销的预收、预付单列。",
+        "按客户或供应商将截至 as_of 的余额划分至账龄区间，未核销的预收、预付单列。",
     ),
     _report(
         "bom",

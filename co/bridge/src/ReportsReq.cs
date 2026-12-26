@@ -234,7 +234,7 @@ namespace U8Co
             a.OverdueOnly = OptBool(body, "overdue_only", false);
             if (a.OverdueOnly && a.Basis != "due")
             {
-                throw GlReq.Bad("overdue_only 只能和 basis=due 一起用", "overdue_only");
+                throw GlReq.Bad("overdue_only 仅可与 basis=due 同时使用", "overdue_only");
             }
             ParseCreditDays(a, body);
         }
@@ -249,7 +249,7 @@ namespace U8Co
             }
             if (a.Basis != "due")
             {
-                throw GlReq.Bad("default_credit_days 只能和 basis=due 一起用", "default_credit_days")
+                throw GlReq.Bad("default_credit_days 仅可与 basis=due 同时使用", "default_credit_days")
                     .WithHint("按到期日算账龄时才用缺省信用天数，请同时给 basis=due");
             }
             a.DefaultCreditDays = OptInt(body, "default_credit_days", 0, 0, 3650);

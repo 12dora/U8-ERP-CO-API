@@ -46,11 +46,11 @@ def make(backup: Backup, found: Layout, keep_machine: bool) -> Plan:
         managed_dir.require_managed(found, present)
     scan = managed_dir.scan(found)
     if scan.links:
-        raise SetupError("部署目录里有链接，删掉或换成实际文件后再还原: " + "、".join(scan.links))
+        raise SetupError("部署目录中存在符号链接，请删除或替换为实际文件后再还原: " + "、".join(scan.links))
     if scan.files and not present:
         raise SetupError(
-            f"目录里有配置文件，但 {found.env} 缺失或是空的：现有配置没法先备份，什么都没改。找回 .env 后重试，"
-            "或把这些文件移到别处，再还原到空目录: " + "、".join(scan.files)
+            f"目录中存在配置文件，但 {found.env} 缺失或为空：无法备份现有配置，未作任何更改。请找回 .env 后重试，"
+            "或将这些文件移至其他目录后再还原至空目录: " + "、".join(scan.files)
         )
     plan = Plan()
     plan.differences = [
@@ -69,7 +69,7 @@ def make(backup: Backup, found: Layout, keep_machine: bool) -> Plan:
 
 def _usable(backup: Backup, found: Layout) -> Part:
     if backup.platform != LINUX:
-        raise BackupError("备份来自 Windows，只能在 Windows 上用 restore-config.ps1 还原")
+        raise BackupError("备份来自 Windows，仅可在 Windows 上使用 restore-config.ps1 还原")
     part = backup.part(API)
     if part is None or backup.part(BRIDGE):
         raise BackupError("备份里应当只有接口服务的部分")
@@ -177,7 +177,7 @@ def _keys(plan: Plan, found: Layout, env: dict[str, str]) -> None:
             raise BackupError(f"备份里的密钥文件不合规: {exc}") from None
     elif "U8CO_KEYS_FILE" in managed_dir.file_settings(found, env):
         plan.files[rel] = managed_dir.EMPTY_KEYS
-        plan.notes.append("备份里没有调用方密钥文件：还原成空名单，现有的调用方密钥不再有效，用 keys create 新建")
+        plan.notes.append("备份中无调用方密钥文件：将还原为空名单，现有调用方密钥将失效，请使用 keys create 新建")
 
 
 def _check(plan: Plan, found: Layout) -> None:
@@ -188,5 +188,5 @@ def _check(plan: Plan, found: Layout) -> None:
     if secret is not None:
         value = secret.decode("ascii", "replace").strip()
         if len(value) != 64 or set(value) - set("0123456789abcdef"):
-            raise BackupError("备份里的桥共享密钥格式不对")
+            raise BackupError("备份中的桥共享密钥格式无效")
     plan.settings = managed_dir.settings_of(managed_dir.require_managed(found, env, plan.files.get))

@@ -132,7 +132,7 @@ def test_site_lines_override_per_account() -> None:
 @pytest.mark.parametrize(
     ("change", "needle"),
     [
-        (lambda d: d.update(extra=1), "不认识的键"),
+        (lambda d: d.update(extra=1), "未知键"),
         (lambda d: d.update(version=2), "version"),
         (lambda d: d.update(version=True), "version"),
         (lambda d: d.pop("derived"), "缺少: derived"),
@@ -141,7 +141,7 @@ def test_site_lines_override_per_account() -> None:
         (lambda d: d["lines"][0].update(id="Revenue"), "id"),
         (lambda d: d["lines"][1].update(id="revenue"), "重复"),
         (lambda d: d["lines"][0].update(sign="plus"), "sign"),
-        (lambda d: d["lines"][0].update(note="x"), "不认识的键: note"),
+        (lambda d: d["lines"][0].update(note="x"), "未知键: note"),
         (lambda d: d["lines"][0]["codes"].update({"80": ["6001"]}), "账套号"),
         (lambda d: d["lines"][0]["codes"].update({"802": []}), "非空"),
         (lambda d: d["lines"][0]["codes"].update({"802": ["60-01"]}), "数字"),
@@ -201,7 +201,7 @@ def test_rev_cogs_rule_is_parsed() -> None:
         ({"buyer": "802"}, "同一个账套"),
         ({"revenue_source": "gl"}, "revenue_source"),
         ({"cost_source": "gl"}, "cost_source"),
-        ({"pairs": []}, "不认识的键: pairs"),
+        ({"pairs": []}, "未知键: pairs"),
         ({"seller": "803", "buyer": "802", "cost_source": "ia_to_customer", "revenue_source": "gl_revenue_all"}, None),
     ],
 )

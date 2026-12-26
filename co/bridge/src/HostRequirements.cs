@@ -33,7 +33,7 @@ namespace U8Co
             {
                 return null;
             }
-            return "缺少 Windows PowerShell 5.1（Windows Management Framework 5.1，当前 " + (version ?? "读不到")
+            return "缺少 Windows PowerShell 5.1（Windows Management Framework 5.1，当前 " + (version ?? "未能读取")
                 + "）。下载页：" + Wmf51Page + " 。" + Restart;
         }
 

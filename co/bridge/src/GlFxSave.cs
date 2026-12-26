@@ -140,7 +140,7 @@ namespace U8Co
                 return new BridgeException(502, "u8_service_error", "U8 应用服务返回 HTTP " + reply.Status.ToString(CultureInfo.InvariantCulture)
                     + "：" + Clip(GlPostTx.FirstLine(reply.Body)) + "，未保存");
             }
-            return Unknown(job, reply.Status == 0 ? "U8 应用服务没有按时回应（" + reply.Error + "），尚未查到凭证" : "U8 应用服务回应成功但查不到凭证");
+            return Unknown(job, reply.Status == 0 ? "U8 应用服务未按时应答（" + reply.Error + "），尚未查到凭证" : "U8 应用服务返回成功，但未找到凭证");
         }
 
         // 回读核对：每行都有凭证线索号、coutsign 是本结转的（job.OutSign）、同一张凭证；给了期望分录时逐行核对科目、金额与 6 个辅助核算列。不符返回说明。

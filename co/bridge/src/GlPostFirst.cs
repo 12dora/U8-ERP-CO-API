@@ -113,7 +113,7 @@ namespace U8Co
         {
             if (rows == null)
             {
-                throw new BridgeException(503, "u8_unavailable", "U8 总账记账组件不可用：期初试算没有返回结果");
+                throw new BridgeException(503, "u8_unavailable", "U8 总账记账组件不可用：期初试算未返回结果");
             }
             decimal sum = 0m;
             foreach (object row in rows)

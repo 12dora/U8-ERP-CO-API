@@ -76,7 +76,7 @@ namespace U8Co
             {
                 if (Rows.Scalar(conn, ExtraOpenSql.Replace("{COL}", extra[0]), new object[] { year, period }) != null)
                 {
-                    return extra[1] + "本期还没结账，总账最后结（这个模块桥不结，请在 U8 里结账）";
+                    return extra[1] + "本期尚未结账，总账须最后结账（该模块不支持经桥结账，请在 U8 中结账）";
                 }
             }
             return null;

@@ -162,7 +162,7 @@ namespace U8Co
             if (made.Count == 0)
             {
                 GlTransferPlan b = plan.Base;
-                throw GlState.Refuse(b.Skipped.Count > 0 ? "没有生成凭证：" + b.SkipText() : "没有需要结转的金额");
+                throw GlState.Refuse(b.Skipped.Count > 0 ? "未生成凭证：" + b.SkipText() : "没有需要结转的金额");
             }
         }
 

@@ -119,13 +119,13 @@ def _one(where: str, raw: object, read_only: tuple[str, ...]) -> ReadOnlyExcepti
         raise SystemExit(f"{where} 必须是对象")
     unknown = sorted(set(raw) - _KEYS)
     if unknown:
-        raise SystemExit(f"{where} 有不认识的键: {', '.join(unknown)}")
+        raise SystemExit(f"{where} 包含未知键: {', '.join(unknown)}")
     absent = [key for key in ("accounts", *(() if _OPEN in raw else ("type", "op"))) if key not in raw]
     if absent:
         raise SystemExit(f"{where} 缺少: {', '.join(absent)}")
     who = [key for key in _WHO_KEYS if key in raw]
     if len(who) != 1:
-        raise SystemExit(f"{where} 必须恰好写 operators 或 callers 之一（两个都写或都不写都不行）")
+        raise SystemExit(f"{where} 必须且仅可指定 operators 或 callers 之一")
     ids, form = _open(where, raw) if _OPEN in raw else _form(where, raw)
     by_caller = who[0] == "callers"
     return ReadOnlyException(
@@ -140,7 +140,7 @@ def _one(where: str, raw: object, read_only: tuple[str, ...]) -> ReadOnlyExcepti
 def _open(where: str, raw: dict) -> tuple[tuple[str, ...], tuple]:
     mixed = [key for key in _FORM_KEYS if key in raw]
     if mixed:
-        raise SystemExit(f"{where} 写了 open 就不能再写 {'、'.join(mixed)}")
+        raise SystemExit(f"{where} 已指定 open，不可同时指定 {'、'.join(mixed)}")
     found = _strings(where, raw[_OPEN], _OPEN, False)
     for ident in found:
         reason = closed_reason(ident)

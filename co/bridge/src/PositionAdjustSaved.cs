@@ -77,7 +77,7 @@ namespace U8Co
             Dictionary<string, object> head = id > 0 ? Rows.One(conn, HeadSql, new object[] { id }) : null;
             if (head == null)
             {
-                throw Mismatch("保存后读不到单据（单号 " + code + "）");
+                throw Mismatch("保存后未能读取单据（单号 " + code + "）");
             }
             if (!Same(StockMsg.Col(head, "wh"), wh))
             {

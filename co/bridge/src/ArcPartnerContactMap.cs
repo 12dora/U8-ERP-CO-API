@@ -180,7 +180,7 @@ namespace U8Co
             string name = Text(conn, BaseType(tag), id);
             if (name == null)
             {
-                throw ArcGuard.State("联系人当前的 " + tag + " 值 " + id + " 在 U8 基础编码里找不到，请在 fields 里给出 " + tag);
+                throw ArcGuard.State("联系人当前的 " + tag + " 值 " + id + " 在 U8 基础编码中未找到，请在 fields 中提供 " + tag);
             }
             return name;
         }

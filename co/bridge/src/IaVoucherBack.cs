@@ -165,7 +165,7 @@ namespace U8Co
                 return;
             }
             string at = CoRows.Col(row, "y") + "年" + CoRows.Col(row, "p") + "期 " + CoRows.Col(row, "s") + "-" + CoRows.Col(row, "n");
-            throw IaVoucherLoad.Refuse("单据 " + bill.Label() + " 在总账里已有一张没有回写的存货核算凭证 " + at + "（外部业务号 "
+            throw IaVoucherLoad.Refuse("单据 " + bill.Label() + " 在总账中已有一张未回写的存货核算凭证 " + at + "（外部业务号 "
                 + CoRows.Col(row, "pz") + "），可能是上次制单结果不明或恢复记账后留下的；请先核对，确认后用 ia/voucher/delete 删除再制单");
         }
 

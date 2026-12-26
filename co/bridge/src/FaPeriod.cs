@@ -53,7 +53,7 @@ namespace U8Co
             FaPeriod p = Resolve(login, Opt(opts, "iLastPeriod"), Opt(opts, "dWritableDate"));
             if (p == null)
             {
-                throw ArcGuard.State("账套没有启用固定资产，或读不到固定资产的当前期间");
+                throw ArcGuard.State("账套未启用固定资产，或未能读取固定资产的当前期间");
             }
             closed = PeriodFlag.Read(ctx.Conn, PeriodFlag.FixedAsset, p.Year, p.Period, false) == PeriodState.Closed;
             return p;
@@ -112,12 +112,12 @@ namespace U8Co
             if (lastPeriod == null || !int.TryParse(lastPeriod.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out period)
                 || period < 1 || period > 12)
             {
-                return "账套没有启用固定资产，或读不到固定资产的当前期间";
+                return "账套未启用固定资产，或未能读取固定资产的当前期间";
             }
             string day = login.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             if (login.Month != period)
             {
-                return "固定资产当前期间是第 " + Num(period) + " 期，登录日期 " + day + " 不在该期间，请把登录日期放在固定资产当前期间内";
+                return "固定资产当前期间是第 " + Num(period) + " 期，登录日期 " + day + " 不在该期间，请将登录日期置于固定资产当前期间内";
             }
             string other = Writable(login, writable);
             if (other != null)

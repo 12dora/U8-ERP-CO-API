@@ -245,7 +245,7 @@ namespace U8Co
         {
             if (head == null)
             {
-                throw CommitReadback.Mismatch("读不到单据");
+                throw CommitReadback.Mismatch("未找到单据");
             }
             string verifier = StockMsg.Col(head, kind.VerifierColumn);
             string date = StockMsg.Col(head, kind.VerifyDateColumn);

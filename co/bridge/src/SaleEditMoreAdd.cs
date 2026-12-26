@@ -276,7 +276,7 @@ namespace U8Co
                 if (hit == 0)
                 {
                     CoRows.Note(item, "回写核对 新增行 来源行" + adds[i].Src.ToString(CultureInfo.InvariantCulture)
-                        + " 数量 " + Num(adds[i].New) + " 没有找到");
+                        + " 数量 " + Num(adds[i].New) + " 未找到");
                     throw new BridgeException(409, "u8_rejected", "U8 保存的明细与请求不一致");
                 }
                 adds[i].SavedLineId = hit;

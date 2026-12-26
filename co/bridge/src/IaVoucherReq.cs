@@ -116,7 +116,7 @@ namespace U8Co
                 ask.Ids = Ids(ids);
                 if (Requests.Field(body, "types") != null)
                 {
-                    throw Bad("types 只能和 month 一起用", "types");
+                    throw Bad("types 仅可与 month 同时使用", "types");
                 }
                 return;
             }

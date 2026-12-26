@@ -75,7 +75,7 @@ namespace U8Co
         {
             List<PolicyDifference> differences = WritePolicyDoc.Differences(present, input);
             bool changed = input != present.Document;
-            StringBuilder text = new StringBuilder(changed ? "文件内容有变化" : "没有变化");
+            StringBuilder text = new StringBuilder(changed ? "文件内容有变化" : "无变化");
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["ok"] = true;
             body["state"] = present.State;
@@ -101,7 +101,7 @@ namespace U8Co
             PolicyPresent present = WritePolicyDoc.Read(cfg.WritePolicyFile);
             if (!WritePolicyDoc.Expected(opts.Value("--expect"), WritePolicyDoc.Revision(present, Idle())))
             {
-                return AdminResult.Fail(AdminCli.Failed, "conflict", "写入策略已被别人修改，请重新核对后再保存");
+                return AdminResult.Fail(AdminCli.Failed, "conflict", "写入策略已被其他会话修改，请重新核对后再保存");
             }
             List<PolicyDifference> differences = WritePolicyDoc.Differences(present, input);
             List<string> unconfirmed = WritePolicyDoc.Unconfirmed(differences, opts.Value("--confirm"));
@@ -117,7 +117,7 @@ namespace U8Co
                 Write(path, input, activate, map);
                 Audit(cfg, differences, activate);
             }
-            StringBuilder text = new StringBuilder(!changed ? "没有变化，未写文件"
+            StringBuilder text = new StringBuilder(!changed ? "无变化，未写入文件"
                 : (activate ? "已启用写入策略，重启服务后生效" : "已写入，服务按 reloadSeconds 生效"));
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["ok"] = true;
@@ -131,7 +131,7 @@ namespace U8Co
 
         static AdminResult Refuse(List<PolicyDifference> differences, List<string> unconfirmed)
         {
-            string message = "有放宽项没有确认：" + string.Join("、", unconfirmed.ToArray());
+            string message = "存在未确认的放宽项：" + string.Join("、", unconfirmed.ToArray());
             StringBuilder text = new StringBuilder(message);
             AdminResult result = AdminResult.Fail(AdminCli.Negative, "confirm_widening", message);
             result.Body["differences"] = Bodies(differences, text);
@@ -184,7 +184,7 @@ namespace U8Co
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["ok"] = true;
             body["document"] = document;
-            return AdminResult.Done(body, document ?? "没有启用策略，不需要解除");
+            return AdminResult.Done(body, document ?? "未启用策略，无需解除");
         }
     }
 }

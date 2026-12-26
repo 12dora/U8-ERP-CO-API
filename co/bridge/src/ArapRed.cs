@@ -100,7 +100,7 @@ namespace U8Co
             if (!ArapRedRule.NoValid(plan.Flag, no))
             {
                 throw new BridgeException(409, "u8_rejected", err.Length > 0 ? "U8 拒绝了红票对冲：" + err
-                    : "U8 没有给出有效的处理号（AP_JZ_Red 返回 " + (no.Length > 0 ? no : "空") + "）");
+                    : "U8 未返回有效的处理号（AP_JZ_Red 返回 " + (no.Length > 0 ? no : "空") + "）");
             }
             return no;
         }

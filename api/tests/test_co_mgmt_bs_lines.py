@@ -62,7 +62,7 @@ def test_site_lines_override_per_account() -> None:
 @pytest.mark.parametrize(
     ("change", "needle"),
     [
-        (lambda d: d.update(extra=1), "不认识的键"),
+        (lambda d: d.update(extra=1), "未知键"),
         (lambda d: d.update(version=2), "version"),
         (lambda d: d.update(version=True), "version"),
         (lambda d: d.pop("lines"), "缺少: lines"),
@@ -80,7 +80,7 @@ def test_site_lines_override_per_account() -> None:
         (lambda d: d.update(lines=[d["lines"][0]] * 81), "1 到 80"),
         (lambda d: d["lines"][0].update(sign="credit"), "sign"),
         (lambda d: d["lines"][0].update(group="noncurrent_asset"), "cash 的 group"),
-        (lambda d: d["lines"][0].update(note="x"), "不认识的键: note"),
+        (lambda d: d["lines"][0].update(note="x"), "未知键: note"),
         (lambda d: d["lines"][0]["codes"].update({"80": ["1001"]}), "账套号"),
         (lambda d: d["lines"][9]["codes"].update({"802": []}), "非空"),
         (lambda d: d["lines"][0]["codes"].update({"802": "1001"}), "科目前缀列表"),
@@ -115,7 +115,7 @@ def test_lines_file_is_loaded_at_startup(env, tmp_path) -> None:
     with pytest.raises(SystemExit, match="U8CO_MGMT_BS_LINES_FILE"):
         load_settings()
     env.setenv("U8CO_MGMT_BS_LINES_FILE", str(tmp_path / "missing.json"))
-    with pytest.raises(SystemExit, match="读不到"):
+    with pytest.raises(SystemExit, match="无法读取"):
         load_settings()
 
 

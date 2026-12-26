@@ -95,7 +95,7 @@ function Get-ApiChanges($Settings) {
 function Get-ListenChange($Settings) {
     if ($ListenScope -eq "") { return "" }
     if ($ListenScope -eq "Local") { return "127.0.0.1" }
-    if (-not (Test-ApiTls $Settings)) { Stop-Script "invalid" "供其他计算机调用要先配置 HTTPS 证书（install-api.ps1 的 -TlsPfx 或 -TlsCertFile）" }
+    if (-not (Test-ApiTls $Settings)) { Stop-Script "invalid" "开放给其他计算机调用须先配置 HTTPS 证书（install-api.ps1 的 -TlsPfx 或 -TlsCertFile）" }
     if (Test-LoopbackListen $Settings) { return "0.0.0.0" }
     return ""
 }
@@ -104,10 +104,10 @@ function Assert-ApiAccounts([string[]]$Allowed, [string[]]$ReadOnly, [string[]]$
     Assert-AccountCodes $Allowed "-Accounts"
     Assert-AccountCodes $ReadOnly "-ReadOnlyAccounts"
     $confirmed = Get-GivenList $MakeWritable
-    foreach ($item in $ReadOnly) { if ($Allowed -notcontains $item) { Stop-Script "invalid" ("只读账套 " + $item + " 不在允许的账套里") } }
+    foreach ($item in $ReadOnly) { if ($Allowed -notcontains $item) { Stop-Script "invalid" ("只读账套 " + $item + " 不在允许的账套中") } }
     foreach ($item in $OldReadOnly) {
         if ($Allowed -contains $item -and $ReadOnly -notcontains $item -and $confirmed -notcontains $item) {
-            Stop-Script "invalid" ("账套 " + $item + " 将由只读改为可写，要在 -MakeWritable 里写明")
+            Stop-Script "invalid" ("账套 " + $item + " 将由只读改为可写，须在 -MakeWritable 中写明")
         }
     }
 }
@@ -140,8 +140,8 @@ function Write-AccessResult($Pair, $BridgeChanges, $ApiChanges) {
 
 function Assert-AccessParams($Pair, [string[]]$Clients) {
     Assert-ClientIps $Clients "-ApiClients"
-    if (-not $Pair.Api -and ($ListenScope -ne "" -or (Test-Given "ApiClients"))) { Stop-Script "invalid" "本机没有安装 API 服务" }
-    if (-not $Pair.Bridge -and ((Test-Given "BridgeClients") -or $WritePermission -ne "")) { Stop-Script "invalid" "本机没有安装桥" }
+    if (-not $Pair.Api -and ($ListenScope -ne "" -or (Test-Given "ApiClients"))) { Stop-Script "invalid" "本机未安装 API 服务" }
+    if (-not $Pair.Bridge -and ((Test-Given "BridgeClients") -or $WritePermission -ne "")) { Stop-Script "invalid" "本机未安装桥" }
 }
 
 # 参数在停服务之前全部核对；桥自己的校验在 Set-BridgeAccess 里，API 的新设置连同保留的分流路由和只读例外
@@ -158,7 +158,7 @@ function Update-Access {
     $apiChanges = [ordered]@{}
     if ($pair.Bridge) { $bridgeChanges = Get-BridgeChanges }
     if ($pair.Api) { $apiChanges = Get-ApiChanges (Get-ApiSettings) }
-    if (($bridgeChanges.Count + $apiChanges.Count) -eq 0 -and -not (Test-Given "ApiClients")) { Stop-Script "invalid" "没有要改的内容" }
+    if (($bridgeChanges.Count + $apiChanges.Count) -eq 0 -and -not (Test-Given "ApiClients")) { Stop-Script "invalid" "无待修改内容" }
     Set-Access $pair $bridgeChanges $apiChanges $clients
     Write-AccessResult $pair $bridgeChanges $apiChanges
 }

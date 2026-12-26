@@ -105,7 +105,7 @@ def test_bad_connection_file(tmp_path, monkeypatch):
         running._from_file(tmp_path, path)
     connect_file.write(str(path), connect_file.Connection("http://192.0.2.10/u8co", "22" * 32, ("801",)), "right")
     monkeypatch.setattr(running.getpass, "getpass", lambda _prompt: "wrong")
-    with pytest.raises(running.DevError, match="口令不对"):
+    with pytest.raises(running.DevError, match="口令不正确"):
         running._from_file(tmp_path, path)
 
 

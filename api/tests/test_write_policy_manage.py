@@ -112,7 +112,7 @@ def test_set_refuses_a_file_changed_since_it_was_shown(policy):
     assert seen == hashlib.sha256(policy.path.read_bytes()).hexdigest()
     policy.path.write_text(STRICT, encoding="utf-8")
     refused = policy("set", "--expect", seen, stdin=STRICT, code=1)
-    assert refused["message"] == "写入策略已被别人修改，请重新核对后再保存"
+    assert refused["message"] == "写入策略已被其他会话修改，请重新核对后再保存"
     now = policy("show")["revision"].upper()
     assert policy("set", "--expect", now, "--confirm", "801.add.sale_order.verify", stdin=WIDE)["changed"]
 

@@ -31,7 +31,7 @@ namespace U8Co
             }
             if (after.Head == null)
             {
-                throw new BridgeException(504, "outcome_unknown", "修改" + title + "后回读不到单据，需在 U8 中核对");
+                throw new BridgeException(504, "outcome_unknown", "修改" + title + "后未能回读单据，需在 U8 中核对");
             }
             if (CoRows.Col(after.Head, "UFTS") == e.Ufts)
             {
@@ -123,7 +123,7 @@ namespace U8Co
             {
                 if (Row(got, e.Deleted[i]) != null)
                 {
-                    diff.Add("表体行 " + e.Deleted[i] + " 没有删除");
+                    diff.Add("表体行 " + e.Deleted[i] + " 未删除");
                 }
             }
             for (int i = 0; i < want.Count; i++)

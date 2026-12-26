@@ -34,7 +34,7 @@ namespace U8Co
             }
             if (after.Head == null)
             {
-                throw new BridgeException(504, "outcome_unknown", "修改" + job.Title + "后回读不到单据，需在 U8 中核对");
+                throw new BridgeException(504, "outcome_unknown", "修改" + job.Title + "后未能回读单据，需在 U8 中核对");
             }
             if (CoRows.Col(after.Head, "UFTS") == job.Ufts)
             {

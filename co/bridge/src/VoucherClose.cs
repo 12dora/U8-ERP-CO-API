@@ -250,7 +250,7 @@ namespace U8Co
             Dictionary<string, object> row = Rows.One(conn, sql, new object[] { id });
             if (row == null)
             {
-                throw new BridgeException(409, "state_mismatch", "提交前读不到单据");
+                throw new BridgeException(409, "state_mismatch", "提交前未能读取单据");
             }
             return CoRows.Col(row, "closer");
         }

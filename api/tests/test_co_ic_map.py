@@ -71,7 +71,7 @@ def test_bad_file_stops_startup(env, tmp_path, text: str) -> None:
 
 
 def test_missing_file_stops_startup(tmp_path) -> None:
-    with pytest.raises(SystemExit, match="读不到"):
+    with pytest.raises(SystemExit, match="无法读取"):
         load_ic_map(str(tmp_path / "absent.json"))
 
 
@@ -82,14 +82,14 @@ def _broken(change) -> dict:
 
 
 _BROKEN = [
-    (lambda g: g.update(extra=1), "不认识的键: extra"),
+    (lambda g: g.update(extra=1), "未知键: extra"),
     (lambda g: g.pop("accounts"), "缺少: accounts"),
     (lambda g: g.update(id="组 1"), "id"),
     (lambda g: g.update(accounts=["801"]), "至少 2 个"),
     (lambda g: g.update(accounts=["801", "801"]), "重复"),
     (lambda g: g.update(accounts=["801", 802]), "三位数字"),
     (lambda g: g["names"].update({"809": "丁"}), "不在本组"),
-    (lambda g: g["as_customer"]["801"].update({"801": "C1"}), "自己"),
+    (lambda g: g["as_customer"]["801"].update({"801": "C1"}), "自身"),
     (lambda g: g["as_customer"]["801"].update({"803": "C900001"}), "同一个编码"),
     (lambda g: g["inventory"][0].update(match="name"), "match"),
     (lambda g: g["inventory"][1].update(id="inv1"), "id 有重复"),
@@ -98,7 +98,7 @@ _BROKEN = [
     (lambda g: g["gl"][0]["codes"].update({"801": "11-22"}), "编码"),
     (lambda g: g["elim"][0].update(rule="net"), "rule"),
     # rev_cogs 的键与 ar_ap 不同（co_mgmt_pnl），带 pairs 的 rev_cogs 无效。
-    (lambda g: g["elim"][0].update(rule="rev_cogs"), "不认识的键: pairs"),
+    (lambda g: g["elim"][0].update(rule="rev_cogs"), "未知键: pairs"),
     (lambda g: g["elim"][0]["pairs"][0].update(ar=["803", "ic_xx", "C900001"]), "ic_xx"),
     (lambda g: g["elim"][0]["pairs"][0].update(ar=["803", "ic_ar", "C900002"]), "不是账套 801"),
     (lambda g: g["elim"][0]["pairs"][0].update(ap=["801", "ic_ap", "S900001"]), "不是账套 803"),

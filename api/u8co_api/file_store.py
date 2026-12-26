@@ -88,7 +88,7 @@ def _locked(kind: ManagedFile, path: str) -> Iterator[str]:
     except secure_files.Busy:
         raise kind.error(f"另一个命令正在修改{kind.label}，稍后重试", "locked") from None
     except OSError as exc:
-        raise kind.error(f"锁文件打不开: {exc.strerror or type(exc).__name__}", "file_error") from None
+        raise kind.error(f"无法打开锁文件: {exc.strerror or type(exc).__name__}", "file_error") from None
     try:
         yield real
     finally:

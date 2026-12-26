@@ -84,7 +84,7 @@ def _leaf(path: str) -> x509.Certificate:
         with open(path, "rb") as handle:
             return x509.load_pem_x509_certificates(handle.read(_PEM_LIMIT))[0]
     except (OSError, ValueError):
-        raise SystemExit("U8CO_TLS_CERT_FILE 读不到或不是 PEM 证书") from None
+        raise SystemExit("无法读取 U8CO_TLS_CERT_FILE 或内容非 PEM 证书") from None
 
 
 def _private_key(path: str, password: str):
@@ -94,7 +94,7 @@ def _private_key(path: str, password: str):
                 raise SystemExit("U8CO_TLS_KEY_FILE 对属组或其他账户开放（应只给运行账户）")
             data = handle.read(_PEM_LIMIT)
     except OSError:
-        raise SystemExit("U8CO_TLS_KEY_FILE 读不到") from None
+        raise SystemExit("无法读取 U8CO_TLS_KEY_FILE") from None
     try:
         return serialization.load_pem_private_key(data, password.encode("utf-8") or None)
     except (ValueError, TypeError):

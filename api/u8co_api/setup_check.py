@@ -136,7 +136,7 @@ def _files(found: Layout, env: dict, secret_path: str) -> list[Item]:
     if found.runtime == COMPOSE and not os.path.isfile(found.compose):
         items.append(Item(FAIL, "缺少 compose.yml，重新运行 setup 生成"))
     if not _secret(found, secret_path):
-        items.append(Item(FAIL, f"桥共享密钥 {secret_path} 缺失、读不到或不是 64 位小写十六进制"))
+        items.append(Item(FAIL, f"桥共享密钥 {secret_path} 缺失、无法读取或非 64 位小写十六进制"))
     else:
         items += _ownership(found, secret_path)
     accounts = env.get("U8CO_ACCOUNTS", "")
@@ -151,7 +151,7 @@ def _ownership(found: Layout, path: str) -> list[Item]:
     if found.runtime == COMPOSE:
         if os.stat(path).st_uid == SERVICE_UID:
             return []
-        return [Item(FAIL, f"{name} 不归服务账户，服务读不了：以 root 重新运行 setup（docker run 加 --user 0）")]
+        return [Item(FAIL, f"{name} 不属于服务账户，服务无法读取：请以 root 重新运行 setup（docker run 加 --user 0）")]
     with open(path, "rb") as handle:
         wide = exposed(handle.fileno())
     return [Item(WARN, f"{name} 对其他账户开放，应为 0400 或 0600")] if wide else []
@@ -175,7 +175,7 @@ def _private_for_service(found: Layout, path: str) -> list[Item]:
         info, wide = os.fstat(handle.fileno()), exposed(handle.fileno())
     if _service_uid(found) not in (None, info.st_uid) or not info.st_mode & stat.S_IRUSR:
         how = "docker run 加 --user 0" if found.runtime == COMPOSE else "加 --owner 服务账户"
-        return [Item(FAIL, f"{name} 服务账户读不了：以 root 重新运行 setup（{how}）")]
+        return [Item(FAIL, f"服务账户无法读取 {name}：请以 root 重新运行 setup（{how}）")]
     return [Item(FAIL, f"{name} 对其他账户开放，事件服务拒绝读取：应为 0400 或 0600")] if wide else []
 
 
@@ -185,7 +185,7 @@ def _keys(found: Layout, env: dict) -> list[Item]:
     if not os.path.isfile(path):
         if "U8CO_KEYS_FILE" in managed_dir.file_settings(found, env):
             return [Item(FAIL, f"调用方密钥文件 {path} 不存在，服务启动不了：重新运行 setup 生成，或 {hint}")]
-        return [Item(WARN, f"还没有调用方密钥（只用 OIDC 时忽略）：{hint}")]
+        return [Item(WARN, f"暂无调用方密钥（仅使用 OIDC 时可忽略）：{hint}")]
     try:
         rows = load_document(path)["keys"]
         active = [row for row in rows if keys_cli.view(row)["state"] == "active"]
@@ -234,7 +234,7 @@ def _signed(found: Layout, env: dict, one: Target, login: tuple[str, str, str] |
         if one.name == "U8CO_BRIDGE_URL":
             return []
         level = FAIL if one.secret_file.startswith(found.path("")) else WARN
-        text = f"{one.name} 的密钥 {one.secret_file} 读不到或不是 64 位小写十六进制，走它的账套没有核对"
+        text = f"无法读取 {one.name} 的密钥 {one.secret_file} 或格式非 64 位小写十六进制，已跳过对应账套的核对"
         return [Item(level, text)]
     bridge = CoBridge(one.url, secret, 90)
     items = _access(bridge, env, one.accounts)
@@ -280,14 +280,14 @@ def _reach(found: Layout, one: Target, allow_simulated: bool) -> list[Item]:
     url = one.url
     problem = bridge_url_error(url)
     if problem:
-        return [Item(FAIL, f"{one.name} 不对: {problem}")]
+        return [Item(FAIL, f"{one.name} 无效: {problem}")]
     if found.runtime == COMPOSE and urlsplit(url).hostname in LOOPBACK_HOSTS:
-        return [Item(FAIL, f"{one.name} 是本机回环地址，在容器里指容器自己：改用桥所在计算机的网络地址")]
+        return [Item(FAIL, f"{one.name} 为本机回环地址，在容器内指向容器自身：请改用桥所在计算机的网络地址")]
     try:
         status, date, simulated = probe(url)
     except (OSError, http.client.HTTPException, ValueError) as exc:
         reason = type(exc).__name__
-        return [Item(FAIL, f"连不上桥 {url}（{reason}）：{UNREACHABLE_CHECK}")]
+        return [Item(FAIL, f"无法连接桥 {url}（{reason}）：{UNREACHABLE_CHECK}")]
     clock = _clock(date)
     if status == 503:
         return [*clock, Item(FAIL, UNHEALTHY_TEXT)]
@@ -302,7 +302,7 @@ def _reach(found: Layout, one: Target, allow_simulated: bool) -> list[Item]:
 def _clock(date: str) -> list[Item]:
     skew = skew_of(date)
     if skew is None:
-        return [Item(WARN, "桥没有返回时间，时钟差没有核对")]
+        return [Item(WARN, "桥未返回时间，未核对时钟偏差")]
     if abs(skew) > CLOCK_LIMIT:
         return [Item(FAIL, clock_refused_text(skew))]
     return [Item(WARN if abs(skew) > CLOCK_NOTICE else OK, clock_text(skew))]
@@ -334,8 +334,8 @@ def _refused(exc: ApiError) -> list[Item]:
         return [Item(WARN, "桥的版本没有账套清单接口，账套名单没有核对")]
     if exc.status == 503 and exc.message == NO_CONNECTION:
         # 桥启动后还没有人登录过这些账套，又没有配置 sql.json：不影响调用。
-        return [Item(WARN, f"账套名单没有核对（{exc.message}）。首次调用后再运行 setup --check")]
-    return [Item(FAIL, f"账套清单读不到: {exc.message}")]
+        return [Item(WARN, f"未核对账套名单（{exc.message}）。请于首次调用后再运行 setup --check")]
+    return [Item(FAIL, f"无法读取账套清单: {exc.message}")]
 
 
 def _login(bridge: CoBridge, env: dict, login: tuple[str, str, str]) -> Item:
@@ -347,7 +347,7 @@ def _login(bridge: CoBridge, env: dict, login: tuple[str, str, str]) -> Item:
     try:
         bridge.call("/v1/login-check", body)
     except ApiError as exc:
-        return Item(FAIL, f"账套 {acc} 操作员 {operator} 登录测试没有通过: {exc.message}")
+        return Item(FAIL, f"账套 {acc} 操作员 {operator} 登录测试未通过: {exc.message}")
     return Item(OK, f"账套 {acc} 操作员 {operator} 登录测试通过")
 
 
@@ -360,13 +360,13 @@ def _events(found: Layout, env: dict) -> list[Item]:
         document = json.loads(data)
         accounts = len(document["accounts"])
     except (ValueError, KeyError, TypeError, SetupError):
-        return [Item(FAIL, "事件服务的 events/config.json 缺失或没有账套：运行 setup --events")]
+        return [Item(FAIL, "事件服务的 events/config.json 缺失或未配置账套：请运行 setup --events")]
     push = managed_dir.push_settings(data)
     used = _used_files(document, push is not None)
     checked = {label: _event_file(found, label, value) for label, value in used}
     items = [item for problems in checked.values() for item in problems]
     if not accounts:
-        items.append(Item(FAIL, "事件服务缺少操作员凭证文件: 一个账套都没有"))
+        items.append(Item(FAIL, "事件服务缺少操作员凭证文件: 未配置任何账套"))
     elif not any(problems for label, problems in checked.items() if label.startswith("accounts[")):
         items.append(Item(OK, f"事件服务配置了 {accounts} 个账套"))
     if push is None:
@@ -404,7 +404,7 @@ def _event_file(found: Layout, label: str, value: str) -> list[Item]:
     if label == "push.ca_file":
         return []
     if label == "push.secret_file" and not push_secret_ok(data):
-        return [Item(FAIL, f"{what} {value} 格式不对：应为 whsec_ 加 24 到 64 字节的 base64")]
+        return [Item(FAIL, f"{what} {value} 格式无效：应为 whsec_ 加 24 到 64 字节的 base64")]
     return _private_for_service(found, path)
 
 

@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from u8co_api.auth import Caller
 from u8co_api.co_access import access_note, access_of
+from u8co_api.co_client import group_by_bridge
 from u8co_api.co_service import bridge_of, ensure_co, is_read_only_account, read_unlogged, remember_user
 from u8co_api.co_table import TAG_CO
 from u8co_api.deps import current_caller as _caller
@@ -56,8 +57,8 @@ def co_meta_accounts(request: Request, caller: Caller = Depends(_caller)) -> dic
     allowed = [acc for acc in settings.accounts if caller.accounts is None or acc in caller.accounts]
     request.state.accs = allowed
     found: dict[str, dict[str, Any]] = {}
-    for bridge, accounts in _by_bridge(request, allowed):
-        result = read_unlogged(lambda: bridge.account_sets(accounts), "账套清单")
+    for bridge, accounts in group_by_bridge(allowed, lambda acc: bridge_of(request, acc)):
+        result = read_unlogged(lambda b=bridge, a=accounts: b.account_sets(a), "账套清单")
         for row in result.get("accounts") or []:
             # 桥只应返回问到的账套；多出的一律丢掉。
             if row.get("acc") in accounts:
@@ -65,12 +66,3 @@ def co_meta_accounts(request: Request, caller: Caller = Depends(_caller)) -> dic
                 found[row["acc"]] = {**row, "read_only": read_only}
     request.state.outcome = "ok"
     return {"ok": True, "accounts": [found[acc] for acc in sorted(found)]}
-
-
-def _by_bridge(request: Request, allowed: list[str]) -> list[tuple[Any, list[str]]]:
-    """按服务各账套的桥分组（分流文件）。"""
-    groups: dict[int, tuple[Any, list[str]]] = {}
-    for acc in allowed:
-        bridge = bridge_of(request, acc)
-        groups.setdefault(id(bridge), (bridge, []))[1].append(acc)
-    return list(groups.values())

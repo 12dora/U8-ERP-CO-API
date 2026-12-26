@@ -55,7 +55,7 @@ def _related_versions_schema(schema: dict[str, Any]) -> None:
 
 
 SO_DEFINES_HELP = op_doc(
-    "把销售订单表头的文本自定义项 cdefine1–16 设成请求值，已审核、已有下游单据的订单也能写，可选连带下游单据表头。"
+    "将销售订单表头的文本自定义项 cdefine1–16 设为请求值，已审核、已有下游单据的订单亦可写入，可选连带下游单据表头。"
     "必须用 expect 给出当前值，只写不清空。"
 )
 
@@ -183,7 +183,7 @@ class VoucherSoDefinesIn(CoAuth):
     )
     cascade: StrictBool = Field(
         False,
-        description="为 true 时同一事务里把请求的列写到下游发货单 / 退货单、销售出库单、销售发票表头",
+        description="为 true 时在同一事务中将请求的列同步写入下游发货单 / 退货单、销售出库单及销售发票表头",
     )
     cascade_mode: CascadeMode = Field(
         "best_effort",
@@ -258,7 +258,7 @@ class VoucherSoDefinesOut(BaseModel):
     type: Scalar = Field(None, description="单据类型")
     id: Scalar = Field(None, description="销售订单主键")
     code: Scalar = Field(None, description="销售订单号")
-    changed: bool | None = Field(None, description="订单表头是否改了；请求的列都已等于请求值时为 false")
+    changed: bool | None = Field(None, description="订单表头是否已修改；请求的列均已等于目标值时为 false")
     current: dict[str, Scalar] | None = Field(None, description="写后回读的请求各列（小写 cdefineN）；空为 null")
     cascade: list[dict[str, Any]] | None = Field(
         None,

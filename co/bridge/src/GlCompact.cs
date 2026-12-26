@@ -110,7 +110,7 @@ namespace U8Co
             if (failure == null)
             {
                 CoRows.Note(ctx.Item, "GlCompact false");
-                return "U8 没有完成凭证整理";
+                return "U8 未完成凭证整理";
             }
             string text = GlPostTx.FirstLine(failure.Message);
             CoRows.Note(ctx.Item, "GlCompact " + failure.GetType().Name + " " + text);

@@ -58,7 +58,7 @@ def open_sealed(kind: Kind, document: dict, password: str) -> bytes:
     body = document.get("data")
     data, tag = from_b64(kind, body), from_b64(kind, document.get("tag"), 32)
     if not hmac.compare_digest(_tag(kind, mac_key, header, body), tag):
-        raise kind.error(f"口令不对，或{kind.noun}已被改动")
+        raise kind.error(f"口令不正确，或{kind.noun}已被篡改")
     decryptor = Cipher(algorithms.AES(enc_key), modes.CBC(iv)).decryptor()
     unpadder = padding.PKCS7(128).unpadder()
     try:
@@ -98,7 +98,7 @@ def _header(kind: Kind, value: object) -> dict:
     if not isinstance(value, dict):
         raise kind.error("encryption 必须是对象")
     if (value.get("kdf"), value.get("cipher"), value.get("mac")) != (_KDF, _CIPHER, _MAC):
-        raise kind.error("不认识的加密方式，请升级本程序")
+        raise kind.error("无法识别的加密方式，请升级本程序")
     iterations = value.get("iterations")
     low, high = _ITERATION_RANGE
     if type(iterations) is not int or not low <= iterations <= high:

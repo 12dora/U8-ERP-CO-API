@@ -88,7 +88,7 @@ namespace U8Co
                 fy = ReportsReadinessProbe.N(month == 1 ? year - 1 : year);
                 period = ReportsReadinessProbe.N(month == 1 ? 12 : month - 1);
             }
-            return "按顺序把前面的月份结账：U8 总账 → 期末 → 结账，或调用 periods/close"
+            return "按顺序将前置月份结账：U8 总账 → 期末 → 结账，或调用 periods/close"
                 + " {\"action\":\"close\",\"through\":true,\"fiscal_year\":" + fy + ",\"period\":" + period + "}"
                 + "（只对桥 testAccounts 里的测试账套开放）；否则本月凭证不能记账（gl/vouchers/post 409）";
         }
@@ -104,7 +104,7 @@ namespace U8Co
             string m = ReportsReadinessProbe.N(month);
             if (cur == null)
             {
-                return new string[] { Warn, "GL_mend 没有 " + y + " 年（总账可能没有启用或没有建这一年度）" };
+                return new string[] { Warn, "GL_mend 没有 " + y + " 年（总账可能未启用或未建立该年度）" };
             }
             int first = cur[2];
             if (first == 0 || first > month)
@@ -135,7 +135,7 @@ namespace U8Co
         {
             if (first == month - 1)
             {
-                return new string[] { Warn, "上月（第 " + ReportsReadinessProbe.N(first) + " 期）总账还没结账，结账前本月凭证不能记账" };
+                return new string[] { Warn, "上月（第 " + ReportsReadinessProbe.N(first) + " 期）总账尚未结账，结账前本月凭证不能记账" };
             }
             return new string[] { Fail, "本年 " + ReportsReadinessProbe.N(first) + "–" + ReportsReadinessProbe.N(month - 1)
                 + " 期总账未结账，本月凭证不能记账" };
@@ -170,7 +170,7 @@ namespace U8Co
         public static ReadyCheck Workflow(ReadyScope s)
         {
             const string hint = "在 U8 审批流设计器里发布并启用来料检验单（QM03）、产品检验单（QM04）的审批流；"
-                + "在 UserHrPersonContro 里把操作员对到人员";
+                + "在 UserHrPersonContro 中将操作员对应至人员";
             Dictionary<string, object> row = Rows.One(s.Conn, ReportsReadinessSql.WorkflowSql, new object[] { s.Operator });
             List<string> missing = new List<string>();
             if (GlSql.Int(row, "qm03") == 0)
@@ -183,7 +183,7 @@ namespace U8Co
             }
             if (GlSql.Int(row, "linked") == 0)
             {
-                missing.Add("操作员 " + s.Operator + " 没有对到人员");
+                missing.Add("操作员 " + s.Operator + " 未对应人员");
             }
             if (missing.Count == 0)
             {

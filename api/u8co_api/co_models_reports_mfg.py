@@ -27,7 +27,7 @@ from u8co_api.co_models_mo import check_qty
 from u8co_api.co_models_reports import After, CodePrefix, Word, _check_span, _real_date
 
 _QTY = "数量为数字（存货主计量单位，六位小数）"
-_TRUNCATED = "为 true 时结果超过 limit，被截掉了一部分；缩小区间或加过滤条件"
+_TRUNCATED = "为 true 时表示结果超过 limit 已截断；请缩小区间或增加过滤条件"
 _CODES = "1 到 20 个，每个 1 到 60 个字符"
 _CLASS = "存货分类编码前缀（含下级），1 到 40 位数字、字母、点或短横"
 
@@ -61,7 +61,7 @@ class ProductionDailyIn(_Range):
 class MoProgressIn(_Range):
     inv: list[Word] | None = Field(None, min_length=1, max_length=20, description="产品存货编码，" + _CODES)
     inv_class: CodePrefix | None = Field(None, description="产品所属" + _CLASS)
-    open_only: StrictBool | None = Field(None, description="为 true 时只要没关闭的订单行（含未审核的计划行）。缺省全部")
+    open_only: StrictBool | None = Field(None, description="为 true 时仅返回未关闭的订单行（含未审核的计划行），缺省返回全部")
     limit: StrictInt | None = Field(None, ge=1, le=2000, description="最多返回的订单行数，1 到 2000，缺省 500")
 
 
@@ -117,7 +117,7 @@ MO_CONSUMPTION_DOC = op_doc("按母件和子件列出区间内已审核生产订
 
 class MoLinesIn(CoAuth):
     date_field: Literal["create", "start"] | None = Field(
-        None, description="日期区间按哪个日期：create 制单日期（缺省）、start 开工日期"
+        None, description="日期区间依据字段：create 制单日期（缺省）、start 开工日期"
     )
     date_from: str = Field(..., pattern=DATE, description="起始日期 yyyy-MM-dd（含）")
     date_to: str | None = Field(None, pattern=DATE, description="截止日期 yyyy-MM-dd（含），缺省为 date；最多 366 天")
@@ -169,7 +169,7 @@ MO_LINES_DOC = op_doc("按订单行列出生产订单的产品、部门、仓库
 
 class MoAllocationsIn(CoAuth):
     date_field: Literal["demand", "create", "start"] | None = Field(
-        None, description="日期区间和排序按哪个日期：demand 子件需求日期（缺省）、create 制单日期、start 开工日期"
+        None, description="日期区间与排序依据字段：demand 子件需求日期（缺省）、create 制单日期、start 开工日期"
     )
     date_from: str | None = Field(None, pattern=DATE, description="起始日期 yyyy-MM-dd（含），缺省不限")
     date_to: str | None = Field(None, pattern=DATE, description="截止日期 yyyy-MM-dd（含），缺省不限")
@@ -182,13 +182,13 @@ class MoAllocationsIn(CoAuth):
     status: list[Literal["planned", "open", "closed"]] | None = Field(
         None, min_length=1, max_length=3, description="订单行状态，取值同 mo_lines。缺省全部"
     )
-    only_open: StrictBool | None = Field(None, description="为 true 时只要订单行没关闭且子件还没领完的行")
+    only_open: StrictBool | None = Field(None, description="为 true 时仅返回订单行未关闭且子件未领完的行")
     include_stock: StrictBool | None = Field(
         None, description="为 true 时另给现存量、在途和缺料；要有库存展望的查询权限"
     )
-    only_short: StrictBool | None = Field(None, description="为 true 时只要缺料的行，要和 include_stock 一起用")
+    only_short: StrictBool | None = Field(None, description="为 true 时仅返回缺料行，须与 include_stock 同时使用")
     stock_wh: list[Word] | None = Field(
-        None, min_length=1, max_length=20, description="现存量、在途、占用只取这些仓库，要和 include_stock 一起用"
+        None, min_length=1, max_length=20, description="现存量、在途、占用仅统计指定仓库，须与 include_stock 同时使用"
     )
     after: After | None = Field(None, description="上一页响应的 next，原样传回；翻页时其他条件保持不变")
     limit: StrictInt | None = Field(None, ge=1, le=1000, description="每页子件行数，1 到 1000，缺省 200")
@@ -203,7 +203,7 @@ class MoAllocationsIn(CoAuth):
         if self.date_from and self.date_to and self.date_from > self.date_to:
             raise ValueError("date_from 不能晚于 date_to")
         if not self.include_stock and (self.only_short or self.stock_wh):
-            raise ValueError("only_short、stock_wh 要和 include_stock 一起用")
+            raise ValueError("only_short、stock_wh 须与 include_stock 同时使用")
         return self
 
 
@@ -235,7 +235,7 @@ class MaterialCheckIn(CoAuth):
     items: list[PlanItem] = Field(..., min_length=1, max_length=50, description="拟生产的产品和数量，1 到 50 项")
     levels: StrictInt | None = Field(None, ge=1, le=10, description="物料清单展开层数，1 到 10，缺省 1（单层）")
     as_of: str | None = Field(None, pattern=DATE, description="物料清单版本和子件的生效日期，缺省为 date")
-    date_to: str | None = Field(None, pattern=DATE, description="在途和已有占用算到哪一天（含），缺省为 date")
+    date_to: str | None = Field(None, pattern=DATE, description="在途与已有占用的统计截止日期（含），缺省为 date")
     stock_wh: list[Word] | None = Field(
         None, min_length=1, max_length=20, description="现存量、在途、占用只取这些仓库"
     )

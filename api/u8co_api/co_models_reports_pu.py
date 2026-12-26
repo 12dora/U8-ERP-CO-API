@@ -106,7 +106,7 @@ class _Out(BaseModel):
     model_config = PASS
     ok: bool = Field(description="是否读到")
     date_from: Scalar = Field(None, description="起始日期")
-    date_to: Scalar = Field(None, description="截止日期；arrival_otif 没给时为 null")
+    date_to: Scalar = Field(None, description="截止日期；arrival_otif 省略时为 null")
     group_by: Any = Field(None, description="实际使用的分组")
     truncated: Scalar = Field(None, description="是否因上限而没有返回全部行")
     totals: dict[str, Any] | None = Field(None, description="合计")

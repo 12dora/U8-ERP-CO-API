@@ -46,7 +46,7 @@ class CoArapVoucherRedoIn(CoAuth):
     flag: ArapFlag = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
     type: VoucherDocType = Field(..., description="凭证来源单据类型（须与 flag 同侧）")
     pz_id: str = Field(..., pattern=r"^(AR|AP)[0-9]{1,20}$", description="凭证的外部业务号（往来明细 cPZid = 凭证 coutno_id）")
-    digest: str | None = Field(None, max_length=120, description="整张凭证的新摘要；省略时各单据沿用现在的摘要")
+    digest: str | None = Field(None, max_length=120, description="整张凭证的新摘要；省略时各单据沿用当前摘要")
     income_accounts: IncomeAccounts = None
     opposite_accounts: OppositeAccounts = None
     line_digests: LineDigests = None
@@ -87,7 +87,7 @@ class CoArapVoucherRedoIn(CoAuth):
     def _check_rebuild_expect(self) -> None:
         if not self.rebuild:
             if self.expect is not None and self.expect.after_hash is not None:
-                raise FieldValueError("expect.after_hash", "expect.after_hash 只能与 rebuild: true 一起用")
+                raise FieldValueError("expect.after_hash", "expect.after_hash 仅可与 rebuild: true 同时使用")
             return
         if self.dry_run:
             return
@@ -140,14 +140,14 @@ class ArapVoucherRedoBillOut(BaseModel):
     id: int = Field(description="单据主键")
     code: str | None = Field(None, description="单据号")
     vouch_type: str | None = Field(None, description="U8 单据类型代码，如 26、R0、48")
-    digest: str | None = Field(None, description="该单据现在（重做前）的整张摘要；无法确定时为 null")
+    digest: str | None = Field(None, description="该单据当前（重做前）的整张摘要；无法确定时为 null")
     lines: list[ArapVoucherRedoLineOut] = Field(default_factory=list, description="有收入或对方分录的表体行")
 
 
 class ArapVoucherRedoPoolOut(BaseModel):
     model_config = _OUT
     lines: list[int] = Field(description="金额、数量相同的表体行")
-    accounts: list[str] = Field(description="这几行合起来所在的收入科目（每行一个，按科目排序），分不出哪行是哪个科目")
+    accounts: list[str] = Field(description="上述各行合计对应的收入科目（每行一个，按科目排序），无法区分各行对应的具体科目")
 
 
 class CoArapVoucherRedoOut(BaseModel):

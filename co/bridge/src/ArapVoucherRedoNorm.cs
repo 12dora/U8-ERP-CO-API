@@ -98,7 +98,7 @@ namespace U8Co
             }
             if (!Aimed(shell, Rows.Query(conn, SideSql(AimSql, flag), GlSql.With(new object[] { shell.PzId }, key), shell.RowCount() + 1)))
             {
-                return "往来明细没有指向本凭证的往来分录";
+                return "往来明细未指向本凭证的往来分录";
             }
             if (Count(conn, SideSql(SignSeqLeftSql, flag), new object[] { shell.PzId, shell.Key.Period }) != 0)
             {
@@ -141,7 +141,7 @@ namespace U8Co
             {
                 if (CoRows.Col(rows[i], "coutid") != shell.Docs[shell.Bills[i]].Code)
                 {
-                    return "第 " + Int(i + 1) + " 行分录的来源单据号不对";
+                    return "第 " + Int(i + 1) + " 行分录的来源单据号不符";
                 }
             }
             return null;

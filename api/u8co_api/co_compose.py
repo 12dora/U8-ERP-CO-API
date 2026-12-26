@@ -264,7 +264,7 @@ def _gate_read_only(
 def _check_dry_marker(result: object, is_dry_req: bool) -> None:
     is_dict = isinstance(result, dict)
     if is_dry_req and (not is_dict or result.get("dry_run") != "rollback"):
-        raise timeout_error("CO 桥没有按预演执行，写入可能已生效，请核对", "outcome_unknown")
+        raise timeout_error("CO 桥未按预演执行，写入可能已生效，请核对", "outcome_unknown")
     if not is_dry_req and is_dict and result.get("dry_run") is not None:
         raise timeout_error("CO 桥返回了预演标识，写入结果未知，请核对", "outcome_unknown")
 
@@ -277,11 +277,11 @@ def _shape_response(result: dict[str, Any], is_dry_req: bool) -> dict[str, Any] 
         out = CoComposeOut.model_validate(result)
     except ValidationError as exc:
         if is_dry_req:
-            raise bad_gateway("CO 桥的复合写入响应格式不对", "bad_response") from exc
+            raise bad_gateway("CO 桥的复合写入响应格式无效", "bad_response") from exc
         if isinstance(result, dict):
             _LOG.warning("compose response failed CoComposeOut validation after 200; returning raw result")
             return UnicodeJSONResponse(result)
-        raise timeout_error("CO 桥的复合写入响应格式不对，写入可能已生效，请核对", "outcome_unknown") from exc
+        raise timeout_error("CO 桥的复合写入响应格式无效，写入可能已生效，请核对", "outcome_unknown") from exc
     routes = step_routes()
     for step_out in out.steps:
         step_out.result = _shape_step_result(step_out.path, step_out.result, routes)

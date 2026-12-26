@@ -91,7 +91,7 @@ class CoFaChangeIn(CoAuth):
     site_after: StrictStr | None = Field(None, min_length=1, max_length=50, description="变动后存放地点")
     handler: StrictStr | None = Field(None, min_length=1, max_length=20, description="经手人，缺省登录操作员")
     currency: StrictStr | None = Field(None, min_length=1, max_length=8, description="币种名称，缺省本位币")
-    exchange_rate: StrictInt | StrictFloat | StrictStr | None = Field(None, description="汇率，缺省 1；给了就要给 currency")
+    exchange_rate: StrictInt | StrictFloat | StrictStr | None = Field(None, description="汇率，缺省 1；指定时须同时提供 currency")
     dry_run: DryRunFlag = False
 
     @model_validator(mode="after")
@@ -118,7 +118,7 @@ class CoFaChangeIn(CoAuth):
         if rate is None or rate <= 0 or rate > 1000000:
             raise ValueError("exchange_rate 必须大于 0")
         if self.currency is None:
-            raise ValueError("给了 exchange_rate 就要给 currency")
+            raise ValueError("指定 exchange_rate 时须同时提供 currency")
 
     def _check_value(self) -> None:
         if self.value is None:

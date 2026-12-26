@@ -121,7 +121,7 @@ namespace U8Co
             bool both = ask.Style == "9I" || ask.Style == "9J";
             if (both && !(ar && ap))
             {
-                throw ArapVoucherDoc.Refuse("批次 " + no + " 只有一方的往来明细（应收冲应付 / 应付冲应收应在应收、应付两边都有），请在 U8 客户端处理");
+                throw ArapVoucherDoc.Refuse("批次 " + no + " 仅有一方的往来明细（应收冲应付 / 应付冲应收须在应收、应付双方均有明细），请在 U8 客户端处理");
             }
             bool other = ask.Flag == "AR" ? ap : ar;
             if (!both && other)
@@ -264,7 +264,7 @@ namespace U8Co
                 }
                 string at = CoRows.Col(hit, "y") + "年" + CoRows.Col(hit, "p") + "期 " + CoRows.Col(hit, "s") + "-" + CoRows.Col(hit, "n");
                 string pz = CoRows.Col(hit, "pz");
-                throw ArapVoucherDoc.Refuse("单据 " + row.VId + " 已有一张没有回写的" + ArapProcVoucherReq.Title(ask.Style) + "凭证 " + at
+                throw ArapVoucherDoc.Refuse("单据 " + row.VId + " 已有一张未回写的" + ArapProcVoucherReq.Title(ask.Style) + "凭证 " + at
                     + (pz.Length > 0 ? "（外部业务号 " + pz + "）" : "")
                     + "，可能是上次制单结果不明时留下的；请先核对，确认后用 arap/voucher/delete 或在 U8 客户端删除该凭证再制单");
             }

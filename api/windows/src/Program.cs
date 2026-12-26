@@ -66,7 +66,7 @@ namespace U8Co.ServiceHost
             List<string> problems = config.Problems();
             if (problems.Count > 0)
             {
-                throw new SettingsException("配置检查没有通过：" + string.Join("；", problems.ToArray()));
+                throw new SettingsException("配置检查未通过：" + string.Join("；", problems.ToArray()));
             }
         }
 
@@ -77,7 +77,7 @@ namespace U8Co.ServiceHost
             CheckProblem problem = config.StartProblem(serviceName);
             if (problem != null)
             {
-                throw new SettingsException("配置检查没有通过：" + problem.Text, problem.Code);
+                throw new SettingsException("配置检查未通过：" + problem.Text, problem.Code);
             }
         }
 
@@ -85,7 +85,7 @@ namespace U8Co.ServiceHost
         {
             if (Environment.UserInteractive)
             {
-                throw new UsageException("服务方式只能由服务管理器启动；前台运行用 --console");
+                throw new UsageException("服务方式仅可由服务管理器启动；前台运行请使用 --console");
             }
             ServiceBase.Run(new HostedService(options.Spec, options.ServiceName, options.Root));
             return ExitCodes.Ok;

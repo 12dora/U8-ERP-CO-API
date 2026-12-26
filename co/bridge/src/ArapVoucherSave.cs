@@ -24,7 +24,7 @@ namespace U8Co
             if (reply.No <= 0 || (reply.Period > 0 && reply.Period != key.Period) || (reply.Year > 0 && reply.Year != key.Year))
             {
                 CoRows.Note(ctx.Item, "制单 reply year=" + Int(reply.Year) + " period=" + Int(reply.Period) + " no=" + Int(reply.No));
-                throw Unknown(plan, "U8 没有返回凭证号或返回的期间不符");
+                throw Unknown(plan, "U8 未返回凭证号或返回的期间不符");
             }
             if (plan.FixedNo && reply.No != key.No)
             {
@@ -262,14 +262,14 @@ namespace U8Co
             GlKey key = plan.Key;
             string at = Int(key.Year) + "年" + Int(key.Period) + "期 " + key.Sign + (key.No > 0 ? "-" + Int(key.No) : " 字");
             return new BridgeException(504, "outcome_unknown", "凭证可能已保存（" + at + "，外部业务号 " + plan.PzId + "），" + why
-                + "；单据的往来明细可能还没有凭证号，请先在总账凭证里按单据号（coutid）/ 外部业务号核对，不要直接重试"
-                + "（重试时若总账已有本单没有回写的凭证会 409）");
+                + "；单据的往来明细可能尚未写入凭证号，请先在总账凭证中按单据号（coutid）/ 外部业务号核对，不要直接重试"
+                + "（重试时若总账已有本单未回写的凭证会 409）");
         }
 
         public static BridgeException Saved(VoucherPlan plan, string why)
         {
             return new BridgeException(504, "outcome_unknown", "凭证已保存（" + plan.Key.Text() + "，外部业务号 " + plan.PzId + "），" + why
-                + "；请先在总账凭证里按单据号（coutid）/ 外部业务号核对，不要重复制单（重试时若总账已有本单没有回写的凭证会 409）");
+                + "；请先在总账凭证中按单据号（coutid）/ 外部业务号核对，不要重复制单（重试时若总账已有本单未回写的凭证会 409）");
         }
 
         static string Clip(string text)

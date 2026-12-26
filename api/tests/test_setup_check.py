@@ -59,10 +59,10 @@ def test_check_before_the_first_login_is_only_a_warning(tmp_path, bridge, capsys
     _connect(tmp_path, bridge.url)
     bridge.failure = setup_check.NO_CONNECTION
     assert _setup(tmp_path) == 0
-    assert "[警告] 账套名单没有核对" in capsys.readouterr().out
+    assert "[警告] 未核对账套名单" in capsys.readouterr().out
     bridge.failure = "读取账套清单失败"
     code, out = _checked(tmp_path, capsys)
-    assert code == 1 and "[失败] 账套清单读不到: 读取账套清单失败" in out
+    assert code == 1 and "[失败] 无法读取账套清单: 读取账套清单失败" in out
 
 
 def test_the_first_login_message_is_the_one_the_bridge_sends():
@@ -156,4 +156,4 @@ def test_check_unreachable_bridge(tmp_path, capsys):
     _connect(tmp_path, server.url)
     server.close()
     assert _setup(tmp_path) == 1
-    assert "连不上桥" in capsys.readouterr().out
+    assert "无法连接桥" in capsys.readouterr().out

@@ -130,8 +130,8 @@ class CoMoUpdateOut(BaseModel):
     )
     changed: int | None = Field(
         None,
-        description="生产订单修改：本次改动的行数（含新增、删除的行和只改了替代料的行，改了表头自定义项时为全部行；0 表示请求与现值相同，没有写入）。其它类型省略",
+        description="生产订单修改：本次变更的行数（含新增、删除及仅修改替代料的行，修改表头自定义项时为全部行；0 表示请求与现值相同、未写入）。其他类型省略",
     )
     allocations: list[CoMoSubsChanged] | None = Field(
-        None, description="生产订单修改：替代料改了的子件及回读的替代料（形状同读取）。没改替代料或其它类型省略"
+        None, description="生产订单修改：替代料发生变更的子件及回读的替代料（形状同读取）。未修改替代料或其他类型时省略"
     )

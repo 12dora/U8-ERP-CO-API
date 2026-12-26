@@ -23,7 +23,7 @@ STATUS_BRIDGE_PATH = "/v1/idempotency/status"
 
 STATUS_SUMMARY = "判定幂等键是否已执行"
 STATUS_HELP = (
-    "按 Idempotency-Key 和原请求路径 route 判定原写请求是否已在 U8 执行：executed 附单据，in_flight 还在执行，"
+    "按 Idempotency-Key 和原请求路径 route 判定原写请求是否已在 U8 执行：executed 附单据，in_flight 仍在执行，"
     "indeterminate 无法判定（见 reason），not_executed 时同时封存这个键，之后带它的写请求一律 409 key_fenced、不执行。"
     "调用方和账套与原请求相同才查得到，不按操作员区分；当时的成功响应仍保留时一并返回。"
 )
@@ -33,7 +33,7 @@ IdemReason = Literal[
     "nonatomic", "ledger_unavailable", "store_unavailable", "outcome_unknown", "orphaned", "fence_broken"
 ]
 REASON_HELP = (
-    "indeterminate 的原因：nonatomic 开始执行过、结果不明；ledger_unavailable 台账不可用；store_unavailable 幂等记录读不了；"
+    "indeterminate 的原因：nonatomic 开始执行过、结果不明；ledger_unavailable 台账不可用；store_unavailable 无法读取幂等记录；"
     "outcome_unknown 当时结果未知；orphaned 当时执行中服务中断；fence_broken 已封存却又有执行记录，需要人工核对"
 )
 _IN_EXAMPLE = {"acc": "801", "operator": "op001", "key": "order-2026-0001", "route": "/v1/co/vouchers/create"}
@@ -70,14 +70,14 @@ class IdemStatusOut(BaseModel):
     state: Literal["executed", "not_executed", "in_flight", "indeterminate"] = Field(description="判定结果")
     reason: IdemReason | None = Field(None, description=REASON_HELP)
     source: Literal["ledger", "file"] | None = Field(
-        None, description="executed 的依据：ledger 台账行；file 只有当时的幂等记录（台账上线前或台账没写上）"
+        None, description="executed 的依据：ledger 台账行；file 仅有当时的幂等记录（台账上线前或台账未写入）"
     )
     fenced: bool | None = Field(None, description="not_executed 时为 true：键已封存")
     atomic: bool | None = Field(None, description="executed 时：true 表示台账行与单据在同一事务里提交")
     doc_kind: str | None = Field(None, description="executed 时的单据种类（知道时）")
     doc_id: str | None = Field(None, description="executed 时的单据主键（知道时）")
     doc_code: str | None = Field(None, description="executed 时的单据编号（知道时）")
-    doc_exists: bool | None = Field(None, description="单据现在是否还在；种类不认识或查不了时省略")
+    doc_exists: bool | None = Field(None, description="单据当前是否存在；类型未知或无法查询时省略")
     body_sha: str | None = Field(None, description="原请求业务内容的摘要")
     route: str | None = Field(None, description="执行时的路径（如 /v1/co/vouchers/create）")
     created_at: str | None = Field(None, description="台账行的写入时间（UTC）")

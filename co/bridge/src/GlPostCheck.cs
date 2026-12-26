@@ -56,12 +56,12 @@ namespace U8Co
             }
             if (period > first)
             {
-                throw GlState.Refuse("上一会计期间没有结账，不能记账（本年第一个未结账期间是 "
+                throw GlState.Refuse("上一会计期间未结账，不能记账（本年第一个未结账期间是 "
                     + first.ToString(CultureInfo.InvariantCulture) + " 期）");
             }
             if (period == 1 && Rows.Scalar(conn, PriorOpenSql, new object[] { year - 1 }) != null)
             {
-                throw GlState.Refuse("上一会计期间没有结账，不能记账（上年度总账未结账）");
+                throw GlState.Refuse("上一会计期间未结账，不能记账（上年度总账未结账）");
             }
         }
 

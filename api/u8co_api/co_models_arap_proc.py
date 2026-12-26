@@ -39,7 +39,7 @@ TRANSFER_HELP = (
 )
 MERGE_SUMMARY = "并账"
 MERGE_HELP = (
-    "把若干单据在往来单位 from 名下的余额并到 to 名下，每张单据写一对 ± 处理行，"
+    "将若干单据在往来单位 from 名下的余额并入 to 名下，每张单据写一对 ± 处理行，"
     "单据本身不改。并账日期取登录日期 date，须在未结账期间内，一次最多 500 行。"
 )
 RED_OFFSET_SUMMARY = "红票对冲"

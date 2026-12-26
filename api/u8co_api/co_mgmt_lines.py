@@ -148,7 +148,7 @@ def load_json_file(path: str, fail: Callable[[str], SystemExit]) -> Any:
         with open(path, encoding="utf-8") as handle:
             text = handle.read(_LIMIT + 1)
     except (OSError, UnicodeDecodeError) as exc:
-        raise fail("文件读不到") from exc
+        raise fail("无法读取文件") from exc
     if len(text) > _LIMIT:
         raise fail("文件超过 64 KiB")
     try:
@@ -165,7 +165,7 @@ def check_keys(
         raise fail(f"{where} 必须是对象")
     unknown = sorted(set(raw) - allowed)
     if unknown:
-        raise fail(f"{where} 有不认识的键: {', '.join(unknown)}")
+        raise fail(f"{where} 包含未知键: {', '.join(unknown)}")
     absent = sorted(required - set(raw))
     if absent:
         raise fail(f"{where} 缺少: {', '.join(absent)}")

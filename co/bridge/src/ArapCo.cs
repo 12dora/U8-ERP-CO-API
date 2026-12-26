@@ -25,7 +25,7 @@ namespace U8Co
                 CoRows.Note(ctx.Item, "GetVouchData " + (ok ? "true" : "false") + " " + err);
                 if (!ok)
                 {
-                    throw new BridgeException(409, "u8_rejected", Said(err, "U8 没有返回单据"));
+                    throw new BridgeException(409, "u8_rejected", Said(err, "U8 未返回单据"));
                 }
                 return Loaded(kind, doc, doms);
             }
@@ -161,7 +161,7 @@ namespace U8Co
             if (!ok)
             {
                 CoRows.Note(ctx.Item, "template " + err);
-                throw new BridgeException(409, "u8_rejected", Said(err, "U8 没有返回单据模板"));
+                throw new BridgeException(409, "u8_rejected", Said(err, "U8 未返回单据模板"));
             }
         }
 
@@ -297,7 +297,7 @@ namespace U8Co
             ArapDoc after = ArapSql.Fresh(ctx, kind, spec, id);
             if (after == null)
             {
-                throw CommitReadback.Mismatch("读不到单据");
+                throw CommitReadback.Mismatch("未找到单据");
             }
             string verifier = after.Col("verifier");
             if (action == "unverify")

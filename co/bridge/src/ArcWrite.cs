@@ -178,7 +178,7 @@ namespace U8Co
             {
                 return "U8 已处理档案 " + req.Code + "，但回读失败，结果未知";
             }
-            return "U8 返回已保存档案 " + req.Code + "，但回读查不到，结果未知";
+            return "U8 返回已保存档案 " + req.Code + "，但回读未找到，结果未知";
         }
 
         static ApiResult Done(ArcReq req, string proc)

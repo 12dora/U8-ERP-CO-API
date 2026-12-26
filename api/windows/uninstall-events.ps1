@@ -30,7 +30,7 @@ function Uninstall-Events {
     } else {
         # 没有服务可以核对，要有事件推送服务的设置才删程序目录。
         $found = @("app", "app.new", "app.old" | Where-Object { [System.IO.Directory]::Exists((Get-EventsPath $_)) })
-        if ($found.Count -gt 0 -and -not (Test-EventsInstalled)) { Stop-Script "invalid" ("服务 " + $ServiceName + " 不存在，" + $script:EventsRoot + " 里也没有事件推送服务的设置，没有删除任何东西。核对 -ServiceName 和 -Root") }
+        if ($found.Count -gt 0 -and -not (Test-EventsInstalled)) { Stop-Script "invalid" ("服务 " + $ServiceName + " 不存在，" + $script:EventsRoot + " 中无事件推送服务设置，未删除任何文件。请核对 -ServiceName 和 -Root") }
         Write-Host "服务不存在"
         Move-AppAside
     }

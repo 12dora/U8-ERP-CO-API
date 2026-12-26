@@ -202,7 +202,7 @@ namespace U8Co
                 bool held = row != null && CoRows.Col(row, "locker").Length > 0;
                 if (held != locking)
                 {
-                    throw new BridgeException(409, "u8_rejected", locking ? "U8 没有锁定单据" : "U8 没有解锁单据");
+                    throw new BridgeException(409, "u8_rejected", locking ? "U8 未锁定单据" : "U8 未解锁单据");
                 }
             }, "锁定状态");
         }

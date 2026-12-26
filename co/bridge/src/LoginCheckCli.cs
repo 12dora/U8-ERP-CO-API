@@ -12,6 +12,8 @@ namespace U8Co
     internal static class LoginCheckCli
     {
         const string Route = "/u8co/v1/login-check";
+        // 账套名称的连接和查询各至多 5 秒。
+        const int NamesWaitSeconds = 12;
 
         public static AdminResult Run(BridgeArgs opts)
         {
@@ -31,6 +33,7 @@ namespace U8Co
             {
                 WorkItem item = Requests.ForPath(cfg, Route, Body(cfg, opts, password), draft);
                 ApiResult result = OnSta(item);
+                AccountNames.Finish(NamesWaitSeconds);
                 AuditLog.Write(cfg, draft, result.Code, "", null);
                 return AdminResult.Done(result.Body, "登录成功：" + result.Body["operator_name"]);
             }
@@ -93,7 +96,7 @@ namespace U8Co
             thread.Start();
             if (!thread.Join(WorkItem.HttpWaitMs))
             {
-                throw new BridgeException(504, "timeout", "U8 登录超过 " + (WorkItem.HttpWaitMs / 1000) + " 秒没有返回");
+                throw new BridgeException(504, "timeout", "U8 登录超过 " + (WorkItem.HttpWaitMs / 1000) + " 秒未返回");
             }
             BridgeException refused = error as BridgeException;
             if (refused != null)

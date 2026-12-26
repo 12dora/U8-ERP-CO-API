@@ -77,7 +77,7 @@ function Remove-BridgeFile([string]$Name) {
 
 function Write-Kept {
     Write-Host ("保留 " + $RuntimeDir + "（config.json、secret.hex、sql.json 和 logs）")
-    Write-Host "确认不再使用并已拷走审计后，只能手工删除这个目录："
+    Write-Host "如需删除该目录，请确认不再使用并已备份审计记录，再手工执行："
     Write-Host ('  $root = [System.IO.Path]::GetFullPath("' + $RuntimeDir + '")')
     Write-Host ('  if ($root -ne "' + $RuntimeDir + '") { throw "拒绝删除" }')
     Write-Host "  Remove-Item -LiteralPath `$root -Recurse -Force"
@@ -90,7 +90,7 @@ function Uninstall-Bridge {
     Remove-BridgeFile "u8co-bridge.exe"
     Remove-BridgeFile "u8co-bridge.exe.config"
     if ($prefix -ne "") { Remove-UrlAcl $prefix }
-    else { Write-Warn "没有 config.json，未删除 urlacl；需要时加 -Port 给出监听端口" }
+    else { Write-Warn "未找到 config.json，未删除 urlacl；需要时请加 -Port 指定监听端口" }
     Remove-RuleOnUninstall $ServiceName $ownService
     Write-Kept
     $script:Result["kept"] = $RuntimeDir

@@ -91,7 +91,7 @@ namespace U8Co
         {
             if (ArapMergeSql.Count(conn, plan.Flag, plan.CancelNo) != plan.Lines.Count * 2)
             {
-                return "并账行数不对（单据的审核行可能缺失）";
+                return "并账行数不符（单据的审核行可能缺失）";
             }
             foreach (MergeLine line in plan.Lines)
             {

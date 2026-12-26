@@ -264,7 +264,7 @@ namespace U8Co
             List<string> ids = ArapZdEngine.CollectLockIds(items);
             Expect("zd lock ids dedup", ids.Count == 2 && ids[0] == "HXAR0001" && ids[1] == "INV001");
             // 引擎预演文案如实陈述已调 U8 引擎并消耗外部业务号，不得出现旧回滚文案。
-            Expect("zd dry msg truthful", !ArapZdRoute.EngineDryMessage.Contains("没有调用 U8 组件")
+            Expect("zd dry msg truthful", !ArapZdRoute.EngineDryMessage.Contains("未调用 U8 组件")
                 && !ArapZdRoute.EngineDryMessage.Contains("已随回滚撤销")
                 && !ArapVoucherDry.EnginePzIdNote.Contains("已随回滚撤销"));
         }

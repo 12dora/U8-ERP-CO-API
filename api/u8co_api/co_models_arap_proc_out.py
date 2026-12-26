@@ -53,7 +53,7 @@ class CoArapMergeOut(BaseModel):
     currency: Scalar = Field(None, description="币种")
     digest: Scalar = Field(None, description="摘要")
     amount: Scalar = Field(None, description="并账金额合计（原币）")
-    rows: list[MergeRowOut] | None = Field(None, description="每张单据（行）的本次金额和并账后两边的余额")
+    rows: list[MergeRowOut] | None = Field(None, description="每张单据（行）的本次金额和并账后双方余额")
 
 
 class CoArapRedOffsetOut(BaseModel):
@@ -75,8 +75,8 @@ class ProcCancelItemOut(BaseModel):
     code: Scalar = Field(None, description="单据号")
     line_id: Scalar = Field(None, description="发票行（iBVid）；整单时省略")
     partner: Scalar = Field(None, description="往来单位")
-    debit: Scalar = Field(None, description="删掉的处理行借方（原币）")
-    credit: Scalar = Field(None, description="删掉的处理行贷方（原币）")
+    debit: Scalar = Field(None, description="已删除的处理行借方（原币）")
+    credit: Scalar = Field(None, description="已删除的处理行贷方（原币）")
 
 
 class ProcRestoredOut(BaseModel):
@@ -98,9 +98,9 @@ class CoArapProcCancelOut(BaseModel):
     cancel_no: Scalar = Field(None, description="已取消的处理号")
     style: Scalar = Field(None, description="处理方式：9I、9J、BZ、9N、9A 等；坏账 9F、9G、9H")
     kind: Scalar = Field(None, description="处理种类：transfer、merge 等")
-    ar_rows: Scalar = Field(None, description="应收明细删掉的行数")
-    ap_rows: Scalar = Field(None, description="应付明细删掉的行数")
-    items: list[ProcCancelItemOut] | None = Field(None, description="删掉的处理行，按单据行汇总")
+    ar_rows: Scalar = Field(None, description="已删除的应收明细行数")
+    ap_rows: Scalar = Field(None, description="已删除的应付明细行数")
+    items: list[ProcCancelItemOut] | None = Field(None, description="已删除的处理行，按单据行汇总")
     restored: list[ProcRestoredOut] | None = Field(None, description="加回了余额的单据行")
 
 
@@ -172,6 +172,6 @@ class CoArapExGainCancelOut(BaseModel):
     acc: Scalar = Field(None, description="账套号")
     flag: Scalar = Field(None, description="AR 或 AP")
     by_date: Scalar = Field(None, description="按登记日期取消时的日期；按处理号取消时省略")
-    rows: Scalar = Field(None, description="删掉的明细行数")
+    rows: Scalar = Field(None, description="已删除的明细行数")
     batches: list[ExGainBatchOut] | None = Field(None, description="取消的处理号")
     total: Scalar = Field(None, description="取消的本币差额合计")

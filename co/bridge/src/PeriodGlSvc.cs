@@ -158,7 +158,7 @@ namespace U8Co
             {
                 return bad;
             }
-            return new BridgeException(502, "u8_service_error", "U8 应用服务没有按时回应月末结账检查（" + reply.Error + "），" + Undone);
+            return new BridgeException(502, "u8_service_error", "U8 应用服务未按时应答月末结账检查（" + reply.Error + "），" + Undone);
         }
 
         // 结账 / 取消结账的定性（null = 成功），同总账凭证状态操作（GlOpsSvc.Verdict）：没送出 502；U8 明确拒绝或没有执行
@@ -185,7 +185,7 @@ namespace U8Co
             {
                 return null;
             }
-            return Unknown(at, name, reply.Status == 0 ? "U8 应用服务没有按时回应（" + reply.Error + "），结账标志还不是目标状态"
+            return Unknown(at, name, reply.Status == 0 ? "U8 应用服务未按时应答（" + reply.Error + "），结账标志还不是目标状态"
                 : "U8 应用服务回应成功，但回读的结账标志不是目标状态");
         }
 

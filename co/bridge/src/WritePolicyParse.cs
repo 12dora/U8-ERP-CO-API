@@ -120,7 +120,7 @@ namespace U8Co
             IList list = AsList(map, "windows", "windows");
             if (list.Count == 0)
             {
-                throw Error("windows 不能是空数组；不限时段时删掉这个键");
+                throw Error("windows 不能为空数组；不限制时段时请删除该键");
             }
             PolicyWindow[] windows = new PolicyWindow[list.Count];
             for (int i = 0; i < list.Count; i++)

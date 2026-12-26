@@ -129,7 +129,7 @@ function Get-UpRequest {
     Assert-AccountCodes $confirmed "-ConfirmShared"
     $callers = @("127.0.0.1")
     foreach ($item in (Split-List $Clients)) {
-        if (-not (Test-ClientIp $item)) { Stop-Script "invalid" ("-Clients 只能写单个 IP 的规范写法：" + $item) }
+        if (-not (Test-ClientIp $item)) { Stop-Script "invalid" ("-Clients 仅可填写单个 IP 的规范格式：" + $item) }
         if ($callers -notcontains $item) { $callers += $item }
     }
     return [pscustomobject]@{ Accounts = $codes; Confirmed = $confirmed; Clients = $callers; SecondLevel = [bool]$SecondLevelWrites; Ledger = $IdemLedger }
@@ -183,7 +183,7 @@ function Invoke-HostProbe([string]$Exe) {
     $run = Invoke-Captured $Exe $arguments -Utf8
     $probe = ConvertFrom-LastLine $run.Out
     if ($null -eq $probe.PSObject.Properties["installations"]) {
-        Stop-Script "probe_failed" ("主机探测没有给出已有安装：" + $run.Out + $run.Err)
+        Stop-Script "probe_failed" ("主机探测未返回已有安装：" + $run.Out + $run.Err)
     }
     return $probe
 }
@@ -206,7 +206,7 @@ function Read-OtherInstall($Item) {
         $other.Server = [string]$cfg.u8Server
         $other.Readable = $true
     } catch {
-        Write-Warn ("读不了 " + $Item.service + " 的 config.json：" + $_.Exception.Message)
+        Write-Warn ("无法读取 " + $Item.service + " 的 config.json：" + $_.Exception.Message)
     }
     return $other
 }
@@ -277,7 +277,7 @@ function Write-UpResult($Request, $Plan, [string]$Connection) {
     Write-Host ("测试实例已启动：" + $script:Result["url"])
     if ($Request.Clients.Count -gt 1) {
         $script:Result["remote_url"] = "http://" + [Environment]::MachineName + ":" + $script:TestPort + "/u8co"
-        Write-Host ("其他计算机用 " + $script:Result["remote_url"] + "（把连接文件拷过去，改 bridge_url）")
+        Write-Host ("其他计算机请使用 " + $script:Result["remote_url"] + "（复制连接文件并修改 bridge_url）")
     }
     if ($Plan.ReadOnly.Count -gt 0) { Write-Host ("在用实例里只读的账套，这里也只读：" + ($Plan.ReadOnly -join ",")) }
     Write-Host ("连接文件（含共享密钥，只有管理员能读）：" + $Connection)
@@ -414,7 +414,7 @@ function Invoke-TestCommand {
 
 # 测试用 dot-source 只取函数。
 if ($MyInvocation.InvocationName -eq ".") { return }
-if (-not $Command) { throw "用法: test-instance.ps1 up|status|logs|down（up 要给 -Accounts）" }
+if (-not $Command) { throw "用法: test-instance.ps1 up|status|logs|down（up 须指定 -Accounts）" }
 Set-Location -LiteralPath $here
 Initialize-ScriptResult ("test-" + $Command) $script:TestService
 $script:HomeGiven = $PSBoundParameters.ContainsKey("U8Home")

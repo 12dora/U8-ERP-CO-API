@@ -44,7 +44,7 @@ namespace U8Co
         {
             if (ask.Exclude && !DryRun.Active)
             {
-                throw GlReq.Bad("exclude_existing 只能和 dry_run 一起用（只核对，不生成）", "exclude_existing");
+                throw GlReq.Bad("exclude_existing 仅可与 dry_run 同时使用（仅核对，不生成）", "exclude_existing");
             }
         }
 
@@ -77,7 +77,7 @@ namespace U8Co
         internal static BridgeException Later(GlPnlPlan plan, int i, BridgeException ex)
         {
             bool unknown = ex.Status == 504;
-            string why = "第 " + Int(i + 1) + " 张" + (unknown ? "结果未知" : "没有保存") + "（" + ex.Message + "）";
+            string why = "第 " + Int(i + 1) + " 张" + (unknown ? "结果未知" : "未保存") + "（" + ex.Message + "）";
             return new BridgeException(504, "outcome_unknown", Saved(plan, why, unknown));
         }
 
@@ -110,9 +110,9 @@ namespace U8Co
                 : "结转凭证可能已保存（" + plan.Ask.Title() + "）";
             string remedy = done.Count == 0 || done.Count >= plan.Vouchers.Count ? ""
                 : unknown ? "。补救：先用 gl/vouchers/list 按外部业务号核对结果未知的那张；已保存时不要再结转，"
-                    + "没有保存时审核、记账已保存的凭证后再调用 gl/transfer/pnl，桥只补生成缺的那张"
+                    + "未保存时审核、记账已保存的凭证后再调用 gl/transfer/pnl，桥仅补生成缺失的凭证"
                 : "。补救：已保存的凭证带有期间损益标记（coutsign）时，审核、记账后再调用 gl/transfer/pnl，桥只补生成缺的那张；"
-                    + "没有标记或不想补生成时，作废并删除已保存的凭证后整体重做";
+                    + "未标记或不需补生成时，作废并删除已保存的凭证后整体重做";
             return head + "，" + why + "；请先用 gl/vouchers/list 查询，不要重复提交" + remedy;
         }
 

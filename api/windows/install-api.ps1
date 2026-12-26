@@ -61,9 +61,9 @@ $PortAdvice = "首次安装换一个 -Port；已安装的改 api.env 的 U8CO_AP
 $script:Installed = $false
 
 function Assert-TlsParams {
-    if (($TlsCertFile -ne "") -ne ($TlsKeyFile -ne "")) { Stop-Script "invalid" "-TlsCertFile 和 -TlsKeyFile 要一起给" }
-    if ($TlsPfx -ne "" -and $TlsCertFile -ne "") { Stop-Script "invalid" "-TlsPfx 和 -TlsCertFile 只能给一种" }
-    if ($TlsPfxPasswordFile -eq "-" -and $BridgeSecretFile -eq "-") { Stop-Script "invalid" "标准输入只能给一项：-BridgeSecretFile 或 -TlsPfxPasswordFile" }
+    if (($TlsCertFile -ne "") -ne ($TlsKeyFile -ne "")) { Stop-Script "invalid" "-TlsCertFile 和 -TlsKeyFile 须同时指定" }
+    if ($TlsPfx -ne "" -and $TlsCertFile -ne "") { Stop-Script "invalid" "-TlsPfx 和 -TlsCertFile 仅可指定一种" }
+    if ($TlsPfxPasswordFile -eq "-" -and $BridgeSecretFile -eq "-") { Stop-Script "invalid" "标准输入仅可用于一项：-BridgeSecretFile 或 -TlsPfxPasswordFile" }
     foreach ($file in @($TlsCertFile, $TlsKeyFile, $TlsKeyPasswordFile, $TlsPfx, $TlsPfxPasswordFile)) {
         if ($file -ne "" -and $file -ne "-" -and -not [System.IO.File]::Exists($file)) { Stop-Script "invalid" ("文件不存在：" + $file) }
     }
@@ -76,29 +76,29 @@ function Test-TlsGiven {
 function Assert-KeyParams {
     if ($KeyName -eq "") { return }
     # 与 caller_keys_file.py 的规则相同：先在这里挡住，不等服务装好才发现。
-    if ($KeyName -cnotmatch '^[A-Za-z][A-Za-z0-9_-]{0,62}\z') { Stop-Script "invalid" "密钥名称必须以字母开头，只含字母、数字、下划线、连字符，最多 63 个字符" }
+    if ($KeyName -cnotmatch '^[A-Za-z][A-Za-z0-9_-]{0,62}\z') { Stop-Script "invalid" "密钥名称须以字母开头，仅含字母、数字、下划线、连字符，最多 63 个字符" }
     $accounts = Split-List $KeyAccounts
-    if ($accounts.Count -eq 0) { Stop-Script "invalid" "-KeyName 要和 -KeyAccounts 一起给" }
+    if ($accounts.Count -eq 0) { Stop-Script "invalid" "-KeyName 须与 -KeyAccounts 同时指定" }
     if (($accounts -join ",") -cne "all") { Assert-AccountCodes $accounts "-KeyAccounts" }
     $allowed = @("read", "write", "mgmt")
     $given = Split-List $KeyPermissions
-    if ($given.Count -eq 0 -or @($given | Where-Object { $allowed -cnotcontains $_ }).Count -gt 0) { Stop-Script "invalid" "-KeyPermissions 只能取 read、write、mgmt" }
+    if ($given.Count -eq 0 -or @($given | Where-Object { $allowed -cnotcontains $_ }).Count -gt 0) { Stop-Script "invalid" "-KeyPermissions 仅可取 read、write、mgmt" }
 }
 
 # 没给 -BridgeUrl 时地址取自本机桥，没给的账套名单也取自它。
 function Get-LocalBridgeSettings([string[]]$Allowed, [string[]]$ReadOnly) {
-    if ($script:BridgeRoot -eq "") { Stop-Script "invalid" "本机没有找到桥。桥在另一台计算机时给 -BridgeUrl 和 -BridgeSecretFile；桥在本机的其他目录时给 -BridgeRoot" }
+    if ($script:BridgeRoot -eq "") { Stop-Script "invalid" "本机未找到桥。桥位于其他计算机时请指定 -BridgeUrl 和 -BridgeSecretFile；桥位于本机其他目录时请指定 -BridgeRoot" }
     $cfg = Read-BridgeConfig $script:BridgeRoot
     if ($script:Bound -notcontains "AllowedAccounts") { $Allowed = @($cfg.allowedAccounts | Where-Object { $_ }) }
     if ($script:Bound -notcontains "ReadOnlyAccounts") { $ReadOnly = @($cfg.readOnlyAccounts | Where-Object { $_ -and $Allowed -contains $_ }) }
-    if ((Get-ClientList $cfg) -notcontains "127.0.0.1") { Write-Warn "桥没有允许本机 127.0.0.1 调用。用 set-access.ps1 -BridgeClients 把它加进去" }
+    if ((Get-ClientList $cfg) -notcontains "127.0.0.1") { Write-Warn "桥未允许本机 127.0.0.1 调用。请使用 set-access.ps1 -BridgeClients 添加" }
     return [ordered]@{ Url = (Get-LocalBridgeUrl (Get-ListenPrefix $cfg)).TrimEnd("/"); Accounts = @($Allowed); ReadOnly = @($ReadOnly) }
 }
 
 function Assert-NewAccounts([string[]]$Allowed, [string[]]$ReadOnly) {
     Assert-AccountCodes $Allowed "-AllowedAccounts"
     Assert-AccountCodes $ReadOnly "-ReadOnlyAccounts"
-    foreach ($item in $ReadOnly) { if ($Allowed -notcontains $item) { Stop-Script "invalid" ("只读账套 " + $item + " 不在允许的账套里") } }
+    foreach ($item in $ReadOnly) { if ($Allowed -notcontains $item) { Stop-Script "invalid" ("只读账套 " + $item + " 不在允许的账套中") } }
 }
 
 # 新设置的内容。
@@ -108,7 +108,7 @@ function Get-NewSettings {
     $new.Url = $new.Url.TrimEnd("/")
     if (-not (Test-BridgeUrl $new.Url)) { Stop-Script "invalid" "-BridgeUrl 应形如 http://192.0.2.10:18089/u8co，端口在 1 到 65535 之间" }
     Assert-NewAccounts $new.Accounts $new.ReadOnly
-    if ($new.Accounts.Count -eq 0) { Write-Warn "没有允许的账套，所有业务请求都会被拒绝" }
+    if ($new.Accounts.Count -eq 0) { Write-Warn "无允许的账套，所有业务请求将被拒绝" }
     return $new
 }
 
@@ -209,7 +209,7 @@ function Update-Api([string]$Source, $New, [string]$Secret, [bool]$Own) {
     Reset-FileAccess (Get-RuntimePath "keys")
     Assert-ApiConfig "配置检查"
     $settings = Get-ApiSettings
-    if (-not (Test-LoopbackListen $settings) -and -not (Test-ApiTls $settings)) { Write-Warn "监听网络地址但没有 HTTPS 证书，密钥会明文传输；不开放防火墙端口" }
+    if (-not (Test-LoopbackListen $settings) -and -not (Test-ApiTls $settings)) { Write-Warn "监听网络地址但未配置 HTTPS 证书，密钥将明文传输；不开放防火墙端口" }
     Assert-PortFree (Get-ApiPort $settings) $PortAdvice
     $text = @{ Display = "U8 CO API (" + $ServiceName + ")"; Description = "U8 CO 接口服务：校验调用方，转发给桥。" }
     # 再核对一次：前面各步之间服务可能被别人登记或改过。
@@ -223,8 +223,8 @@ function Assert-NetworkParams([bool]$First) {
     $clients = Split-List $AllowedClients
     Assert-ClientIps $clients "-AllowedClients"
     if (-not $First) { return }
-    if ($ListenAddress -eq "0.0.0.0" -and -not (Test-TlsGiven)) { Stop-Script "invalid" "监听 0.0.0.0 必须同时给 HTTPS 证书（-TlsPfx 或 -TlsCertFile、-TlsKeyFile）" }
-    if ($clients.Count -gt 0 -and $ListenAddress -eq "127.0.0.1") { Stop-Script "invalid" "-AllowedClients 要和 -ListenAddress 0.0.0.0 一起给" }
+    if ($ListenAddress -eq "0.0.0.0" -and -not (Test-TlsGiven)) { Stop-Script "invalid" "监听 0.0.0.0 须同时提供 HTTPS 证书（-TlsPfx 或 -TlsCertFile、-TlsKeyFile）" }
+    if ($clients.Count -gt 0 -and $ListenAddress -eq "127.0.0.1") { Stop-Script "invalid" "-AllowedClients 须与 -ListenAddress 0.0.0.0 同时指定" }
 }
 
 function Write-Rollback {
@@ -232,7 +232,7 @@ function Write-Rollback {
 }
 
 function Assert-InstallParams([bool]$First) {
-    if ($BridgeLater -and -not $ValidateOnly) { Stop-Script "invalid" "-BridgeLater 只和 -ValidateOnly 一起用" }
+    if ($BridgeLater -and -not $ValidateOnly) { Stop-Script "invalid" "-BridgeLater 仅可与 -ValidateOnly 同时使用" }
     Assert-WindowsVersion "API 服务"
     Assert-TlsParams
     Assert-KeyParams
@@ -312,7 +312,7 @@ function Install-Api {
         Update-Api $source $new $secret $own
     } catch {
         $problem = $_
-        Invoke-RecoveryStep "换回原来的程序" { Restore-App $own }
+        Invoke-RecoveryStep "恢复原程序" { Restore-App $own }
         throw $problem
     }
     Clear-OldApp
@@ -350,20 +350,20 @@ function New-FirstKey {
         $script:Result["key"] = $created.key
         $script:Result["token"] = [string]$created.token
         if (-not $Json) {
-            Write-Host ("调用方密钥（" + $KeyName + "），只显示这一次，请立即保存：")
+            Write-Host ("调用方密钥（" + $KeyName + "），仅显示一次，请立即保存：")
             Write-Host ("  " + $created.token)
         }
     } catch {
         $script:Result["key_error"] = [ordered]@{ code = "failed"; message = [string]$_.Exception.Message }
         $script:ExitCode = 3
-        Write-Host ("错误: 服务已安装，但没有创建调用方密钥：" + $_.Exception.Message)
+        Write-Host ("错误: 服务已安装，但调用方密钥创建失败：" + $_.Exception.Message)
     }
 }
 
 Initialize-ScriptResult "install-api" $ServiceName
 try {
     Initialize-ApiRoot $here $Root $BridgeRoot $U8Home $PSBoundParameters.ContainsKey("U8Home")
-    if ($script:ApiAbsent) { Stop-Script "invalid" "-Root 要给 API 服务的运行目录" }
+    if ($script:ApiAbsent) { Stop-Script "invalid" "-Root 须指定 API 服务的运行目录" }
 } catch {
     if (-not $Json) { throw }
     Complete-Failure $_ $Json

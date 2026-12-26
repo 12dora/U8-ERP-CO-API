@@ -32,7 +32,7 @@ namespace U8Co
             }
             catch (Exception ex)
             {
-                return new ReadyCheck("patches", Unknown, "账套库补丁记录 " + N(local) + " 条；读不到 UFSYSTEM："
+                return new ReadyCheck("patches", Unknown, "账套库补丁记录 " + N(local) + " 条；未能读取 UFSYSTEM："
                     + ReportsReadiness.Brief(ex.Message), ReportsReadiness.SysHint);
             }
             bool canary = GlSql.Int(cat, "canary") == 1;
@@ -146,7 +146,7 @@ namespace U8Co
             List<int> years = YearList(s);
             if (years.Count < 2)
             {
-                return new ReadyCheck("yearly_config", Ok, "只有一个年度，不需要按年度拷配置", hint);
+                return new ReadyCheck("yearly_config", Ok, "仅有一个年度，无需按年度复制配置", hint);
             }
             List<Dictionary<string, object>> rows = Rows.Query(s.Conn, ReportsReadinessSql.YearlySql, new object[0], 2000);
             Dictionary<string, int> counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -164,7 +164,7 @@ namespace U8Co
             List<string> due = DueGaps(gaps, limit);
             if (due.Count == 0)
             {
-                return new ReadyCheck("yearly_config", Warn, span + "；晚于 " + N(limit) + " 年的年度为空（还用不到）："
+                return new ReadyCheck("yearly_config", Warn, span + "；晚于 " + N(limit) + " 年的年度为空（暂不使用）："
                     + Join(gaps, 12), hint);
             }
             return new ReadyCheck("yearly_config", Fail, span + "；起始年度有、之后年度为空：" + Join(due, 12), hint);

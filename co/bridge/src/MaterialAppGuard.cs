@@ -111,12 +111,12 @@ namespace U8Co
                     MfgLine line = _job.Lines[i];
                     if (Num(Rows.Scalar(conn, OutLinkedSql, new object[] { rdId, line.Id })) < 1m)
                     {
-                        throw new BridgeException(409, "u8_rejected", "新材料出库单的行没有指向领料申请单行（iMaIDs）");
+                        throw new BridgeException(409, "u8_rejected", "新材料出库单的行未指向领料申请单行（iMaIDs）");
                     }
                     decimal now = Num(Rows.Scalar(conn, AppOutSql, new object[] { line.Id }));
                     if (!StockUnits.QtySame(now, _out[i] + line.Qty))
                     {
-                        throw Mismatch("U8 没有回写领料申请单累计出库数量", _out[i], now);
+                        throw Mismatch("U8 未回写领料申请单累计出库数量", _out[i], now);
                     }
                 }
                 foreach (KeyValuePair<int, decimal> kv in _iss)
@@ -124,7 +124,7 @@ namespace U8Co
                     decimal iss = Num(Rows.Scalar(conn, AllocIssSql, new object[] { kv.Key }));
                     if (!StockUnits.QtySame(iss, kv.Value))
                     {
-                        throw Mismatch("U8 没有回写生产订单子件已领数量", kv.Value, iss);
+                        throw Mismatch("U8 未回写生产订单子件已领数量", kv.Value, iss);
                     }
                 }
             }
@@ -165,7 +165,7 @@ namespace U8Co
                     decimal now = Num(Rows.Scalar(conn, AppOutSql, new object[] { _ids[i] }));
                     if (!StockUnits.QtySame(now, _expect[i]))
                     {
-                        throw Mismatch("U8 没有回退领料申请单累计出库数量", _expect[i], now);
+                        throw Mismatch("U8 未回退领料申请单累计出库数量", _expect[i], now);
                     }
                 }
             }

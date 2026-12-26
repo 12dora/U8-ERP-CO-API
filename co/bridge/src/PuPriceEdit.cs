@@ -82,7 +82,7 @@ namespace U8Co
             CoRows.Note(ctx.Item, "GetVoucherData " + (text.Length == 0 ? "ok" : text));
             if (DomRows.Schema(doms[0]).Count == 0 || DomRows.Schema(doms[1]).Count == 0)
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有返回单据模板");
+                throw new BridgeException(409, "u8_rejected", "U8 未返回单据模板");
             }
         }
 

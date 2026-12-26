@@ -38,7 +38,7 @@ def carries_detail(status: int, code: str) -> bool:
 
 
 _WAIT = "稍后重试（见 Retry-After）"
-_NO_PERMISSION = "当前操作员（令牌）没有这项权限"
+_NO_PERMISSION = "当前操作员（令牌）无此权限"
 
 # 没有更具体的提示时按错误码给的默认提示。401 和 500 不给提示。
 DEFAULT_HINTS = {

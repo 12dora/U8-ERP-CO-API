@@ -62,7 +62,7 @@ namespace U8Co.ServiceHost
             {
                 if (ex is IOException || ex is UnauthorizedAccessException)
                 {
-                    throw new SettingsException("配置文件读不到：" + path);
+                    throw new SettingsException("无法读取配置文件：" + path);
                 }
                 throw;
             }
@@ -127,7 +127,7 @@ namespace U8Co.ServiceHost
         {
             if (!NameAllowed(name))
             {
-                throw new SettingsException(where + "不认识的名称 " + name);
+                throw new SettingsException(where + "无法识别的名称 " + name);
             }
             if (value.Length >= 2 && value[0] == '"' && value[value.Length - 1] == '"')
             {
@@ -152,7 +152,7 @@ namespace U8Co.ServiceHost
             }
             else if (!NameAllowed(name))
             {
-                throw new SettingsException("不认识的名称 " + name);
+                throw new SettingsException("无法识别的名称 " + name);
             }
             int at = _lines.FindIndex(delegate(string line) { return LineName(line) == name; });
             if (value == null)

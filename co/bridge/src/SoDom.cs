@@ -222,7 +222,7 @@ namespace U8Co
             // SaleOrderQ / SaleOrderSQ 只是销售订单卡片 17 的空模板。发货单、发票不能拿它充数。
             if (card != "17")
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有返回单据模板");
+                throw new BridgeException(409, "u8_rejected", "U8 未返回单据模板");
             }
             doms[0] = Blank(conn, HeadBlank);
             doms[1] = Blank(conn, BodyBlank);

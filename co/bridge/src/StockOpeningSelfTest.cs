@@ -138,7 +138,7 @@ namespace U8Co
                 && items[1].Succeed == "101" && items[1].Dsc == "库存启用的第一个月已经月结,不可以增加删除期初!");
             Expect("opening reply junk", StockOpeningEai.Parse("not xml") == null && StockOpeningEai.Parse("") == null
                 && StockOpeningEai.Parse("<ufinterface/>") == null);
-            Expect("opening reply blank dsc", StockOpeningEai.Short("  ") == "U8 拒绝导入，没有返回原因");
+            Expect("opening reply blank dsc", StockOpeningEai.Short("  ") == "U8 拒绝导入，未返回原因");
         }
 
         static void CheckMatch()

@@ -69,7 +69,7 @@ namespace U8Co
             object def = GlNet.New(voucher, defaults, new object[] { v.Sign, plan.Base.Date });
             if (def == null)
             {
-                throw Net.Unavailable("GetVouchDefualtValue 没有返回凭证默认值");
+                throw Net.Unavailable("GetVouchDefualtValue 未返回凭证默认值");
             }
             GlPnlCheck.Assign(plan, v);
             GlFxDto.Fill(Net, dto, def, plan.Manual, v.No);

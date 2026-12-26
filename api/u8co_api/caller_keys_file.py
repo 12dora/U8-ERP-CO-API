@@ -151,7 +151,7 @@ def read_key_file(path: str, check_owner: bool = True) -> bytes:
             content = handle.read(FILE_LIMIT + 1)
             problem = _writer_problem(handle.fileno(), check_owner)
     except OSError as exc:
-        raise KeyFileError(f"密钥文件读不到: {exc.strerror or type(exc).__name__}", "file_error") from None
+        raise KeyFileError(f"无法读取密钥文件: {exc.strerror or type(exc).__name__}", "file_error") from None
     if len(content) > FILE_LIMIT:
         raise KeyFileError("密钥文件超过 1 MiB", "file_error")
     if problem:

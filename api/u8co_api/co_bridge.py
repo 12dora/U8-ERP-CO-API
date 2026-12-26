@@ -208,7 +208,7 @@ def to_api_error(
 def transport_error(exc: BaseException) -> ApiError:
     if isinstance(exc, _AfterSend):
         return timeout_error("已送出请求但没有收到结果", "outcome_unknown")
-    return unavailable("连不上 CO 桥")
+    return unavailable("无法连接 CO 桥")
 
 
 def _unparsed(status: int) -> ApiError:

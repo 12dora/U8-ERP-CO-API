@@ -144,7 +144,7 @@ namespace U8Co
             ProvisionResult result = Shape(script);
             if (result.CancelNo.Length == 0 || result.RowId <= 0)
             {
-                throw new BridgeException(500, "internal", "计提坏账准备脚本没有返回处理号，已回滚");
+                throw new BridgeException(500, "internal", "计提坏账准备脚本未返回处理号，已回滚");
             }
             return result;
         }

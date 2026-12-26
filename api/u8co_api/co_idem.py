@@ -90,7 +90,7 @@ def idempotency_openapi(bridge_path: str) -> dict | None:
                 "required": False,
                 "description": (
                     "幂等键，1 到 128 个可见 ASCII 字符。同一调用方、账套、路径和键在 24 小时内只执行一次："
-                    "已完成的原样重放，还在执行的等待同一结果，内容不同返回 409 idempotency_mismatch。"
+                    "已完成的原样重放，仍在执行的等待同一结果，内容不同返回 409 idempotency_mismatch。"
                 ),
                 "schema": {
                     "type": "string",

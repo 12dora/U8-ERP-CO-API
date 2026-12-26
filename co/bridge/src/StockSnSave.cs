@@ -85,7 +85,7 @@ namespace U8Co
                 int id = StockCall.NewId(ctx, at.Args[6]);
                 if (id <= 0)
                 {
-                    throw new BridgeException(409, "u8_rejected", "未能确定新单主键，序列号没有保存");
+                    throw new BridgeException(409, "u8_rejected", "未能确定新单主键，序列号未保存");
                 }
                 Write(ctx, conn, kind, id, NewTargets(sent, StockNewRows.Saved(conn, spec, id), plan));
             };
@@ -107,7 +107,7 @@ namespace U8Co
         {
             if (sent.Count != plan.Lines.Length || saved.Count != plan.Lines.Length)
             {
-                throw new BridgeException(409, "state_mismatch", "新单表体行数与请求不符，序列号没有保存");
+                throw new BridgeException(409, "state_mismatch", "新单表体行数与请求不符，序列号未保存");
             }
             List<StockSnTarget> targets = new List<StockSnTarget>();
             for (int i = 0; i < sent.Count; i++)
@@ -330,7 +330,7 @@ namespace U8Co
             }
             if (left != 0)
             {
-                throw new BridgeException(409, "state_mismatch", "没有指定序列号的明细行上出现了序列号，单据没有保存");
+                throw new BridgeException(409, "state_mismatch", "未指定序列号的明细行上出现了序列号，单据未保存");
             }
         }
 

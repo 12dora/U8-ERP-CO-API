@@ -345,7 +345,7 @@ namespace U8Co
             }
             if (bill.Id <= 0)
             {
-                return "存货明细账行找不到来源单据";
+                return "存货明细账行未找到来源单据";
             }
             foreach (IaRow row in bill.Rows)
             {
@@ -355,7 +355,7 @@ namespace U8Co
                 }
                 if (row.NoCost)
                 {
-                    return "有出库成本还没算出的记录，请先期末处理（ia/period_end）";
+                    return "存在出库成本尚未计算的记录，请先执行期末处理（ia/period_end）";
                 }
             }
             return null;

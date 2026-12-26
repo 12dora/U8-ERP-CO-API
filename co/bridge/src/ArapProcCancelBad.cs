@@ -121,7 +121,7 @@ namespace U8Co
             int left = ArapProcCancelBadSql.Delete(conn, "9G", done.CancelNo);
             if (left != 0 || ArapExGain.Count(done.Result, "rows") == 0)
             {
-                throw new BridgeException(409, "u8_rejected", "取消坏账发生后处理行没有删干净，已回滚");
+                throw new BridgeException(409, "u8_rejected", "取消坏账发生后处理行未全部删除，已回滚");
             }
         }
 

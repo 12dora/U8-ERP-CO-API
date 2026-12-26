@@ -41,7 +41,7 @@ namespace U8Co
                 string no = SoSave.VoucherNo(co, doms, ctx.Item, "cSBVCode");
                 if (no.Length == 0)
                 {
-                    throw new BridgeException(409, "u8_rejected", "没有生成发票号");
+                    throw new BridgeException(409, "u8_rejected", "未生成发票号");
                 }
                 SoDom.SetAttr(doms[0], "cSBVCode", no);
                 SoDom.SetAttr(doms[0], "sbvid", "");
@@ -178,8 +178,8 @@ namespace U8Co
 
         internal static void RequireRedMoved(object conn, WorkItem item, RedMoves moves)
         {
-            RequireMap(conn, item, moves.Settle, RInvSetNowSql, "退货单行", "U8 没有回写退货单的累计开票数量");
-            RequireMap(conn, item, moves.Kp, RInvKpNowSql, "订单行", "U8 没有回写销售订单的累计开票数量");
+            RequireMap(conn, item, moves.Settle, RInvSetNowSql, "退货单行", "U8 未回写退货单的累计开票数量");
+            RequireMap(conn, item, moves.Kp, RInvKpNowSql, "订单行", "U8 未回写销售订单的累计开票数量");
         }
 
         static void RequireMap(object conn, WorkItem item, Dictionary<int, decimal[]> map, string nowSql, string label,

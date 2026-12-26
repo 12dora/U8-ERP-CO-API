@@ -238,7 +238,7 @@ def _read_secret(path: str) -> tuple[str, str]:
                 return "", "对属组或其他用户可读写（应为 0400 或 0600）"
             value = handle.read(200).strip()
     except (OSError, UnicodeDecodeError):
-        return "", "指向的文件读不到"
+        return "", "无法读取指向的文件"
     if _HEX_SECRET.fullmatch(value) is None:
         return "", "的内容必须是 64 位小写十六进制"
     return value, ""
@@ -287,7 +287,7 @@ def _routes_text(path: str) -> str:
         with open(path, encoding="utf-8") as handle:
             return handle.read(_ROUTES_LIMIT + 1)
     except (OSError, UnicodeDecodeError) as exc:
-        raise _routes_error("文件读不到") from exc
+        raise _routes_error("无法读取文件") from exc
 
 
 def _routes_json(text: str) -> object:
@@ -306,7 +306,7 @@ def _route(
         raise _routes_error(f"{where} 必须是对象")
     unknown = sorted(set(raw) - _ROUTE_KEYS)
     if unknown:
-        raise _routes_error(f"{where} 有不认识的键: {', '.join(unknown)}")
+        raise _routes_error(f"{where} 包含未知键: {', '.join(unknown)}")
     absent = sorted(_ROUTE_REQUIRED - set(raw))
     if absent:
         raise _routes_error(f"{where} 缺少: {', '.join(absent)}")

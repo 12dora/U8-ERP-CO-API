@@ -143,7 +143,7 @@ class InspectionPendingOut(_Out):
 
 class UnbilledReceiptsOut(_Out):
     basis: Scalar = Field(None, description="invoice 或 settle")
-    date_from: Scalar = Field(None, description="起始日期；没给时为 null")
+    date_from: Scalar = Field(None, description="起始日期；省略时为 null")
     date_to: Scalar = Field(None, description="截止日期")
     next: Scalar = Field(None, description=_NEXT)
     items: list[dict[str, Any]] | None = Field(

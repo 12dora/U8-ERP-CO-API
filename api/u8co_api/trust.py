@@ -203,8 +203,8 @@ def read_trust_file(path: str) -> tuple[bytes, str]:
             regular = stat.S_ISREG(os.fstat(handle.fileno()).st_mode)
             writable = regular and exposed(handle.fileno(), NO_FOREIGN_WRITE)
     except OSError as exc:
-        raise TrustError(f"读不到信任配置 {path}: {exc}", "file_error") from None
-    problem = "信任配置文件对属组或其他账户可写，能改它的账户可以放进自己的身份提供方；收紧它的权限"
+        raise TrustError(f"无法读取信任配置 {path}: {exc}", "file_error") from None
+    problem = "信任配置文件对属组或其他账户可写，具备写权限的账户可添加自定义身份提供方；请收紧文件权限"
     return content, problem if writable else ""
 
 
@@ -212,7 +212,7 @@ def parse_rows(content: bytes, path: str) -> list:
     try:
         raw = json.loads(content.decode("utf-8-sig"))
     except (ValueError, RecursionError) as exc:
-        raise TrustError(f"读不到信任配置 {path}: {exc}") from None
+        raise TrustError(f"无法读取信任配置 {path}: {exc}") from None
     if not isinstance(raw, list):
         raise TrustError(f"信任配置必须是 JSON 数组: {path}")
     return raw

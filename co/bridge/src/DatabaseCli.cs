@@ -39,7 +39,7 @@ namespace U8Co
             if ((opts.Force && verb != "set") || (opts.Value("--user") != null && verb != "script")
                 || (opts.Value("--expect") != null && verb != "set" && verb != "clear"))
             {
-                throw new AdminRefusal("bad_request", "--force 只用于 set，--expect 只用于 set 和 clear，--user 只用于 script");
+                throw new AdminRefusal("bad_request", "--force 仅用于 set，--expect 仅用于 set 和 clear，--user 仅用于 script");
             }
         }
 
@@ -115,7 +115,7 @@ namespace U8Co
             }
             else if (!Saved(cfg))
             {
-                throw new AdminRefusal("not_configured", "没有配置专用登录（sql.json）");
+                throw new AdminRefusal("not_configured", "尚未配置专用登录（sql.json）");
             }
             return Report(DatabaseCheck.Run(cfg, GrantFacts.Of(cfg)));
         }
@@ -177,7 +177,7 @@ namespace U8Co
 
         static AdminResult Conflict()
         {
-            return AdminResult.Fail(AdminCli.Failed, "conflict", "数据库连接设置已被别人修改，请重新核对后再保存");
+            return AdminResult.Fail(AdminCli.Failed, "conflict", "数据库连接设置已被其他会话修改，请重新核对后再保存");
         }
 
         // 不解析 sql.json：内容写坏时也能退回。
@@ -201,7 +201,7 @@ namespace U8Co
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["ok"] = true;
             body["restart_required"] = true;
-            return AdminResult.Done(body, found ? "已删除 sql.json，重启服务后使用 U8 登录给出的连接" : "没有配置专用登录，未做改动");
+            return AdminResult.Done(body, found ? "已删除 sql.json，重启服务后使用 U8 登录给出的连接" : "尚未配置专用登录，未作修改");
         }
 
         static void Audit(BridgeConfig cfg, string action, bool forced)
@@ -221,7 +221,7 @@ namespace U8Co
             string login = opts.Value("--user") ?? (saved ? cfg.SqlUser : null);
             if (login == null)
             {
-                throw new AdminRefusal("bad_request", "没有配置专用登录，请用 --user 指定登录名");
+                throw new AdminRefusal("bad_request", "尚未配置专用登录，请使用 --user 指定登录名");
             }
             try
             {

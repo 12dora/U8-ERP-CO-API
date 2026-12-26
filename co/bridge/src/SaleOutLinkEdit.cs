@@ -135,7 +135,7 @@ namespace U8Co
                 if (got != want)
                 {
                     throw new BridgeException(409, "u8_rejected",
-                        want > 0 ? ("发票新增行没有落下与销售出库单 " + row.OutLink.Code + " 的关联")
+                        want > 0 ? ("发票新增行未写入与销售出库单 " + row.OutLink.Code + " 的关联")
                             : "发票新增行意外保留了未关联的销售出库行（isaleoutid），已回滚");
                 }
             }

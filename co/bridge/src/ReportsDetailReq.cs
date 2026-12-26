@@ -103,7 +103,7 @@ namespace U8Co
             d.ProjectClass = OptText(body, "project_class", 20);
             if (d.ProjectClass.Length > 0 && d.Project.Length == 0)
             {
-                throw GlReq.Bad("project_class 只能和 project 一起用", "project_class");
+                throw GlReq.Bad("project_class 仅可与 project 同时使用", "project_class");
             }
             ParseRange(d, body);
         }

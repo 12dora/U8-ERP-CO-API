@@ -132,7 +132,7 @@ def _failure(parts: dict[str, dict], acc: str) -> dict[str, Any]:
         found = (part.get("by_account") or {}).get(acc)
         if isinstance(found, dict):
             return found
-    return {"ok": False, "status": 503, "error": {"code": "unavailable", "message": "资产负债表和利润表都读不到"}}
+    return {"ok": False, "status": 503, "error": {"code": "unavailable", "message": "无法读取资产负债表和利润表"}}
 
 
 def _number(raw: object) -> Decimal | None:

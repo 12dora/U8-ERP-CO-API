@@ -260,7 +260,7 @@ namespace U8Co
 
         static BridgeException Missing(IaBill bill, IaRow row, string side, string where)
         {
-            return IaVoucherLoad.Refuse("单据 " + bill.Label() + " 存货 " + row.Inv + "：" + side + "没有设置（" + where + "），请在 U8 里设置后再制单");
+            return IaVoucherLoad.Refuse("单据 " + bill.Label() + " 存货 " + row.Inv + "：" + side + "未设置（" + where + "），请在 U8 里设置后再制单");
         }
     }
 }

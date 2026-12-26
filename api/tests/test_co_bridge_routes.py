@@ -145,7 +145,7 @@ def test_account_in_two_routes_stops_startup(env, tmp_path) -> None:
 def test_bad_secret_files_stop_startup(env, tmp_path) -> None:
     loose = _secret(tmp_path, "loose.secret", ROUTE_SECRET, mode=0o644)
     weak = _secret(tmp_path, "weak.secret", "abc")
-    cases = [(weak, "64 位"), (str(tmp_path / "absent"), "读不到")]
+    cases = [(weak, "64 位"), (str(tmp_path / "absent"), "无法读取")]
     # Windows 上权限位造不出放宽的文件（见 test_private_file）。
     if sys.platform != "win32":
         cases.append((loose, "0600"))
@@ -158,7 +158,7 @@ def test_bad_secret_files_stop_startup(env, tmp_path) -> None:
 
 def test_unreadable_or_invalid_routes_file_stops_startup(env, tmp_path) -> None:
     env(U8CO_BRIDGE_ROUTES_FILE=str(tmp_path / "missing.json"))
-    with pytest.raises(SystemExit, match="读不到"):
+    with pytest.raises(SystemExit, match="无法读取"):
         load_settings()
     _routes_file(env, tmp_path, "{not json")
     with pytest.raises(SystemExit, match="JSON"):

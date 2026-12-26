@@ -148,7 +148,7 @@ namespace U8Co
                 Dictionary<string, object> row = Rows.One(conn, StateSql(kind), new object[] { id });
                 if (row == null)
                 {
-                    throw CommitReadback.Mismatch("读不到单据");
+                    throw CommitReadback.Mismatch("未找到单据");
                 }
                 string checker = CoRows.Col(row, "checker");
                 string date = CoRows.Col(row, "verified_at");

@@ -42,7 +42,7 @@ function Uninstall-Api {
 Initialize-ScriptResult "uninstall-api" $ServiceName
 try {
     Initialize-ApiRoot $here $Root $BridgeRoot $U8Home $PSBoundParameters.ContainsKey("U8Home")
-    if ($script:ApiAbsent) { Stop-Script "invalid" "-Root 要给 API 服务的运行目录" }
+    if ($script:ApiAbsent) { Stop-Script "invalid" "-Root 须指定 API 服务的运行目录" }
 } catch {
     if (-not $Json) { throw }
     Complete-Failure $_ $Json

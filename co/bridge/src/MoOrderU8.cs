@@ -56,7 +56,7 @@ namespace U8Co
             DataSet ds = Step(name, audited ? _n.LoadAudit : _n.LoadData, new object[] { "LoadById", moId, _ctx.Container }) as DataSet;
             if (ds == null || !ds.Tables.Contains(MoCompDs.Lines) || ds.Tables[MoCompDs.Lines].Rows.Count == 0)
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有返回生产订单");
+                throw new BridgeException(409, "u8_rejected", "U8 未返回生产订单");
             }
             DataTable lines = ds.Tables[MoCompDs.Lines];
             for (int i = 0; i < lines.Rows.Count; i++)

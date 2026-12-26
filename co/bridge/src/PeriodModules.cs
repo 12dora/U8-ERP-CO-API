@@ -124,7 +124,7 @@ namespace U8Co
             catch (Exception ex)
             {
                 CoRows.Note(ctx.Item, "UA_Account_sub " + ex.Message);
-                throw new BridgeException(409, "state_mismatch", "读不到 UFSYSTEM..UA_Account_sub，无法判断哪些模块已启用；"
+                throw new BridgeException(409, "state_mismatch", "未能读取 UFSYSTEM..UA_Account_sub，无法判断已启用的模块；"
                     + "桥的 SQL 登录需要 UFSYSTEM 的 SELECT 权限");
             }
             List<string> subs = new List<string>();

@@ -256,7 +256,7 @@ namespace U8Co
                     sql = "select convert(varchar(12), count(*)) from Ap_Vouch where Auto_ID=? and isnull(cPZid,N'')<>?";
                     break;
             }
-            return Count(conn, sql, new object[] { doc.Id, plan.PzId }) == 0 ? null : "单据的凭证号没有写上";
+            return Count(conn, sql, new object[] { doc.Id, plan.PzId }) == 0 ? null : "单据的凭证号未写入";
         }
 
         // 提交后核对数量（rows 是 ArapVoucherView.LineSql 按 inid 排序回读的凭证行，digits 是账套数量小数位 iStrsQuanDecDgt）：

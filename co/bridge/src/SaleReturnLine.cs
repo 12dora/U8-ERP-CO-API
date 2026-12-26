@@ -48,11 +48,11 @@ namespace U8Co
             CoRows.Note(ctx.Item, "GetNegaVouchData " + Values.Text(ret) + " " + err);
             if (!Values.Flag(ret))
             {
-                throw new BridgeException(409, "u8_rejected", err.Length > 0 ? err : "U8 没有生成红字发货单");
+                throw new BridgeException(409, "u8_rejected", err.Length > 0 ? err : "U8 未生成红字发货单");
             }
             if (DomRows.RowsOf(doms[0]).Count < 1)
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有生成红字发货单");
+                throw new BridgeException(409, "u8_rejected", "U8 未生成红字发货单");
             }
         }
 

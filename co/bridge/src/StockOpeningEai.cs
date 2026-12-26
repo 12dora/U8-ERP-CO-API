@@ -285,7 +285,7 @@ namespace U8Co
             string t = (text ?? "").Trim();
             if (t.Length == 0)
             {
-                return "U8 拒绝导入，没有返回原因";
+                return "U8 拒绝导入，未返回原因";
             }
             return t.Length > 300 ? t.Substring(0, 300) : t;
         }

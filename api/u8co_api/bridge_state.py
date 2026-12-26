@@ -22,7 +22,7 @@ CLOCK_NOTICE = 60
 REFUSED_CAUSE = "本机（容器部署时是宿主机）的 IP 不在桥的 allowedClients 里，或共享密钥与桥的不一致"
 UNREACHABLE_CHECK = "核对地址和端口、桥服务是否在运行、Windows 防火墙是否放行本机"
 UNHEALTHY_TEXT = "桥报告自身不健康（503），看桥的日志"
-CLOCK_FIX = "两台计算机都校对时间"
+CLOCK_FIX = "请校准双方计算机的系统时间"
 
 
 class HealthReply(NamedTuple):
@@ -55,7 +55,7 @@ def skew_of(date: str | None) -> float | None:
 
 
 def clock_text(skew: float) -> str:
-    return f"与桥所在计算机的时钟相差 {abs(skew):.0f} 秒"
+    return f"与桥所在计算机的时钟偏差 {abs(skew):.0f} 秒"
 
 
 def clock_refused_text(skew: float) -> str:
@@ -75,7 +75,7 @@ def describe(reply: HealthReply) -> str:
     elif state == OK:
         text = "桥连接正常"
     elif reply.status is None:
-        text = f"连不上桥（{reply.error or '没有应答'}）：{UNREACHABLE_CHECK}"
+        text = f"无法连接桥（{reply.error or '无应答'}）：{UNREACHABLE_CHECK}"
     else:
         text = f"桥地址返回 HTTP {reply.status}，可能不是 CO 桥"
     if skew is not None and abs(skew) > CLOCK_NOTICE:

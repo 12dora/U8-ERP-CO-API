@@ -62,7 +62,7 @@ namespace U8Co
             string other = Rows.Scalar(conn, OtherMainSql, new object[] { vendor, self });
             if (other != null)
             {
-                throw ArcGuard.State("供应商 " + vendor + " 已有主要联系人 " + other.Trim() + "，请先把它的 be_main_linker 改成 0");
+                throw ArcGuard.State("供应商 " + vendor + " 已有主要联系人 " + other.Trim() + "，请先将其 be_main_linker 设为 0");
             }
         }
 

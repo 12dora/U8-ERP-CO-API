@@ -183,7 +183,7 @@ namespace U8Co
             Fields(item, edit);
             if (edit.HasBaseN != edit.HasBaseD)
             {
-                throw BridgeException.BadField(edit.HasBaseN ? "base_qty_d" : "base_qty_n", "base_qty_n、base_qty_d 要么都给，要么都不给");
+                throw BridgeException.BadField(edit.HasBaseN ? "base_qty_d" : "base_qty_n", "base_qty_n、base_qty_d 须同时提供或同时省略");
             }
         }
 

@@ -35,7 +35,7 @@ $licenses = Join-Path $OutDir "licenses"
 function Reset-OutDir {
     if ([System.IO.Directory]::Exists($OutDir)) {
         $used = [System.IO.Directory]::GetFileSystemEntries($OutDir).Count -gt 0
-        if ($used -and -not [System.IO.File]::Exists((Join-Path $OutDir "version.json"))) { throw ("输出目录里有别的内容，拒绝清空：" + $OutDir) }
+        if ($used -and -not [System.IO.File]::Exists((Join-Path $OutDir "version.json"))) { throw ("输出目录中包含其他内容，拒绝清空：" + $OutDir) }
         [System.IO.Directory]::Delete($OutDir, $true)
     }
     foreach ($dir in @($OutDir, $licenses, $work)) { [void][System.IO.Directory]::CreateDirectory($dir) }
@@ -77,7 +77,7 @@ function Add-Ucrt {
         if ($SkipHost) { return $null }
         $kits = Get-KitsRoot
         if ($kits -ne "") { $from = Find-UcrtDir $kits }
-        if ($from -eq "") { throw "没有找到 Windows SDK 的 Universal CRT 可再发行文件；装 Windows SDK，或用 -UcrtDir 指定" }
+        if ($from -eq "") { throw "未找到 Windows SDK 的 Universal CRT 可再发行文件；请安装 Windows SDK，或使用 -UcrtDir 指定" }
     }
     $from = [System.IO.Path]::GetFullPath($from)
     $files = @(Copy-Ucrt $from $runtime)
@@ -105,7 +105,7 @@ function Install-Wheels {
     $wheels = Join-Path $work "wheels"
     foreach ($project in @($apiDir, $eventsDir)) { Invoke-Uv @("build", "--wheel", "--out-dir", $wheels, $project) }
     $own = @([System.IO.Directory]::GetFiles($wheels, "*.whl"))
-    if ($own.Count -ne 2) { throw "没有生成两个服务的 wheel" }
+    if ($own.Count -ne 2) { throw "未生成两个服务的 wheel" }
     Invoke-Uv (@("pip", "install") + $own + $target)
     Copy-ClientModules $repo $site
     # 命令行入口是按构建机生成的程序，离线包用不到。
@@ -123,7 +123,7 @@ function Install-Wheels {
 function Build-ServiceHost {
     if ($SkipHost) { return }
     $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-    if (-not [System.IO.File]::Exists($csc)) { throw ("找不到 64 位 csc：" + $csc) }
+    if (-not [System.IO.File]::Exists($csc)) { throw ("未找到 64 位 csc：" + $csc) }
     $sources = @(Get-ChildItem -LiteralPath (Join-Path $here "src") -File | Where-Object { $_.Extension -ceq ".cs" } | Sort-Object Name | ForEach-Object { $_.FullName })
     $arguments = @("/nologo", "/utf8output", "/platform:x64", "/target:exe", "/optimize+", "/codepage:65001",
         "/reference:System.dll", "/reference:System.Core.dll", "/reference:System.ServiceProcess.dll", "/reference:System.Web.Extensions.dll")
@@ -197,7 +197,7 @@ function Build-Bytecode {
     & $python -X utf8 -m compileall -q --invalidation-mode unchecked-hash (Join-Path $runtime "Lib")
     if ($LASTEXITCODE -ne 0) { throw "预编译失败" }
     & $python -X utf8 -c "import u8co_api.main, u8co_events.main, redis, cryptography.hazmat.bindings._rust, pydantic_core, sqlite3, ssl"
-    if ($LASTEXITCODE -ne 0) { throw "离线包里的模块不能全部载入" }
+    if ($LASTEXITCODE -ne 0) { throw "离线包中的模块无法全部载入" }
 }
 
 try {

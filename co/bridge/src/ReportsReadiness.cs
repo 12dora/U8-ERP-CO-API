@@ -130,7 +130,7 @@ namespace U8Co
             catch (Exception ex)
             {
                 bool system = id == "years" || id == "modules";
-                string detail = (system ? "读不到 UFSYSTEM：" : "查询失败：") + Brief(ex.Message);
+                string detail = (system ? "未能读取 UFSYSTEM：" : "查询失败：") + Brief(ex.Message);
                 return new ReadyCheck(id, Unknown, detail, system ? SysHint : "查看桥日志和数据库权限后重跑体检");
             }
         }

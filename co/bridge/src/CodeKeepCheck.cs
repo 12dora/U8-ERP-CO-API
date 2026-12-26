@@ -93,7 +93,7 @@ namespace U8Co
             string code = Match(schema, ask.Kind.CodeColumn);
             if (code.Length == 0)
             {
-                throw new BridgeException(409, "state_mismatch", "读不到单据的单号，不能改单号");
+                throw new BridgeException(409, "state_mismatch", "未能读取单据的单号，不能修改单号");
             }
             List<object> heads = DomRows.RowsOf(head);
             try
@@ -192,7 +192,7 @@ namespace U8Co
             string got = now == null ? "无" : CoRows.Col(now, "code");
             if (!string.Equals(got, ask.Code, StringComparison.Ordinal))
             {
-                Fail(item, "改单号 " + ask.Old + "→" + got + " 应为 " + ask.Code, "U8 没有按请求改单号");
+                Fail(item, "改单号 " + ask.Old + "→" + got + " 应为 " + ask.Code, "U8 未按请求修改单号");
             }
             string bar = CoRows.Col(now, "bar");
             if (ask.HeadBar != null && !string.Equals(bar, ask.HeadBar, StringComparison.Ordinal))

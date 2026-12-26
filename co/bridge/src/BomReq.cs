@@ -185,7 +185,7 @@ namespace U8Co
             // 接口不清空仓库和备注：U8 修改时空值的处理没有实测过。
             if (Blank(change, "wh_code") || Blank(change, "remark"))
             {
-                throw BridgeException.BadField(Blank(change, "wh_code") ? "wh_code" : "remark", "修改行不能把 wh_code、remark 改成空");
+                throw BridgeException.BadField(Blank(change, "wh_code") ? "wh_code" : "remark", "修改行不可将 wh_code、remark 清空");
             }
         }
 

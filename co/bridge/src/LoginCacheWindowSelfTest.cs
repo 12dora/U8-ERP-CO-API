@@ -20,7 +20,7 @@ namespace U8Co
             Expect("window label pair", Window(Spec("1,2,4", "09:00", "10:00")).Label() == "周一、周二、周四 09:00–10:00");
             BadWindow("window not object", "{\"loginReuseOffHours\":\"1-5\"}", "必须是对象");
             BadWindow("window unknown key", "{\"loginReuseOffHours\":{\"days\":\"1-6\",\"start\":\"08:00\",\"end\":\"20:00\",\"tz\":\"UTC\"}}",
-                "不认识的键 'tz'");
+                "无法识别的键 'tz'");
             BadWindow("window days missing", "{\"loginReuseOffHours\":{\"start\":\"08:00\",\"end\":\"20:00\"}}",
                 "缺少配置项 loginReuseOffHours.days");
             BadWindow("window days blank", Spec(" ", "08:00", "20:00"), "缺少配置项 loginReuseOffHours.days");

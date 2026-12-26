@@ -216,7 +216,7 @@ namespace U8Co
             string tail = "；此前已生成 " + target.Sign + " 字 " + done + " 号（" + GlCopyReq.Int(target.Period)
                 + " 期），不要重复提交";
             string message = ex.Code == "outcome_unknown" || ex.Code == "internal" ? ex.Message + tail
-                : "第 " + GlCopyReq.Int(n) + " 份没有生成（" + ex.Message + "）" + tail;
+                : "第 " + GlCopyReq.Int(n) + " 份未生成（" + ex.Message + "）" + tail;
             Dictionary<string, object> detail = new Dictionary<string, object>();
             detail["period"] = target.Period;
             detail["sign"] = target.Sign;

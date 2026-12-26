@@ -9,6 +9,7 @@ import socket
 import threading
 import time
 import urllib.parse
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from u8co_api.bridge_state import HealthReply, skew_of, state_of
@@ -90,9 +91,9 @@ class CoBridge:
         # 兼容性自检状态：同 meta，签名、不带账套和口令、不登录 U8；请求体只有可选的 detail。
         return self._roundtrip("POST", "/v1/compat/status", body_bytes({"detail": True} if detail else {}))
 
-    def account_sets(self, accounts: list[str]) -> dict[str, Any]:
+    def account_sets(self, accounts: list[str], timeout: float | None = None) -> dict[str, Any]:
         # 账套清单：同 meta，签名、不带口令、不登录 U8。
-        return self._roundtrip("POST", "/v1/meta/accounts", body_bytes({"accounts": accounts}))
+        return self._roundtrip("POST", "/v1/meta/accounts", body_bytes({"accounts": accounts}), timeout=timeout)
 
     def check_operations(self, payload: dict[str, Any]) -> dict[str, Any]:
         # 写入操作的权限自检：同 meta，签名、不带口令、不登录 U8。
@@ -241,6 +242,19 @@ class BridgeRoutes:
 
     def pick(self, acc: str) -> tuple[str, Any] | None:
         return self._by_acc.get(acc)
+
+    def bridge_for(self, acc: str, default: Any) -> Any:
+        routed = self.pick(acc)
+        return default if routed is None else routed[1]
+
+
+def group_by_bridge(accounts: Iterable[str], pick: Callable[[str], Any]) -> list[tuple[Any, list[str]]]:
+    """按服务各账套的桥分组（分流文件），保持首次出现的顺序。"""
+    groups: dict[int, tuple[Any, list[str]]] = {}
+    for acc in accounts:
+        bridge = pick(acc)
+        groups.setdefault(id(bridge), (bridge, []))[1].append(acc)
+    return list(groups.values())
 
 
 def build_routes(settings: Settings) -> BridgeRoutes:

@@ -93,7 +93,7 @@ namespace U8Co
                 || CoRows.Col(now, "vt").Trim() != ask.InvoiceType || CoRows.Col(now, "checker").Trim().Length > 0
                 || CoRows.Col(now, "arby").Trim().Length > 0)
             {
-                throw new BridgeException(409, "state_mismatch", "销售发票刚被别人修改或复核，请重新读取后再改单号");
+                throw new BridgeException(409, "state_mismatch", "销售发票已被其他会话修改或复核，请重新读取后再修改单号");
             }
         }
 

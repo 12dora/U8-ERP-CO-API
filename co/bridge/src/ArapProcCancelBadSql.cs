@@ -153,7 +153,7 @@ namespace U8Co
         {
             if (row == null)
             {
-                return "读不到收款单";
+                return "未能读取收款单";
             }
             if (CoRows.Col(row, "auditor").Length > 0 || CoRows.Col(row, "vdate").Length > 0)
             {

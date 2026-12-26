@@ -69,9 +69,9 @@ def test_voucher_is_required() -> None:
     ("over", "text"),
     (
         ({"archives": ["customer"]}, "archives 只能用于 type=archives"),
-        ({"opinion": "x"}, "不认识的键"),
+        ({"opinion": "x"}, "未知键"),
         ({"accounts": ["801"]}, "不在 U8CO_READONLY_ACCOUNTS"),
-        ({"operators": ["op009"]}, "恰好写 operators 或 callers 之一"),
+        ({"operators": ["op009"]}, "仅可指定 operators 或 callers 之一"),
         ({"callers": ["sha256"]}, "信任项的 name"),
         ({"callers": []}, "callers"),
     ),

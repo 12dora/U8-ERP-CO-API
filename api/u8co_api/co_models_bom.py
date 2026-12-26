@@ -151,7 +151,7 @@ def _edit_fields(fields: dict) -> None:
     for key in ("wh_code", "remark"):
         value = _get(fields, key)
         if isinstance(value, str) and not value.strip():
-            raise ValueError("修改行不能把 wh_code、remark 改成空")
+            raise ValueError("修改行不可将 wh_code、remark 清空")
 
 
 def _fields(row: dict, update: bool) -> None:

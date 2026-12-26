@@ -41,7 +41,7 @@ namespace U8Co
             List<Dictionary<string, object>> flags = LineCap.QueryLines(ctx.Conn, ResultSql, new object[0]);
             if (flags.Count != ask.Chosen.Count)
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有处理全部明细");
+                throw new BridgeException(409, "u8_rejected", "U8 未处理全部明细");
             }
             RaiseErrors(ctx, flags, ask.Closing);
         }
@@ -92,7 +92,7 @@ namespace U8Co
             if (denied)
             {
                 // Usp_MO_UnClose 把占用的现存量加回后，若预留量超过现存量也记 Errno=0，与无权限同号。
-                return new BridgeException(409, "u8_rejected", "预留量超过现存量或没有权限，不能打开");
+                return new BridgeException(409, "u8_rejected", "预留量超过现存量或无权限，不能打开");
             }
             if (no == "1")
             {

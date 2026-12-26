@@ -92,7 +92,7 @@ namespace U8Co
             ask.AllowRepeat = ListArgs.OptBool(body, "allow_repeat", "allow_repeat");
             if (ask.Exclude && !dry)
             {
-                throw GlReq.Bad("exclude_existing 只能和 dry_run 一起用（只核对，不生成）", "exclude_existing");
+                throw GlReq.Bad("exclude_existing 仅可与 dry_run 同时使用（仅核对，不生成）", "exclude_existing");
             }
             if (ask.Date.Length > 0 && !ask.Date.StartsWith(Int(ask.Year) + "-" + ask.Period.ToString("00", CultureInfo.InvariantCulture) + "-",
                 StringComparison.Ordinal))

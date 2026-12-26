@@ -40,7 +40,7 @@ APPLY_UPDATE_HELP = section(
 # 生单明细说明里「退货单」小节追加的各条（co_models_edit_help）。
 APPLY_GENERATE_HELP = (
     "参照退货申请单（source_type=sale_return_apply）时 source_line_id 是申请单行 AutoID",
-    "所选申请行须指向同一张蓝字发货单，不超过申请数量减已退数量；没给 cWhCode 时用申请行的仓库",
+    "所选申请行须指向同一张蓝字发货单，不超过申请数量减已退数量；省略 cWhCode 时使用申请行的仓库",
 )
 _ID_MAX = 2147483647
 _QTY_MAX = 10**12

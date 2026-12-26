@@ -104,7 +104,7 @@ namespace U8Co
                 List<int[]> written = WrittenInTran(run);
                 if (Mismatch(Load(conn, LockedSql), written, run.Ask.Close) != null)
                 {
-                    throw new BridgeException(409, "u8_rejected", "结账标志没有改过来，已回滚");
+                    throw new BridgeException(409, "u8_rejected", "结账标志未更新，已回滚");
                 }
                 Preview(run);
                 if (DryRun.Active && run.IaRpaSteps.Count > 0)

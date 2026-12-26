@@ -22,7 +22,7 @@ namespace U8Co
             if (!m.Success || !PortOk(m.Groups[2].Value))
             {
                 throw new InvalidOperationException(
-                    "listenPrefix 必须形如 http://+:18089/u8co/（只支持 http，端口 1 到 65535，路径固定为 /u8co/）");
+                    "listenPrefix 须形如 http://+:18089/u8co/（仅支持 http，端口 1 到 65535，路径固定为 /u8co/）");
             }
         }
 
@@ -41,11 +41,11 @@ namespace U8Co
         {
             if (server == null || server.Length == 0 || server.Length > MaxAddress)
             {
-                throw new InvalidOperationException("u8Server 不能为空：填 U8 应用服务器的计算机名或 IP");
+                throw new InvalidOperationException("u8Server 不能为空：请填写 U8 应用服务器的计算机名或 IP");
             }
             if (!PlainAddress(server))
             {
-                throw new InvalidOperationException("u8Server 无效：不能含空白、引号、分号等字符");
+                throw new InvalidOperationException("u8Server 无效：不能包含空白、引号、分号等字符");
             }
         }
 
@@ -55,7 +55,7 @@ namespace U8Co
             if (server.Length > MaxAddress || !PlainAddress(server))
             {
                 throw new InvalidOperationException(
-                    "sql.json 的 server 无效：写成 地址、地址,端口 或 地址\\实例，不能含空白、引号、分号等字符，至多 255 个字符");
+                    "sql.json 的 server 无效：格式为 地址、地址,端口 或 地址\\实例，不能包含空白、引号、分号等字符，至多 255 个字符");
             }
         }
 
@@ -149,7 +149,7 @@ namespace U8Co
                 if (item == null || !IPAddress.TryParse(item, out ip) || !string.Equals(ip.ToString(), item, StringComparison.Ordinal))
                 {
                     throw new InvalidOperationException(
-                        "allowedClients 只能写单个 IP 地址的规范写法（不支持网段、主机名）：" + item);
+                        "allowedClients 仅可填写单个 IP 地址的规范格式（不支持网段、主机名）：" + item);
                 }
             }
         }
@@ -171,11 +171,11 @@ namespace U8Co
             List<string> list = new List<string>();
             if (cfg.AllowedAccounts == null || cfg.AllowedAccounts.Length == 0)
             {
-                list.Add("allowedAccounts 为空：所有账套的请求都会被拒绝");
+                list.Add("allowedAccounts 为空：所有账套的请求将被拒绝");
             }
             if (cfg.AllowedClients == null || cfg.AllowedClients.Length == 0)
             {
-                list.Add("allowedClients 为空：所有来源的请求都会被拒绝");
+                list.Add("allowedClients 为空：所有来源的请求将被拒绝");
             }
             AddTestAccountWarnings(cfg, list);
             ConfigRulesReadOnly.Warn(cfg, list);
@@ -186,7 +186,7 @@ namespace U8Co
             }
             else if (cfg.MobilePush && !Directory.Exists(Path.Combine(cfg.U8Home, @"U8AuditWebSite\bin")))
             {
-                list.Add("mobilePush 已开启，但 u8Home 下没有 U8AuditWebSite\\bin：移动审批推送不会生效");
+                list.Add("mobilePush 已开启，但 u8Home 下缺少 U8AuditWebSite\\bin：移动审批推送不会生效");
             }
             return list.ToArray();
         }
@@ -197,7 +197,7 @@ namespace U8Co
             string stray = StrayTestAccount(cfg);
             if (stray != null)
             {
-                list.Add("testAccounts 里的 " + stray + " 不在 allowedAccounts 里：这个账套的请求仍会被拒绝");
+                list.Add("testAccounts 中的 " + stray + " 不在 allowedAccounts 中：该账套的请求仍将被拒绝");
             }
             if (ReplicatedOff(cfg))
             {

@@ -286,7 +286,7 @@ class CoCreateOut(BaseModel):
     components: list[CoBomComponent] | None = Field(
         None, description="物料清单：保存后的每行子件（主键、行号、存货、用量分子分母）。其它类型省略"
     )
-    dispatch_id: int | None = Field(None, description="先开票销售发票：U8 按发票生成的发货单主键。读不到或其它类型省略")
+    dispatch_id: int | None = Field(None, description="先开票销售发票：U8 按发票生成的发货单主键。无法读取或其他类型时省略")
     docs: list[CoOpeningDoc] | None = Field(None, description="期初结存单：每行一张单据，按请求行次序。其它类型省略")
     count: int | None = Field(None, description="期初结存单：建成的单据张数（等于明细行数）。其它类型省略")
     date: str | None = Field(None, description="期初结存单：单据日期（库存启用日前一天）。其它类型省略")

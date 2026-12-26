@@ -101,7 +101,7 @@ namespace U8Co
                 {
                     throw;
                 }
-                warning = "读不到 U8 系统库的会计期间（UFSYSTEM..UA_Period，无权限或不存在），期间按自然月计算";
+                warning = "未能读取 U8 系统库的会计期间（UFSYSTEM..UA_Period，无权限或不存在），期间按自然月计算";
             }
             source = "calendar";
             return CalendarBounds(year, from, to);

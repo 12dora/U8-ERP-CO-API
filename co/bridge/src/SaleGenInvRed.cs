@@ -355,7 +355,7 @@ namespace U8Co
             {
                 VerifyMixedRedLine(conn, item, pair.Key, pair.Value, savedSums, no);
             }
-            RequireMap(conn, item, snap.Kp, RInvKpNowSql, "订单行", "U8 没有回写销售订单的累计开票数量");
+            RequireMap(conn, item, snap.Kp, RInvKpNowSql, "订单行", "U8 未回写销售订单的累计开票数量");
         }
 
         static Dictionary<int, decimal> SavedLineSums(object conn, int sbvid)
@@ -389,7 +389,7 @@ namespace U8Co
             {
                 NoteBack(item, "混开发票 " + no + " 退货单行" + Id(dlLineId)
                     + " iSettleQuantity " + Num(v[0]) + "→" + Num(nowQty) + " 应变 " + Num(v[1]));
-                throw new BridgeException(409, "u8_rejected", "U8 没有回写退货单的累计开票数量");
+                throw new BridgeException(409, "u8_rejected", "U8 未回写退货单的累计开票数量");
             }
             CheckMixedRedNum(item, dlLineId, v[2], nowNum, savedAmt, no);
         }

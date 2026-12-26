@@ -58,7 +58,7 @@ namespace U8Co
             if (found.Count != 1 || sent.FindAll(delegate(StockBodyLine line) { return Fits(line, found[0]); }).Count != 1)
             {
                 throw new BridgeException(409, "state_mismatch",
-                    "按行号、存货和来源行找不到唯一对应的保存后明细行，单据没有保存").WithField(at);
+                    "按行号、存货和来源行未找到唯一对应的保存后明细行，单据未保存").WithField(at);
             }
             return found[0].Line;
         }

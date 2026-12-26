@@ -27,7 +27,7 @@ _CODE = r"^[^\x00-\x1f\x7f]{1,60}$"
 
 MATCH_SUMMARY = "核对公司间往来"
 MATCH_HELP = (
-    "把卖方账套的销售单据与买方账套的采购单据按公司间对照逐行配对（只读），找出单边存在的记录。"
+    "将卖方账套的销售单据与买方账套的采购单据按公司间对照逐行配对（只读），找出单边存在的记录。"
     f"logins 给 2 到 {MAX_ACCOUNTS} 个账套，必须含 seller.acc 和 buyer.acc；"
     "日期区间最多 93 天。"
 )
@@ -81,7 +81,7 @@ class IcMatchIn(BaseModel):
     date_to: str = Field(..., pattern=DATE, description="单据日期上限 yyyy-MM-dd（含），与 date_from 最多相隔 93 天")
     window_days: StrictInt = Field(1, ge=0, le=7, description="第二轮配对允许的日期差（天），0 到 7，缺省 1")
     invoice_mode: Literal["line", "month"] | None = Field(
-        None, description="两边都是发票时：month 按月比较价税合计（缺省），line 逐行配对。其它类型不能给"
+        None, description="双方均为发票时：month 按月比较价税合计（缺省），line 逐行配对。其他类型不可指定"
     )
 
     @field_validator("date_from", "date_to")
@@ -108,7 +108,7 @@ class IcMatchIn(BaseModel):
         if either and not both:
             raise ValueError("发票只能和发票对账：seller.type 为 sale_invoice 时 buyer.type 必须是 purchase_invoice")
         if self.invoice_mode is not None and not both:
-            raise ValueError("invoice_mode 只用于两边都是发票")
+            raise ValueError("invoice_mode 仅适用于双方均为发票的场景")
         return self
 
     def mode(self) -> str:
@@ -127,16 +127,16 @@ class IcMatchOut(BaseModel):
     mode: Scalar = Field(None, description="line 逐行配对，month 按月比较金额")
     seller: dict[str, Any] | None = Field(None, description="卖方：acc、type、partner（买方公司在卖方账套里的客户编码）")
     buyer: dict[str, Any] | None = Field(None, description="买方：acc、type、partner（卖方公司在买方账套里的供应商编码）")
-    clip_date: Scalar = Field(None, description="只比对到这一天（两边最后一笔日期中较早的）；有一边没有数据时为 null")
+    clip_date: Scalar = Field(None, description="比对截止日期（双方最后一笔日期中较早者）；任一方无数据时为 null")
     window_days: Scalar = Field(None, description="第二轮配对的日期差")
     matched: list[dict[str, Any]] | None = Field(
         None,
         description="配上的。逐行：seller、buyer、inv_id、qty、pass（exact 或 window）、days；按月：month、seller_amount、buyer_amount、diff",
     )
     unmatched_seller: list[dict[str, Any]] | None = Field(
-        None, description="卖方没配上的明细（逐行，另有 inv_id、reason：unmapped 或 no_counterpart）或月份（按月）"
+        None, description="卖方未匹配的明细（逐行，另有 inv_id、reason：unmapped 或 no_counterpart）或月份（按月）"
     )
-    unmatched_buyer: list[dict[str, Any]] | None = Field(None, description="买方没配上的明细或月份，键同 unmatched_seller")
+    unmatched_buyer: list[dict[str, Any]] | None = Field(None, description="买方未匹配的明细或月份，键同 unmatched_seller")
     rates: dict[str, Any] | None = Field(None, description="seller、buyer：配上的条数除以该方 clip_date 前的条数，没有数据为 null")
     clipped: dict[str, Any] | None = Field(None, description="seller、buyer：晚于 clip_date、没参与比对的条数")
     warnings: list[str] | None = Field(None, description="提醒，如存货没有对照、读取失败的单据")

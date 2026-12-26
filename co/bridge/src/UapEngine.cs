@@ -60,7 +60,7 @@ namespace U8Co
                     string path = Path.Combine(Path.Combine(u8Home ?? "", "UAP"), AssemblyFile);
                     if (!File.Exists(path))
                     {
-                        throw new BridgeException(503, "com_unavailable", "找不到 U8 报表过滤服务程序集");
+                        throw new BridgeException(503, "com_unavailable", "未找到 U8 报表过滤服务程序集");
                     }
                     _asm = Assembly.LoadFrom(path);
                 }

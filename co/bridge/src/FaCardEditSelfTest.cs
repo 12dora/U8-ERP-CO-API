@@ -42,7 +42,7 @@ namespace U8Co
             Rejected("fa edit control", Fields("spec", "a\tb"), null, "控制字符");
             Rejected("fa edit old pur_date", Fields("pur_date", "1700-01-01"), null, "1900-01-01");
             Rejected("fa edit expect field", Fields("name", "x"), Fields("spec", "y"), "不在 fields 里");
-            Rejected("fa edit expect name", Fields("name", "x"), Fields("dept", "y"), "不认识的字段");
+            Rejected("fa edit expect name", Fields("name", "x"), Fields("dept", "y"), "无法识别的字段");
             Rejected("fa edit expect type", Fields("name", "x"), Fields("name", 5), "字符串");
             ArcReq other = new ArcReq();
             other.Op = "update";

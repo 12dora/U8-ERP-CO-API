@@ -272,7 +272,7 @@ namespace U8Co
         {
             if (scm == null)
             {
-                return "未安装或查不到（以服务运行时第二步不会执行）";
+                return "未安装或未能查询（以服务运行时第二步不会执行）";
             }
             string reset = scm.ResetTicks <= 0 ? "不重置"
                 : (scm.ResetTicks / TimeSpan.TicksPerSecond).ToString(CultureInfo.InvariantCulture) + " 秒无失败后重置";

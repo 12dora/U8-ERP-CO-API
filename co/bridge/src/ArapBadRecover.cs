@@ -167,7 +167,7 @@ namespace U8Co
             }
             if (WriteoffSql.Num(CoRows.Col(now, "rem")) != 0m || WriteoffSql.Num(CoRows.Col(now, "rem_f")) != 0m)
             {
-                return "收款单行的余额没有清零";
+                return "收款单行的余额未清零";
             }
             return ArapBadOccur.RemainProblem(ArapBad.ParaRemain(conn, plan.Open.ParaId), plan.Open.RemainBefore + plan.AmountN);
         }

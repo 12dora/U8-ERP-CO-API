@@ -137,7 +137,7 @@ namespace U8Co
             }
             if (!ok)
             {
-                throw new BridgeException(409, "u8_rejected", "U8 撤回后限额领料单的已领数量没有退回");
+                throw new BridgeException(409, "u8_rejected", "U8 撤回后限额领料单的已领数量未退回");
             }
         }
     }

@@ -134,7 +134,7 @@ namespace U8Co
         {
             if (lost == null)
             {
-                return new BridgeException(504, "outcome_unknown", "U8 已返回成功但回读不到新物料清单，结果未知");
+                return new BridgeException(504, "outcome_unknown", "U8 已返回成功但未能回读新物料清单，结果未知");
             }
             if (MoApi.IsIpc(lost.Message))
             {

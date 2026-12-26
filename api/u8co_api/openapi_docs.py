@@ -26,7 +26,7 @@ PREFIX = "/v1/co/"
 START_PAGE = "guide/quickstart.html"
 DOC_LINE = "文档："
 OTHER_MODULE = "其他"
-OTHER_NOTE = "还没有写进文档的接口。"
+OTHER_NOTE = "尚未写入文档的接口。"
 # 每个操作都列出的错误响应（共用 ErrorBody：code、message、retryable、field、hint、detail）。
 ERROR_CODES = ("400", "401", "403", "404", "409", "429", "503", "504")
 ERROR_REF = "#/components/schemas/ErrorBody"

@@ -71,7 +71,7 @@ namespace U8Co
             co.Push(doms[2], doms[3]);
             if (co.RowCount() < 1)
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有接收表体行");
+                throw new BridgeException(409, "u8_rejected", "U8 未接收表体行");
             }
             QmRejTpl.Require(conn, spec.Vt, doms[2], doms[3]);
         }
@@ -185,7 +185,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "u8_rejected", outcome.Error);
             }
-            string text = outcome.Lost == null ? "U8 返回成功但回读不到新" + title : "U8 新增" + title + "调用异常：" + QmGen.Text(outcome);
+            string text = outcome.Lost == null ? "U8 返回成功但未能回读新" + title : "U8 新增" + title + "调用异常：" + QmGen.Text(outcome);
             throw new BridgeException(504, "outcome_unknown", text + "，结果未知");
         }
 

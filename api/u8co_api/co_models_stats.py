@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 _P_HELP = "耗时百分位（毫秒）：样本所在直方图档的上界；超过最后一档（30000）时给最大耗时。没有调用为 null"
 _HOUR_HELP = "UTC，yyyy-MM-dd 或 yyyy-MM-ddTHH，含该日 / 该小时"
 
-STATS_HEALTH_HELP = "调用统计写入状态；state 为 disabled 表示没有启用统计"
+STATS_HEALTH_HELP = "调用统计写入状态；state 为 disabled 表示未启用统计"
 
 USAGE_SUMMARY = "汇总接口调用统计"
 USAGE_HELP = "按时间范围合并调用统计的小时桶，按接口、报表、调用方或账套分组，给出次数、错误数、耗时百分位等；只有计数和耗时。"
@@ -42,7 +42,7 @@ class CoStatsWriterOut(BaseModel):
     state: Literal["ok", "disabled", "degraded"] = Field(description="ok、disabled（未启用）、degraded（落库失败）")
     last_flush: str | None = Field(None, description="最近一次落库时间（UTC）")
     last_error: str | None = Field(None, description="最近一次落库失败的简短原因；恢复后清空")
-    pending_keys: int = Field(0, description="内存里还没落库的汇总条数")
+    pending_keys: int = Field(0, description="内存中尚未落库的汇总条数")
     dropped: int = Field(0, description="进程启动以来因内存上限丢弃的调用次数")
 
 

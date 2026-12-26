@@ -12,7 +12,7 @@ namespace U8Co
     {
         internal const string WriteoffDisabled = "核销制单选项 bHXNeedZd 未开启，无需对核销（9P）制单";
         internal const string EngineDryMessage =
-            "预演完成：已调用 U8 制单引擎生成分录并消耗一个外部业务号（Ap_CancelNo），未调用凭证导入，没有写入总账凭证和单据回写";
+            "预演完成：已调用 U8 制单引擎生成分录并消耗一个外部业务号（Ap_CancelNo），未调用凭证导入，未写入总账凭证和单据回写";
         internal const string BadStyleChangedText = "坏账处理方式（iJtStyle / iBadAccDeal）在制单过程中发生变化，请重新提交制单";
 
         // 判断处理制单是否走 U8 制单引擎：9P 核销、外币 9G、或直接转销法（iBadAccDeal=4 / Ar_BadPara.iJtStyle=4）下的 9G / 9H。

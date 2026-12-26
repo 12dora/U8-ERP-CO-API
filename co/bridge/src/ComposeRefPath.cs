@@ -288,7 +288,7 @@ namespace U8Co
             Dictionary<string, object> root;
             if (results == null || !results.TryGetValue(stepName, out root) || root == null)
             {
-                throw RefError("找不到被引用步骤的响应：" + stepName);
+                throw RefError("未找到被引用步骤的响应：" + stepName);
             }
             object cur = root;
             for (int i = 0; i < segs.Count; i++)

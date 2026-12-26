@@ -114,12 +114,12 @@ def test_empty_env_is_no_exceptions() -> None:
 
 
 def test_unknown_key_stops_the_process() -> None:
-    _exits(_raw(comment="x"), _RO, "不认识的键")
+    _exits(_raw(comment="x"), _RO, "未知键")
 
 
 def test_removed_archive_and_fields_keys_stop_the_process() -> None:
-    _exits(_raw(archive="customer"), _RO, "不认识的键")
-    _exits(_raw(fields=["spec_operator"]), _RO, "不认识的键")
+    _exits(_raw(archive="customer"), _RO, "未知键")
+    _exits(_raw(fields=["spec_operator"]), _RO, "未知键")
 
 
 def test_account_must_be_read_only() -> None:

@@ -297,7 +297,7 @@ def test_connect_refused() -> None:
         client.health()
     assert caught.value.status == 503
     assert caught.value.code == "unavailable"
-    assert caught.value.message == "连不上 CO 桥"
+    assert caught.value.message == "无法连接 CO 桥"
     assert SECRET not in caught.value.message
 
 

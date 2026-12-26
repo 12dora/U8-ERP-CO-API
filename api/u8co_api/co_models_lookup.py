@@ -44,7 +44,7 @@ def _search_after(value: int | str, info: ValidationInfo) -> int | str:
 SearchAfter = Annotated[int | str, AfterValidator(_search_after)]
 ORDER_DESC = (
     "排序。asc（缺省）按主键升序；desc 按单据日期降序、同日按主键降序，最新的单据在前。"
-    "桥还没升级时 desc 不生效，响应的 order_applied 为 false"
+    "桥尚未升级时 desc 不生效，响应的 order_applied 为 false"
 )
 AFTER_DESC = (
     "上一页响应的 next，原样传回。asc 时是最后一个主键（整数），desc 时是游标文本（单据日期加主键，不透明），"
@@ -180,7 +180,7 @@ class MetaFieldsOut(BaseModel):
     card: Scalar = Field(None, description="单据：单据模板的卡片号")
     vt_source: Literal["fixed", "user_default", "card_default", "none"] | None = Field(
         None,
-        description="单据：模板从哪里来。fixed 桥写死的模板，或卡片没有缺省模板时的 U8 出厂模板，user_default 操作员的缺省模板，"
+        description="单据：模板来源。fixed 桥内置模板，或卡片无缺省模板时的 U8 出厂模板，user_default 操作员缺省模板，"
         "card_default 该卡片的系统缺省模板（vouchers.DEF_ID），none 没有模板（label、type 都为 null）",
     )
     head: list[dict[str, Any]] | None = Field(
@@ -259,7 +259,7 @@ class VoucherSearchOut(BaseModel):
     order: Scalar = Field(None, description="桥按 desc 排序时为 desc；升序时省略")
     order_applied: bool | None = Field(
         None,
-        description="请求给了 order 时才有。true 按请求的顺序排；false 表示桥不认识 order，列表仍最旧在前，继续读时不要带 order",
+        description="请求传入 order 时返回。true 表示按请求顺序排序；false 表示桥不支持 order，列表仍按最旧在前排序，继续读取时请省略 order",
     )
 
 

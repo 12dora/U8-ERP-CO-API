@@ -129,7 +129,7 @@ namespace U8Co
             List<StockBodyLine> fresh = After.FindAll(delegate(StockBodyLine l) { return !was.ContainsKey(l.Line); });
             if (adds.Exists(HasSerials) && (adds.Count != fresh.Count || adds.Count != Added.Count))
             {
-                throw new BridgeException(409, "state_mismatch", "保存后新增的行数与请求不符，序列号没有保存");
+                throw new BridgeException(409, "state_mismatch", "保存后新增的行数与请求不符，序列号未保存");
             }
             for (int i = 0; i < adds.Count; i++)
             {
@@ -153,7 +153,7 @@ namespace U8Co
                 }
                 if (HasSerials(ask) && (map.ContainsKey(ask.Line) || !now.ContainsKey(ask.Line)))
                 {
-                    throw BridgeException.BadField(ask.At, "明细行不存在或重复，序列号没有保存");
+                    throw BridgeException.BadField(ask.At, "明细行不存在或重复，序列号未保存");
                 }
                 map[ask.Line] = ask;
             }

@@ -73,7 +73,7 @@ namespace U8Co
                 GlSql.Exec(conn, ask.Post ? PostSql : UnpostSql, new object[] { year, month });
                 if (Load(conn, year, month).Zero != ask.Post)
                 {
-                    throw new BridgeException(409, "u8_rejected", "期初记账标志没有改过来，已回滚");
+                    throw new BridgeException(409, "u8_rejected", "期初记账标志未更新，已回滚");
                 }
                 Preview(ask, year, start);
                 ctx.Item.TranAfter = CoTrans.Count(conn);

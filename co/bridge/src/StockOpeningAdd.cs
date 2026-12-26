@@ -72,7 +72,7 @@ namespace U8Co
             int id;
             if (!int.TryParse((text ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out id) || id < 0)
             {
-                throw new BridgeException(500, "internal", "读不到期初结存单的最大主键");
+                throw new BridgeException(500, "internal", "未能读取期初结存单的最大主键");
             }
             return id;
         }

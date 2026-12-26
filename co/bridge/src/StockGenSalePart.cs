@@ -165,7 +165,7 @@ namespace U8Co
             job.Made = ListOut(conn, job.Kind, job.DlId.ToString(CultureInfo.InvariantCulture), job.Floor);
             if (job.Made.Count == 0)
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有生成销售出库单");
+                throw new BridgeException(409, "u8_rejected", "U8 未生成销售出库单");
             }
             StockCall.AfterCheck(job.Ctx, delegate(object c) { CheckWhole(job, c); }, OutLabel(job));
             for (int i = 0; i < job.Made.Count; i++)

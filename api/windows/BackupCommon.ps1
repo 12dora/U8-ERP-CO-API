@@ -24,7 +24,7 @@ $script:MachineValues = @{
 
 # 备份和还原都要口令。
 function Get-BackupPassword([string]$Source) {
-    if ($Source -eq "") { Stop-Script "invalid" "要用 -PasswordFile 给出口令文件（从标准输入读时写 -PasswordFile:-）" }
+    if ($Source -eq "") { Stop-Script "invalid" "须使用 -PasswordFile 指定口令文件（从标准输入读取时指定 -PasswordFile:-）" }
     return (Read-PasswordLine $Source)
 }
 
@@ -110,7 +110,7 @@ function Get-BridgeFileNames($Config) {
         $full = $value
         if (-not [System.IO.Path]::IsPathRooted($value)) { $full = Join-Path $script:BridgeRoot $value }
         $name = Get-RelativeName $script:BridgeRoot ([System.IO.Path]::GetFullPath($full))
-        if ($name -eq "") { Write-Warn ($value + " 不在桥的运行目录里，没有备份") }
+        if ($name -eq "") { Write-Warn ($value + " 不在桥运行目录中，未备份") }
         else { $names.Add($name) }
     }
     return , $names.ToArray()
@@ -146,7 +146,7 @@ function Get-OwnFiles([string]$Root, [string[]]$Tops) {
             $name = Get-RelativeName $Root $full
             if ($name -match '\.(tmp|lock)$' -or $name -match '/\.u8co-stage-') { continue }
             if (-not (Test-BackupPath $name)) {
-                Write-Warn ($name + " 不是配置文件，没有备份")
+                Write-Warn ($name + " 不是配置文件，未备份")
                 continue
             }
             $found[$name] = $full
@@ -173,14 +173,14 @@ function Add-RouteSecrets($Own, [string]$RoutesFile) {
     if ($RoutesFile -eq "" -or -not [System.IO.File]::Exists($RoutesFile)) { return }
     $document = ConvertFrom-RoutesText ([System.IO.File]::ReadAllText($RoutesFile))
     if ($null -eq $document) {
-        Write-Warn "分流文件的内容无效，其中引用的密钥没有备份"
+        Write-Warn "分流文件内容无效，其中引用的密钥未备份"
         return
     }
     foreach ($route in @($document.routes)) {
         $path = Resolve-RouteSecret $script:RuntimeRoot ([string]$route.secret_file)
         if ($path -eq "" -or $Own.Contains((Get-RelativeName $script:RuntimeRoot $path))) { continue }
         if ([System.IO.File]::Exists($path)) { $Own[(Get-RouteSecretName $path)] = $path }
-        else { Write-Warn ("分流文件引用的密钥不存在，没有备份：" + $path) }
+        else { Write-Warn ("分流文件引用的密钥不存在，未备份：" + $path) }
     }
 }
 
@@ -205,7 +205,7 @@ function Get-EventsBackupPart {
     $files = New-Object System.Collections.Generic.List[object]
     foreach ($item in (Get-EventsReferences $config)) {
         if (-not [System.IO.File]::Exists($item.Path)) {
-            Write-Warn ("事件推送服务的 " + $item.Id + " 引用的文件不存在，没有备份：" + $item.Path)
+            Write-Warn ("事件推送服务的 " + $item.Id + " 引用的文件不存在，未备份：" + $item.Path)
             continue
         }
         $name = Get-RelativeName $script:EventsRoot ([System.IO.Path]::GetFullPath($item.Path))
@@ -256,13 +256,13 @@ function ConvertFrom-BackupJson([string]$Text) {
     $value = $null
     try { $value = ConvertFrom-Json $Text } catch { Stop-Script "invalid" "不是备份文件（应为 UTF-8 JSON）" }
     if ([string]$value.format -cne $script:BackupFormat) { Stop-Script "invalid" "不是备份文件（format 应为 u8co-backup）" }
-    if ([string]$value.version -ne "1") { Stop-Script "invalid" ("不认识的备份文件版本 " + $value.version + "，请升级本程序") }
+    if ([string]$value.version -ne "1") { Stop-Script "invalid" ("无法识别的备份文件版本 " + $value.version + "，请升级本程序") }
     return $value
 }
 
 function Assert-BackupHeader($Header) {
     $names = [string]$Header.kdf + "|" + [string]$Header.cipher + "|" + [string]$Header.mac
-    if ($names -cne "pbkdf2-sha256|aes-256-cbc|hmac-sha256") { Stop-Script "invalid" "不认识的加密方式，请升级本程序" }
+    if ($names -cne "pbkdf2-sha256|aes-256-cbc|hmac-sha256") { Stop-Script "invalid" "无法识别的加密方式，请升级本程序" }
     $iterations = 0
     if (-not [int]::TryParse([string]$Header.iterations, [ref]$iterations) -or $iterations -lt 100000 -or $iterations -gt 10000000) {
         Stop-Script "invalid" "备份文件的 iterations 超出范围"
@@ -270,20 +270,20 @@ function Assert-BackupHeader($Header) {
 }
 
 function Assert-BackupDocument($Document) {
-    if (@("windows", "linux") -cnotcontains [string]$Document.platform) { Stop-Script "invalid" "备份文件内容不对" }
+    if (@("windows", "linux") -cnotcontains [string]$Document.platform) { Stop-Script "invalid" "备份文件内容不正确" }
     $seen = @{}
     foreach ($part in @($Document.parts)) {
-        if (@("bridge", "api", "events") -cnotcontains [string]$part.name -or $seen.Contains([string]$part.name)) { Stop-Script "invalid" "备份文件内容不对" }
+        if (@("bridge", "api", "events") -cnotcontains [string]$part.name -or $seen.Contains([string]$part.name)) { Stop-Script "invalid" "备份文件内容不正确" }
         $seen[[string]$part.name] = $true
         foreach ($file in @($part.files)) {
-            if (-not (Test-BackupPath ([string]$file.path))) { Stop-Script "invalid" ("备份里的文件路径不允许：" + $file.path) }
+            if (-not (Test-BackupPath ([string]$file.path))) { Stop-Script "invalid" ("备份中的文件路径不允许：" + $file.path) }
         }
     }
 }
 
 function ConvertFrom-BackupContent([string]$Text, [string]$Password) {
     $envelope = ConvertFrom-BackupJson $Text
-    if ($null -eq $envelope.encryption) { Stop-Script "invalid" "备份文件没有口令保护，不是本程序写的备份" }
+    if ($null -eq $envelope.encryption) { Stop-Script "invalid" "备份文件未受口令保护，不是本程序生成的备份" }
     Assert-BackupHeader $envelope.encryption
     $plain = Unprotect-ConnectionText $envelope $Password $script:BackupFormat
     $document = ConvertFrom-BackupJson $plain

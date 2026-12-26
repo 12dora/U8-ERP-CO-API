@@ -21,7 +21,7 @@ function Edit-EventsConfig([byte[]]$Bytes, $Item, $Local) {
 }
 
 function Get-EventsWrites($Item, $Local) {
-    if (@($Item.files | Where-Object { $_.path -eq "config/config.json" }).Count -eq 0) { Stop-Script "invalid" "备份里没有事件推送服务的 config.json" }
+    if (@($Item.files | Where-Object { $_.path -eq "config/config.json" }).Count -eq 0) { Stop-Script "invalid" "备份中缺少事件推送服务的 config.json" }
     foreach ($file in @($Item.files)) {
         if ([string]$file.path -notmatch '^config/') { Stop-Script "invalid" ("备份里有事件推送服务配置之外的文件：" + $file.path) }
         $bytes = [Convert]::FromBase64String([string]$file.content)

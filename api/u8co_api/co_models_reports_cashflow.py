@@ -49,7 +49,7 @@ class _CashLineOut(BaseModel):
     period_from: Scalar = Field(None, description="起始期间")
     period_to: Scalar = Field(None, description="截止期间")
     include_unposted: Scalar = Field(None, description="是否含未记账凭证")
-    item: Scalar = Field(None, description="项目条件，没给时为 null")
+    item: Scalar = Field(None, description="项目条件，省略时为 null")
     next: Scalar = Field(None, description=_NEXT)
 
 

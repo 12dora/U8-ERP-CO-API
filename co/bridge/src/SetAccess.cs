@@ -250,7 +250,7 @@ namespace U8Co
             body["old"] = AccessChange.View(change.Old, change.OldPermission);
             body["new"] = AccessChange.View(change.New, change.NewPermission);
             body["warnings"] = warnings;
-            StringBuilder text = new StringBuilder(changed ? "已写入 config.json，重启服务后生效" : "设置没有变化，未写文件");
+            StringBuilder text = new StringBuilder(changed ? "已写入 config.json，重启服务后生效" : "设置无变化，未写入文件");
             for (int i = 0; i < AccessChange.InputKeys.Length; i++)
             {
                 text.Append("\r\n").Append(AccessChange.ConfigKeys[i]).Append(": ")

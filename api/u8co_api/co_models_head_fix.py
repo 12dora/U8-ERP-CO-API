@@ -28,7 +28,7 @@ UndoRows = dict[str, dict[str, list[StrictInt]]]
 
 HEAD_FIX_HELP = (
     "修正已审核发货单的收货地址编码（addr_code）、业务员（person_code），并同步下游销售出库单和销售发票，不改金额、数量。"
-    "必须用 expect 给出表头当前值，回滚时把响应的 undo 原样放回请求。"
+    "必须使用 expect 给出表头当前值，回滚时将响应中的 undo 原样传入请求。"
 )
 
 
@@ -37,7 +37,7 @@ def _check_fields(fields: dict[str, str]) -> None:
         raise ValueError("fields 至少要有一项")
     unknown = sorted(set(fields) - set(HEAD_FIX_KEYS))
     if unknown:
-        raise ValueError(f"fields 有不认识的键: {', '.join(unknown)}；可用 {'、'.join(HEAD_FIX_KEYS)}")
+        raise ValueError(f"fields 包含未知键: {', '.join(unknown)}；可用 {'、'.join(HEAD_FIX_KEYS)}")
     for key, value in fields.items():
         # addr_code 允许空串（清空）；person_code 不能为空。
         if value == "" and key == "person_code":
@@ -61,13 +61,13 @@ def _check_undo(fields: dict[str, str], undo: UndoRows) -> None:
     extra = sorted(set(undo) - set(fields))
     unknown = [key for key in extra if key not in _UNDO_TABLES]
     if unknown:
-        raise ValueError(f"undo 有不认识的键: {', '.join(unknown)}；可用 {'、'.join(HEAD_FIX_KEYS)}")
+        raise ValueError(f"undo 包含未知键: {', '.join(unknown)}；可用 {'、'.join(HEAD_FIX_KEYS)}")
     if extra:
         raise ValueError(f"undo 有不在 fields 里的键: {', '.join(extra)}")
     for key, tables in undo.items():
         bad = sorted(set(tables) - set(_UNDO_TABLES[key]))
         if bad:
-            raise ValueError(f"undo.{key} 有不认识的表: {', '.join(bad)}；可用 {'、'.join(_UNDO_TABLES[key])}")
+            raise ValueError(f"undo.{key} 包含未知表: {', '.join(bad)}；可用 {'、'.join(_UNDO_TABLES[key])}")
         for table, ids in tables.items():
             _check_ids(f"undo.{key}.{table}", ids)
 
@@ -96,7 +96,7 @@ class VoucherHeadFixIn(CoAuth):
         None,
         description=(
             "回滚时放入正向响应的 undo：字段 → 表（rdrecord32、SaleBillVouch，业务员另有 Ar_Detail）→ 主键列表。"
-            "给了就只恢复列出的下游行；键须是 fields 的子集，每个列表最多 500 个且不重复"
+            "指定时仅恢复列出的下游行；键须为 fields 的子集，每个列表最多 500 个且不重复"
         ),
         examples=[{"addr_code": {"rdrecord32": [900000002], "SaleBillVouch": [900000003]}}],
     )
@@ -133,7 +133,7 @@ class VoucherHeadFixOut(BaseModel):
     type: Scalar = Field(None, description="单据类型")
     id: Scalar = Field(None, description="发货单主键")
     code: Scalar = Field(None, description="发货单号")
-    changed: bool | None = Field(None, description="发货单表头是否改了；请求值都已等于当前值时为 false")
+    changed: bool | None = Field(None, description="发货单表头是否已修改；请求值均等于当前值时为 false")
     before: dict[str, Scalar] | None = Field(None, description="修改前表头的 addr_code、person_code（空为空串）")
     after: dict[str, Scalar] | None = Field(None, description="修改后（写后回读）表头的 addr_code、person_code")
     downstream: list[dict[str, Any]] | None = Field(
@@ -146,7 +146,7 @@ class VoucherHeadFixOut(BaseModel):
     undo: dict[str, Any] | None = Field(
         None,
         description=(
-            "实际写了哪些下游行，形状同请求的 undo（字段 → 表 → 主键，Ar_Detail 是 Auto_ID）；没有下游被改时为空。"
+            "实际写入的下游行，形状同请求的 undo（字段 → 表 → 主键，Ar_Detail 为 Auto_ID）；无下游修改时为空。"
             "回滚时原样放进请求"
         ),
     )

@@ -27,7 +27,7 @@ namespace U8Co
             // 核对模式不查结账等闸门，只许预演（登录前已按 dry_run 查过，这里按实际的预演状态再查一次）。
             if (ask.Exclude && !DryRun.Active)
             {
-                throw GlReq.Bad("exclude_existing 只能和 dry_run 一起用（只核对，不生成）", "exclude_existing");
+                throw GlReq.Bad("exclude_existing 仅可与 dry_run 同时使用（仅核对，不生成）", "exclude_existing");
             }
             GlTransferPlan plan = Prepare(ctx, ask, PermCheck.Of(ctx));
             Preview(ctx, plan);
@@ -52,7 +52,7 @@ namespace U8Co
             GlTransferPerm.Lines(perm, plan, codes);
             if (plan.Vouchers.Count == 0)
             {
-                throw GlState.Refuse(plan.Skipped.Count > 0 ? "没有生成凭证：" + plan.SkipText() : "没有需要结转的金额");
+                throw GlState.Refuse(plan.Skipped.Count > 0 ? "未生成凭证：" + plan.SkipText() : "没有需要结转的金额");
             }
             plan.Maker = GlState.Operator(ctx);
             foreach (GlTransferVoucher v in plan.Vouchers)

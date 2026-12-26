@@ -129,7 +129,7 @@ namespace U8Co
                 case LoginRefused:
                     return "数据库拒绝登录，请核对登录名、密码和登录状态";
                 case ServerUnreachable:
-                    return "连不上数据库服务器 " + Server + "，请核对地址和端口（端口不是 1433 时写成 地址,端口）、"
+                    return "无法连接数据库服务器 " + Server + "，请核对地址和端口（端口非 1433 时写为 地址,端口）、"
                         + "SQL Server 是否启用 TCP/IP、防火墙是否放行";
                 case LedgerSchema:
                     return _ledger;

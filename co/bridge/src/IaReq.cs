@@ -40,7 +40,7 @@ namespace U8Co
         public const string Refuse = "refuse";
         public const string Skip = "skip";
         public const string TestOnly = "存货核算记账和期末处理只对配置为测试账套的账套开放";
-        const string UncostedHint = "on_uncosted 只能是 refuse（缺省）或 skip，且只能和 action=post 一起用";
+        const string UncostedHint = "on_uncosted 只能是 refuse（缺省）或 skip，且仅可与 action=post 同时使用";
 
         public static bool IsPath(string path)
         {

@@ -308,7 +308,7 @@ namespace U8Co
         // U8 已经提交、台账却没写上（或撞上封存）：不能答成功，按结果未知 504（文件记录随之记 outcome_unknown）。
         internal static BridgeException MarkLost()
         {
-            return new BridgeException(504, "outcome_unknown", "U8 已提交，但幂等台账没有写上，结果按未知处理；请先读取单据核对");
+            return new BridgeException(504, "outcome_unknown", "U8 已提交，但幂等台账未写入，结果按未知处理；请先读取单据核对");
         }
     }
 }

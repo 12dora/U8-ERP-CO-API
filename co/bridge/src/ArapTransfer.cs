@@ -77,7 +77,7 @@ namespace U8Co
                     int want = ArapTransferWrite.Expected(side == "AP" ? plan.Ap : plan.Ar);
                     if (problem == null && TransferSql.CountRows(conn, side, plan.Style, plan.CancelNo) != want)
                     {
-                        problem = (side == "AP" ? "应付" : "应收") + "往来明细的处理行数不对";
+                        problem = (side == "AP" ? "应付" : "应收") + "往来明细的处理行数不符";
                     }
                 }
             }

@@ -94,8 +94,8 @@ def failures(results: dict[str, FanResult]) -> list[str]:
         codes = {acc: (r.error or {}).get("code") for acc, r in results.items()}
         if codes and all(code == "no_permission" for code in codes.values()):
             first = next(iter(results.values())).error or {}
-            raise forbidden(f"全部账套都没有权限（{'、'.join(codes)}）：{first.get('message')}", "no_permission")
-        raise unavailable("全部账套都读取失败：" + "、".join(f"{acc}={code}" for acc, code in codes.items()))
+            raise forbidden(f"全部账套均无权限（{'、'.join(codes)}）：{first.get('message')}", "no_permission")
+        raise unavailable("全部账套均读取失败：" + "、".join(f"{acc}={code}" for acc, code in codes.items()))
     return lines
 
 

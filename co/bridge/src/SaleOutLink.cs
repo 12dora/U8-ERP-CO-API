@@ -172,7 +172,7 @@ namespace U8Co
             object[] key = new object[] { link.AutoId, invoiceId };
             if (Rows.Scalar(conn, LinkedSql, key) != "1")
             {
-                throw new BridgeException(409, "u8_rejected", "发票行没有落下与销售出库单 " + link.Code + " 的关联");
+                throw new BridgeException(409, "u8_rejected", "发票行未写入与销售出库单 " + link.Code + " 的关联");
             }
             decimal want = link.Settled + link.Take;
             decimal had = Num(Rows.Scalar(conn, SettledSql, new object[] { link.AutoId }));

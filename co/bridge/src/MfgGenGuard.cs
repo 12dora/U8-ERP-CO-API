@@ -186,7 +186,7 @@ namespace U8Co
             public void Install(MfgJob job)
             {
                 job.Before = delegate(object conn) { Before(conn, true); };
-                job.After = delegate(object conn) { After(conn, "U8 没有回写"); };
+                job.After = delegate(object conn) { After(conn, "U8 未回写"); };
             }
 
             // 先锁全部来源行，再读基准。
@@ -272,7 +272,7 @@ namespace U8Co
 
             public void After(object conn)
             {
-                _guard.After(conn, "U8 没有回退");
+                _guard.After(conn, "U8 未回退");
                 if (Reject != null)
                 {
                     Reject.After(conn);

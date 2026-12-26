@@ -221,7 +221,7 @@ def _windows(data: dict) -> tuple[Window, ...] | None:
         return None
     items = _list(data["windows"], "windows")
     if not items:
-        raise PolicyError("windows 不能是空数组；不限时段时删掉这个键")
+        raise PolicyError("windows 不能为空数组；不限制时段时请删除该键")
     found: list[Window] = []
     for index, raw in enumerate(items):
         at = f"windows[{index}]"

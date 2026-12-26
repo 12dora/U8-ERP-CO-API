@@ -178,7 +178,7 @@ namespace U8Co
                 FaEditField field = Find(pair.Key);
                 if (field == null)
                 {
-                    throw ArcReq.Bad("expect 不认识的字段 " + pair.Key + "，可用字段见 fa_card 可直改字段", FieldPath.Join("expect", pair.Key));
+                    throw ArcReq.Bad("expect 包含无法识别的字段 " + pair.Key + "，可用字段见 fa_card 可直改字段", FieldPath.Join("expect", pair.Key));
                 }
                 string value = pair.Value as string;
                 if (pair.Value != null && value == null)

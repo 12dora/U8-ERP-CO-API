@@ -114,7 +114,7 @@ namespace U8Co.ServiceHost
             }
             if (i + 1 >= args.Length)
             {
-                throw new UsageException("参数不认识或缺少值：" + args[i]);
+                throw new UsageException("无法识别的参数或缺少值：" + args[i]);
             }
             SetValue(args[i], args[i + 1]);
             return i + 2;
@@ -124,7 +124,7 @@ namespace U8Co.ServiceHost
         {
             if (_modeSet)
             {
-                throw new UsageException("一次只能给一个动作");
+                throw new UsageException("一次仅可指定一个操作");
             }
             _modeSet = true;
             Mode = mode;
@@ -144,7 +144,7 @@ namespace U8Co.ServiceHost
                     StopEvent = value;
                     return;
                 default:
-                    throw new UsageException("参数不认识：" + name);
+                    throw new UsageException("无法识别的参数：" + name);
             }
         }
 
@@ -162,7 +162,7 @@ namespace U8Co.ServiceHost
         {
             if (!Spec.HasSettings && (SkipTls || Mode == HostMode.GetSettings || Mode == HostMode.SetSettings))
             {
-                throw new UsageException("参数不认识：" + Spec.ExeName + " 没有 --get-settings、--set-settings、--skip-tls");
+                throw new UsageException("无法识别的参数：" + Spec.ExeName + " 不支持 --get-settings、--set-settings、--skip-tls");
             }
         }
 
@@ -170,19 +170,19 @@ namespace U8Co.ServiceHost
         {
             if (Root.Length == 0)
             {
-                throw new UsageException("必须给 --root");
+                throw new UsageException("必须指定 --root");
             }
             if ((Json || SkipTls) && Mode != HostMode.CheckConfig)
             {
-                throw new UsageException("--json、--skip-tls 只能和 --check-config 一起用");
+                throw new UsageException("--json、--skip-tls 仅可与 --check-config 同时使用");
             }
             if (StopEvent.Length > 0 && Mode != HostMode.Console)
             {
-                throw new UsageException("--stop-event 只能和 --console 一起用");
+                throw new UsageException("--stop-event 仅可与 --console 同时使用");
             }
             if (Mode == HostMode.Run && RunArgs.Length == 0)
             {
-                throw new UsageException("--run 后面要写命令");
+                throw new UsageException("--run 后须指定命令");
             }
         }
     }

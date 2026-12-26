@@ -94,7 +94,7 @@ namespace U8Co
             if (err == null || err.Trim() != "1")
             {
                 throw new BridgeException(409, "u8_rejected", "U8 过程 Pu_WBRkdCostPrice 重算入库单行 "
-                    + IaEstimateReq.Int(row.Line) + " 的税额没有成功（返回 " + (err ?? "空") + "），已回滚");
+                    + IaEstimateReq.Int(row.Line) + " 的税额失败（返回 " + (err ?? "空") + "），已回滚");
             }
             return Snapshot(run.Conn, row.Line);
         }

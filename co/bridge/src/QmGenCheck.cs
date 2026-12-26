@@ -131,13 +131,13 @@ namespace U8Co
             }
             if (moved)
             {
-                throw new BridgeException(504, "outcome_unknown", "U8 没有生成" + title + "，但报检单累计检验数量已变化，需要人工核对");
+                throw new BridgeException(504, "outcome_unknown", "U8 未生成" + title + "，但报检单累计检验数量已变化，需要人工核对");
             }
             if (outcome.Error.Length > 0)
             {
                 throw new BridgeException(409, "u8_rejected", outcome.Error);
             }
-            string text = outcome.Lost == null ? "U8 返回成功但回读不到新" + title : "U8 新增" + title + "调用异常：" + QmGen.Text(outcome);
+            string text = outcome.Lost == null ? "U8 返回成功但未能回读新" + title : "U8 新增" + title + "调用异常：" + QmGen.Text(outcome);
             throw new BridgeException(504, "outcome_unknown", text + "，结果未知");
         }
 

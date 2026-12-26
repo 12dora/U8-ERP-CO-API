@@ -14,7 +14,7 @@ from u8co_api.co_models_gl import PASS, Scalar
 
 VIEW_SUMMARY = "按显示模板读取单据"
 VIEW_HELP = (
-    "按 U8 客户端的显示模板读一张单据：模板上看得见的表头字段和表体列，标签、顺序取自模板，值取自显示视图；"
+    "按 U8 客户端的显示模板读取单据：包含模板中可见的表头字段和表体列，标签、顺序取自模板，值取自显示视图；"
     "表体最多 500 行。"
 )
 
@@ -38,7 +38,7 @@ class VoucherViewOut(BaseModel):
     head: list[dict[str, Any]] | None = Field(
         None,
         description="表头字段，按版面顺序：name（小写字段名）、label（模板标题，可为 null）、value（值），"
-        "枚举字段另有 display（枚举名，找不到为 null）",
+        "枚举字段另有 display（枚举名，未找到时为 null）",
     )
     columns: list[dict[str, Any]] | None = Field(None, description="表体列，按网格列序：name（小写）、label")
     lines: list[dict[str, Any]] | None = Field(
@@ -52,7 +52,7 @@ class VoucherViewOut(BaseModel):
 
 META_VIEW_SUMMARY = "读取显示模板结构"
 META_VIEW_HELP = (
-    "不读单据，列出一个单据类型的全部显示模板和每张模板上看得见的表头字段、表体列，供事先知道 vouchers/view 会给哪些字段；"
+    "不读取单据，列出指定单据类型的全部显示模板及各模板可见的表头字段与表体列，供预先了解 vouchers/view 返回的字段；"
     "登录即可，不要求该类型的读取权限。"
 )
 

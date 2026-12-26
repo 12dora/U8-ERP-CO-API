@@ -86,7 +86,7 @@ namespace U8Co
         {
             DateTime login = new DateTime(2026, 9, 15);
             Expect("period ok", FaPeriod.Judge(login, "9", "2026-09-01", PeriodState.Open) == null && FaPeriod.Judge(login, " 9 ", null, PeriodState.Missing) == null);
-            Expect("period none", FaPeriod.Judge(login, null, null, PeriodState.Missing).IndexOf("没有启用", StringComparison.Ordinal) >= 0);
+            Expect("period none", FaPeriod.Judge(login, null, null, PeriodState.Missing).IndexOf("未启用", StringComparison.Ordinal) >= 0);
             Expect("period month", FaPeriod.Judge(login, "8", "2026-08-01", PeriodState.Open).IndexOf("第 8 期", StringComparison.Ordinal) >= 0);
             Expect("period year", FaPeriod.Judge(login, "9", "2025-09-01", PeriodState.Open) != null);
             // 只按登录日期的年月与固定资产当前期间比，请求的账套库年度（year）不参与。

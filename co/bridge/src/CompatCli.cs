@@ -61,7 +61,7 @@ namespace U8Co
         // 没给 --root 时不按缺省运行目录做，免得改错部署的基线。
         internal static string RootProblem(BridgeArgs opts)
         {
-            return opts.Root == null ? opts.Mode + " 必须用 --root 指定运行目录" : null;
+            return opts.Root == null ? opts.Mode + " 须使用 --root 指定运行目录" : null;
         }
 
         // 备注至多 200 字，不含控制字符。没问题返回 null。
@@ -75,7 +75,7 @@ namespace U8Co
             {
                 if (char.IsControl(note[i]))
                 {
-                    return "--note 不能含控制字符";
+                    return "--note 不能包含控制字符";
                 }
             }
             return null;
@@ -142,7 +142,7 @@ namespace U8Co
             problem = CompatState.StateError == null ? null : CompatStore.SetAside();
             if (problem != null)
             {
-                Console.Error.WriteLine("注意：" + problem + "，自检在它能读之前不自动记录");
+                Console.Error.WriteLine("注意：" + problem + "，自检在可读取前不自动记录");
             }
             if (SigCheck.HealthSummary() != "ok")
             {

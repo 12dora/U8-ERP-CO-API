@@ -235,7 +235,7 @@ _OTIF_COUNTS = "lines、shipped_lines、on_time、late、in_full_on_time、open_
 class SalesOtifOut(_Page):
     as_of: Scalar = Field(None, description="判断逾期的日期（登录日期）")
     date_from: Scalar = Field(None, description="预发货日期起")
-    date_to: Scalar = Field(None, description="预发货日期止；请求没给时为 null")
+    date_to: Scalar = Field(None, description="预发货日期止；省略时为 null")
     basis: Scalar = Field(None, description="实际使用的发货口径")
     group_by: Scalar = Field(None, description="实际使用的分组")
     truncated: Scalar = Field(None, description="分组是否超过 1000 组而没有全部返回")

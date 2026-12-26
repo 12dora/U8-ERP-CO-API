@@ -83,7 +83,7 @@ def read(path: str, enabled: bool = True) -> Present:
 def require_revision(present: Present, expected: str | None) -> None:
     """set --expect：现有文件不是调用方核对过的那份时拒绝。在 holding 内调用。"""
     if expected is not None and expected.lower() != present.revision:
-        raise Refused("conflict", "写入策略已被别人修改，请重新核对后再保存")
+        raise Refused("conflict", "写入策略已被其他会话修改，请重新核对后再保存")
 
 
 @contextmanager
@@ -126,8 +126,8 @@ def apply(present: Present, text: str, confirm: set[str]) -> dict:
         raise Refused("confirm_widening", message, differences=result["differences"], unconfirmed=unconfirmed)
     if not present.path:
         message = (
-            f"没有设置环境变量 {ENV}：服务已启用策略时，用服务的环境变量执行（容器里直接执行，直接部署时先载入 .env），"
-            "或用 set --file 给出它的策略文件；还没启用时用 set --file 写出文件，让变量指向它，重启服务一次"
+            f"未设置环境变量 {ENV}：服务已启用策略时，请使用服务的环境变量执行（容器内直接执行，直接部署时先载入 .env），"
+            "或通过 set --file 指定策略文件；尚未启用时，请使用 set --file 生成文件、配置该变量指向此文件并重启服务"
         )
         raise Refused("not_configured", message)
     if result["changed"]:

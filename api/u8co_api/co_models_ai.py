@@ -49,7 +49,7 @@ ResolveArchive = Literal[
 
 RESOLVE_SUMMARY = "解析档案编码"
 RESOLVE_HELP = (
-    "把名称、简称、助记码或编码解析成档案编码，一次最多 20 项。"
+    "将名称、简称、助记码或编码解析为档案编码，一次最多 20 项。"
     "按层级匹配、第一个有结果的层级胜出；权限同各档案的 list，已停用的档案缺省不返回。"
 )
 
@@ -126,7 +126,7 @@ class IdemGetOut(BaseModel):
     model_config = _PASS
     ok: bool = Field(description="总是 true")
     found: bool = Field(description="是否有这条记录（过期的算没有）")
-    state: Literal["ok", "outcome_unknown", "in_flight"] | None = Field(None, description="记录状态；没找到时省略")
+    state: Literal["ok", "outcome_unknown", "in_flight"] | None = Field(None, description="记录状态；未找到时省略")
     status: int | None = Field(None, description="原请求本服务返回（或会返回）的 HTTP 状态")
     created_utc: str | None = Field(None, description="记录创建时间（UTC）")
     response: dict[str, Any] | None = Field(

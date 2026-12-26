@@ -70,5 +70,5 @@ class ArcCustomerPersonOut(BaseModel):
     dept_after: Scalar = Field(None, description="修改后的分管部门编码；空则为 null")
     dept_note: Scalar = Field(
         None,
-        description="未改分管部门的原因（新部门不存在、不是末级、已停用）；改了或无需改则为 null",
+        description="未修改分管部门的原因（新部门不存在、非末级或已停用）；已修改或无需修改时为 null",
     )

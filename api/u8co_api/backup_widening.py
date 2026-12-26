@@ -50,7 +50,7 @@ def widening(old: Mapping, new: Mapping) -> list[str]:
     found += _keys(old.get("keys"), new.get("keys")) + _trust(old.get("trust"), new.get("trust"))
     found += _policy(old, new) + _push(old.get("events"), new.get("events"))
     if new.get("compose") and old.get("compose") and new["compose"] != old["compose"]:
-        found.append("compose.yml 与现在的不同，还原后以备份的为准（可能改变端口、挂载和运行账户）")
+        found.append("compose.yml 与当前配置不同，还原后以备份为准（可能变更端口、挂载和运行账户）")
     return found
 
 
@@ -69,12 +69,12 @@ def _settings(old: Mapping[str, str], new: Mapping[str, str]) -> list[str]:
     found = []
     name = "U8CO_READONLY_EXCEPTIONS"
     if new.get(name) and new[name] != old.get(name):
-        found.append("只读账套的例外放行与现在不同")
+        found.append("只读账套的例外放行与当前配置不同")
     # 没有 issuer 时这组变量不起作用；去掉一项（如账套声明）也可能放宽，两边的变量都比较。
     names = {key for key in (*old, *new) if key.startswith("U8CO_OIDC_")}
     oidc = [key for key in names if (new.get(key) or "") != (old.get(key) or "")]
     if oidc and new.get("U8CO_OIDC_ISSUER"):
-        found.append("环境变量定义的 OIDC 信任项与现在不同: " + "、".join(sorted(oidc)))
+        found.append("环境变量定义的 OIDC 信任项与当前配置不同: " + "、".join(sorted(oidc)))
     if new.get("U8CO_ACCOUNT_OPS_SECRET_FILE") and not old.get("U8CO_ACCOUNT_OPS_SECRET_FILE"):
         found.append("账套维护接口将启用")
     if _enabled(new) and not _enabled(old):
@@ -151,9 +151,9 @@ def _keys(old_text: str | None, new_text: str | None) -> list[str]:
             continue
         before, name = old.get(entry.id), f"调用方密钥 {entry.name}（{entry.id}）"
         if before is None:
-            found.append(f"{name}现在的名单里没有，还原后可用")
+            found.append(f"{name}不在当前名单中，还原后将启用")
         elif before.state(now) != ACTIVE:
-            found.append(f"{name}现在已停用或到期，还原后重新可用")
+            found.append(f"{name}当前已停用或到期，还原后将重新启用")
         elif before.digest != entry.digest:
             found.append(f"{name}换回备份里的值，换发前的旧密钥重新可用")
         elif gained := _key_gained(before, entry):
@@ -178,7 +178,7 @@ def _trust(old_text: str | None, new_text: str | None) -> list[str]:
             continue
         before, name = old.get(entry.name), f"信任项 {entry.name} "
         if before is None or before.disabled:
-            found.append(name + "现在不接受令牌，还原后接受")
+            found.append(name + "当前不接受令牌，还原后将接受")
             continue
         gained = _gained(before, entry, _TRUST_FLAGS)
         if any(getattr(before, field) != getattr(entry, field) for field in _TRUST_CHECKS):
@@ -218,7 +218,7 @@ def _shown(url: str) -> str:
     try:
         parts = urlsplit(url)
     except ValueError:
-        return "（写法不对的地址）"
+        return "（地址格式无效）"
     return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}"
 
 
@@ -226,7 +226,7 @@ def _push(old_text: str | None, new_text: str | None) -> list[str]:
     url = _push_url(new_text)
     if not url or url == _push_url(old_text):
         return []
-    return [f"事件推送地址与现在的不同，单据内容将发往 {_shown(url)}"]
+    return [f"事件推送地址与当前配置不同，单据内容将发往 {_shown(url)}"]
 
 
 def for_linux(found: Layout, files: Mapping[str, bytes]) -> list[str]:

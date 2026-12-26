@@ -224,7 +224,7 @@ namespace U8Co
             }
             string at = CoRows.Col(row, "y") + "年" + CoRows.Col(row, "p") + "期 " + CoRows.Col(row, "s") + "-" + CoRows.Col(row, "n");
             string pz = CoRows.Col(row, "pz");
-            throw Refuse("单据已有一张没有回写的凭证 " + at + (pz.Length > 0 ? "（外部业务号 " + pz + "）" : "")
+            throw Refuse("单据已有一张未回写的凭证 " + at + (pz.Length > 0 ? "（外部业务号 " + pz + "）" : "")
                 + "，可能是上次制单结果不明时留下的；请先核对，确认后用 arap/voucher/delete 或在 U8 客户端删除该凭证再制单");
         }
 

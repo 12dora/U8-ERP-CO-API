@@ -43,7 +43,7 @@ class _QmIn(CoAuth):
         None,
         min_length=1,
         max_length=20,
-        description="供应商编码，1 到 20 个，只能和 kind=incoming 一起用",
+        description="供应商编码，1 到 20 个，仅可与 kind=incoming 同时使用",
     )
     include_unverified: StrictBool | None = Field(None, description=_UNVERIFIED)
     limit: StrictInt | None = Field(None, ge=1, le=1000, description=_LIMIT)
@@ -58,7 +58,7 @@ class _QmIn(CoAuth):
         if self.date_to is not None and self.date_from > self.date_to:
             raise ValueError("date_from 不能晚于 date_to")
         if self.vendor is not None and self.kind != "incoming":
-            raise ValueError("vendor 只能和 kind=incoming 一起用")
+            raise ValueError("vendor 仅可与 kind=incoming 同时使用")
         return self
 
     def audit_ref(self) -> str:
@@ -78,7 +78,7 @@ class QmPassRateIn(_QmIn):
     @model_validator(mode="after")
     def _group(self) -> QmPassRateIn:
         if self.group_by == "vendor" and self.kind != "incoming":
-            raise ValueError("group_by=vendor 只能和 kind=incoming 一起用")
+            raise ValueError("group_by=vendor 仅可与 kind=incoming 同时使用")
         return self
 
 

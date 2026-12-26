@@ -313,7 +313,7 @@ def read_unlogged(fetch: Callable[[], dict], what: str) -> dict:
         return fetch()
     except ApiError as exc:
         if exc.code == "outcome_unknown":
-            raise unavailable(f"CO 桥没有返回{what}") from exc
+            raise unavailable(f"CO 桥未返回{what}") from exc
         raise
 
 

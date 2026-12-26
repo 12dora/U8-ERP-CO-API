@@ -73,7 +73,7 @@ def _load(path: str, password: str) -> Backup:
         with open(path, "rb") as handle:
             data = handle.read(MAX_BYTES + 1)
     except OSError as exc:
-        raise BackupError(f"备份文件读不到: {path}（{exc.strerror}）") from None
+        raise BackupError(f"无法读取备份文件: {path}（{exc.strerror}）") from None
     return unpack(data, password)
 
 
@@ -93,7 +93,7 @@ def _restore(args: argparse.Namespace) -> int:
         return 0
     # 空目录上还原没有可比较的现有限制。
     if wider and not args.confirm_widening and os.path.exists(found.env):
-        raise BackupError("还原会放宽上面列出的限制，什么都没改；核对后加 --confirm-widening")
+        raise BackupError("还原将放宽上述限制，未作任何更改；核对后请加 --confirm-widening")
     return _apply(found, plan, password)
 
 
@@ -118,5 +118,5 @@ def _apply(found: Layout, plan: backup_plan.Plan, password: str) -> int:
     else:
         print("重启接口服务后生效。")
     if failed:
-        print("配置已还原，但检查没有全部通过；要回到原来的配置，还原上面那份备份。")
+        print("配置已还原，但检查未全部通过；如需恢复原配置，请还原上述备份。")
     return failed

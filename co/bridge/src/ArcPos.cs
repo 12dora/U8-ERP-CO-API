@@ -37,7 +37,7 @@ namespace U8Co
             }
             if (pos != "1")
             {
-                throw ArcReq.Bad("仓库 " + wh + " 没有启用货位管理");
+                throw ArcReq.Bad("仓库 " + wh + " 未启用货位管理");
             }
             CheckParent(conn, req.Code, wh);
         }

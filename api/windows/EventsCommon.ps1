@@ -17,7 +17,7 @@ function Get-DefaultEventsRoot {
 
 # 安装、改设置、卸载用：-Root 就是事件推送服务的运行目录。
 function Initialize-EventsHome([string]$ScriptDir, [string]$Root, [string]$BridgeRoot, [string]$U8Home, [bool]$Explicit) {
-    if ($Root -eq $script:NotInstalled) { Stop-Script "invalid" "-Root 要给事件推送服务的运行目录" }
+    if ($Root -eq $script:NotInstalled) { Stop-Script "invalid" "-Root 须指定事件推送服务的运行目录" }
     if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Get-DefaultEventsRoot }
     Initialize-ServiceRoot $ScriptDir $Root $BridgeRoot @{ Label = $script:EventsLabel; Home = $U8Home; Explicit = $Explicit }
     if ([System.IO.File]::Exists((Get-RuntimePath "config\api.env"))) { Stop-Script "invalid" ("这是 API 服务的运行目录：" + $script:RuntimeRoot) }
@@ -172,7 +172,7 @@ function Get-EventsStopSeconds($Config) {
 # 设置读不了时按上限等，不妨碍停止。
 function Stop-EventsService([string]$Name) {
     $seconds = 640
-    try { $seconds = Get-EventsStopSeconds (Read-EventsConfig) } catch { Write-Warn "事件推送服务的 config.json 读不了，按最长的停机时间等待" }
+    try { $seconds = Get-EventsStopSeconds (Read-EventsConfig) } catch { Write-Warn "无法读取事件推送服务的 config.json，按最长停机时间等待" }
     return (Stop-ServiceIfRunning $Name $seconds)
 }
 
@@ -183,7 +183,7 @@ function Start-EventsService([string]$Name) {
     if ($listen -ne "" -and (Get-Service -Name $Name).Status -eq "Stopped") { Assert-PortFree (Get-EventsPort $config) $script:EventsPortAdvice }
     Start-ServiceAndWait $Name 30
     if ($listen -eq "") {
-        Write-Warn "事件推送服务的状态地址已关闭（health.listen 为空），没有做健康检查"
+        Write-Warn "事件推送服务的状态地址已关闭（health.listen 为空），未执行健康检查"
         return
     }
     Wait-HostHealth $Name $script:EventsLabel { (Invoke-EventsHost @("--health")).Code -eq 0 } (Get-EventsPath "logs")

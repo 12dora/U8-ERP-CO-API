@@ -93,7 +93,7 @@ namespace U8Co.ServiceHost
             }
             if (version == null)
             {
-                throw new SettingsException("读不到版本号：" + path);
+                throw new SettingsException("无法读取版本号：" + path);
             }
             return version;
         }

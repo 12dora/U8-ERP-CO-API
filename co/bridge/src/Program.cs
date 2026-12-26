@@ -9,7 +9,7 @@ namespace U8Co
         const string Usage =
             "用法: u8co-bridge.exe [--console|--selftest|--check-config [--json]|--check-signatures [--strict]|--check-compat [--strict]|--compat-accept [--note <备注>]|--dump-meta [--out <文件>]] [--root <运行目录>] [--service-name <服务名>] [--u8-home <U8 安装目录>]\r\n"
             + "管理命令（均可加 --json）: --probe-host | --login-check --acc <账套> --year <年度> --operator <操作员> [--date <日期>] | "
-            + "--set-access | --diagnose --out <文件.zip> | --errors --last <条数> | --peers\r\n"
+            + "--set-access | --diagnose --out <文件.zip> | --errors --last <条数> | --peers | --accounts\r\n"
             + "  | --compat-report --out <文件.json> [--api-version <版本>] [--manager-version <版本>]\r\n"
             + "  | --write-policy show|check|set [--confirm <项,项>] [--expect <SHA-256>|none] | --write-policy draft --freeze all|<账套,账套>|none [--reason <原因>]\r\n"
             + "  | --database show|test | --database clear [--expect <SHA-256>|none] | --database set [--force] [--expect <SHA-256>|none]"

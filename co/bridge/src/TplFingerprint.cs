@@ -131,12 +131,12 @@ namespace U8Co
             }
             if (clsid == null)
             {
-                throw new InvalidOperationException("找不到 " + progId + " 的 CLSID");
+                throw new InvalidOperationException("未找到 " + progId + " 的 CLSID");
             }
             string path = DefaultValue("CLSID\\" + clsid + "\\InprocServer32");
             if (path == null)
             {
-                throw new InvalidOperationException("找不到 " + progId + " 的 InprocServer32");
+                throw new InvalidOperationException("未找到 " + progId + " 的 InprocServer32");
             }
             path = Environment.ExpandEnvironmentVariables(path.Trim().Trim('"'));
             if (!Path.IsPathRooted(path))

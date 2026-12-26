@@ -34,7 +34,7 @@ $common = Join-Path (Split-Path -Parent (Split-Path -Parent $here)) "co"
 
 function Read-BridgeFacts {
     if ([string]::IsNullOrWhiteSpace($script:BridgeRoot)) { $script:BridgeRoot = Get-DefaultRuntimeRoot }
-    if (-not [System.IO.File]::Exists((Join-Path $script:BridgeRoot "config.json"))) { Stop-Script "invalid" ("这台计算机上没有桥的配置：" + $script:BridgeRoot) }
+    if (-not [System.IO.File]::Exists((Join-Path $script:BridgeRoot "config.json"))) { Stop-Script "invalid" ("本机未找到桥的配置：" + $script:BridgeRoot) }
     $cfg = Read-BridgeConfig $script:BridgeRoot
     $secretFile = Assert-UnderRoot $script:BridgeRoot (Join-Path $script:BridgeRoot "secret.hex")
     $secret = ([System.IO.File]::ReadAllText($secretFile)).Trim()
@@ -48,10 +48,10 @@ function Read-BridgeFacts {
 # 账套名单：桥允许的账套，-Accounts 只能从中挑。
 function Get-ExportAccounts($Config) {
     $allowed = @($Config.allowedAccounts | Where-Object { $_ })
-    if ($allowed.Count -eq 0) { Stop-Script "invalid" "桥还没有允许任何账套，先用 set-access.ps1 -Accounts 开放" }
+    if ($allowed.Count -eq 0) { Stop-Script "invalid" "桥尚未允许任何账套，请先使用 set-access.ps1 -Accounts 开放" }
     $chosen = @(Split-List $Accounts | ForEach-Object { $_ })
     if ($chosen.Count -eq 0) { $chosen = $allowed }
-    foreach ($item in $chosen) { if ($allowed -notcontains $item) { Stop-Script "invalid" ("账套 " + $item + " 不在桥允许的账套里") } }
+    foreach ($item in $chosen) { if ($allowed -notcontains $item) { Stop-Script "invalid" ("账套 " + $item + " 不在桥允许的账套中") } }
     $readOnly = @($Config.readOnlyAccounts | Where-Object { $_ -and $chosen -contains $_ })
     return [pscustomobject]@{ All = [string[]]$chosen; ReadOnly = [string[]]$readOnly }
 }
@@ -68,11 +68,11 @@ function Get-LocalAddressTo([string]$Target) {
 
 function Get-BridgeUrl([string]$Prefix, [string[]]$Clients) {
     $listen = [regex]::Match($Prefix, '^https?://(\[[^\]]+\]|[^:/]+)').Groups[1].Value
-    if ($listen -in "127.0.0.1", "localhost", "[::1]") { Stop-Script "invalid" ("桥只监听本机地址（" + $Prefix + "），其他计算机连不上，按 install.ps1 的 -ListenHost 重新安装") }
+    if ($listen -in "127.0.0.1", "localhost", "[::1]") { Stop-Script "invalid" ("桥仅监听本机地址（" + $Prefix + "），其他计算机无法连接，请按 install.ps1 的 -ListenHost 重新安装") }
     $name = $BridgeHost.Trim()
     if ($name -eq "" -and $listen -notin "+", "*", "0.0.0.0", "[::]") { $name = $listen }
     if ($name -eq "" -and $Clients.Count -gt 0) { $name = Get-LocalAddressTo $Clients[0] }
-    if ($name -eq "") { Stop-Script "invalid" "请用 -BridgeHost 写明目标计算机访问本机用的地址，或用 -ClientAddress 给出目标计算机的 IP" }
+    if ($name -eq "") { Stop-Script "invalid" "请使用 -BridgeHost 指定目标计算机访问本机的地址，或使用 -ClientAddress 指定目标计算机的 IP" }
     if ($name.Contains(":") -and -not $name.StartsWith("[")) { $name = "[" + $name + "]" }
     return ("http://" + $name + ":" + (Get-PortFromPrefix $Prefix) + "/u8co")
 }
@@ -104,10 +104,10 @@ function ConvertFrom-Secure([securestring]$Value) {
 }
 
 function Get-ExportPassword {
-    if ($AskPassword -and $PasswordFile -ne "") { Stop-Script "invalid" "-AskPassword 和 -PasswordFile 只能用一个" }
+    if ($AskPassword -and $PasswordFile -ne "") { Stop-Script "invalid" "-AskPassword 和 -PasswordFile 仅可使用一项" }
     if ($PasswordFile -ne "") {
         $line = Read-PasswordLine $PasswordFile
-        if ($line -eq "") { Stop-Script "invalid" "口令文件或标准输入的第一行是空的" }
+        if ($line -eq "") { Stop-Script "invalid" "口令文件或标准输入的第一行为空" }
         return $line
     }
     if (-not $AskPassword) { return "" }
@@ -120,7 +120,7 @@ function Get-OutputPath {
     $path = $OutFile
     if ($path -eq "") { $path = "u8co.u8co-connect" }
     $path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($path)
-    if ((Test-Path -LiteralPath $path) -and -not $Force) { Stop-Script "invalid" ("文件已存在，要覆盖请加 -Force：" + $path) }
+    if ((Test-Path -LiteralPath $path) -and -not $Force) { Stop-Script "invalid" ("文件已存在，如需覆盖请加 -Force：" + $path) }
     return $path
 }
 
@@ -128,7 +128,7 @@ function Export-Connection {
     if (-not (Test-Elevated)) { Stop-Script "not_admin" "请以管理员身份运行。" }
     Assert-PowerShell64
     $clients = @(Split-List $ClientAddress | ForEach-Object { $_ })
-    foreach ($item in $clients) { if (-not (Test-ClientIp $item)) { Stop-Script "invalid" ("-ClientAddress 要写 IP 地址：" + $item) } }
+    foreach ($item in $clients) { if (-not (Test-ClientIp $item)) { Stop-Script "invalid" ("-ClientAddress 须填写 IP 地址：" + $item) } }
     $path = Get-OutputPath
     $facts = Read-BridgeFacts
     $accountList = Get-ExportAccounts $facts.Config
@@ -136,16 +136,16 @@ function Export-Connection {
     $password = Get-ExportPassword
     $allowed = @(Add-BridgeClients $facts.Config $clients)
     if (@($allowed | Where-Object { $_ -and $_ -ne "127.0.0.1" -and $_ -ne "::1" }).Count -eq 0) {
-        Write-Warn "桥的 allowedClients 里没有其他计算机，目标计算机会被拒绝：用 -ClientAddress 加上它的 IP"
+        Write-Warn "桥的 allowedClients 中无其他计算机，目标计算机将被拒绝：请使用 -ClientAddress 添加其 IP"
     }
     $connection = @{
         bridge_url = $url; secret = $facts.Secret; accounts = $accountList.All; read_only_accounts = $accountList.ReadOnly
         bridge_version = $facts.Version; created_at = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", [Globalization.CultureInfo]::InvariantCulture)
     }
     Write-PrivateText $path (ConvertTo-ConnectionContent $connection $password)
-    if ($password -eq "") { Write-Warn "连接文件没有口令保护，拿到文件就拿到了桥的共享密钥" }
+    if ($password -eq "") { Write-Warn "连接文件未受口令保护，获取该文件即可获得桥的共享密钥" }
     Write-Host ("已写入 " + $path)
-    Write-Host "经安全渠道传给目标计算机，导入（u8co-api setup --connect）后删除两边的文件。"
+    Write-Host "请经安全渠道传至目标计算机，导入（u8co-api setup --connect）后删除双方文件。"
     $script:Result["file"] = $path
     $script:Result["bridge_url"] = $url
     $script:Result["accounts"] = @($accountList.All)

@@ -44,7 +44,7 @@ namespace U8Co
             IDictionary dict = GlNet.New(dao, get, new object[0]) as IDictionary;
             if (dict == null)
             {
-                throw Net.Unavailable("GetVoucherControlsParameters 没有返回选项字典");
+                throw Net.Unavailable("GetVoucherControlsParameters 未返回选项字典");
             }
             foreach (GlOptionItem item in ask.Items)
             {

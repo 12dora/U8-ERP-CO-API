@@ -56,7 +56,7 @@ namespace U8Co
             Dictionary<string, object> after = Counts(conn, PeriodStockSql.TableCountsSql, args);
             if (Total(after) != 0)
             {
-                throw new BridgeException(500, "internal", "库存月结快照没有删干净（剩 " + Text(after) + "），已回滚");
+                throw new BridgeException(500, "internal", "库存月结快照未全部删除（剩 " + Text(after) + "），已回滚");
             }
             return before;
         }

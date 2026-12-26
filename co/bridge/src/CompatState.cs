@@ -405,7 +405,7 @@ namespace U8Co
             {
                 if (!_serverDone)
                 {
-                    return "还没有探测";
+                    return "尚未探测";
                 }
                 if (_serverError != null)
                 {

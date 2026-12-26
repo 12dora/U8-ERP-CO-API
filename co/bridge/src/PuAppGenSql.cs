@@ -212,7 +212,7 @@ namespace U8Co
                 decimal now = PuInv.Num(Rows.Scalar(conn, ReceivedSql + " where AutoID=?", new object[] { lines[i].AutoId }));
                 if (!StockUnits.QtySame(now - lines[i].Received, lines[i].Qty))
                 {
-                    throw new BridgeException(409, "u8_rejected", "U8 没有按预期回写请购单累计订货数量");
+                    throw new BridgeException(409, "u8_rejected", "U8 未按预期回写请购单累计订货数量");
                 }
             }
         }

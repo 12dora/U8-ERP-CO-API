@@ -143,7 +143,7 @@ function Unprotect-ConnectionText($Envelope, [string]$Password, [string]$Format 
     $header = $Envelope.encryption
     $keys = Get-ConnectKeys $Password ([Convert]::FromBase64String($header.salt)) ([int]$header.iterations) $Format
     $expected = [Convert]::ToBase64String((Get-ConnectTag $keys.Mac $header $Envelope.data $Format))
-    if ($expected -cne [string]$Envelope.tag) { throw "口令不对，或文件已被改动" }
+    if ($expected -cne [string]$Envelope.tag) { throw "口令不正确，或文件已被修改" }
     $plain = Invoke-AesCbc $keys.Enc ([Convert]::FromBase64String($header.iv)) ([Convert]::FromBase64String($Envelope.data)) $false
     return [System.Text.Encoding]::UTF8.GetString($plain)
 }

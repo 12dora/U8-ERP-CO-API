@@ -134,7 +134,7 @@ namespace U8Co
             object[] rows = Requests.Field(root, "operations") as object[];
             if (rows == null || rows.Length == 0 || !SchemaVersion.Equals(Requests.Field(root, "version")))
             {
-                throw Bad("version 或 operations 不对");
+                throw Bad("version 或 operations 无效");
             }
             Book book = new Book();
             Dictionary<string, object> labels = Requests.Field(root, "labels") as Dictionary<string, object>;
@@ -166,7 +166,7 @@ namespace U8Co
             Match shape = IdShape.Match(id ?? "");
             if (!shape.Success || book.Rows.ContainsKey(id))
             {
-                throw Bad("第 " + number.ToString() + " 行的 id 不对或重复");
+                throw Bad("第 " + number.ToString() + " 行的 id 无效或重复");
             }
             CheckRow(id, row);
             book.Rows.Add(id, ReasonOf(row));

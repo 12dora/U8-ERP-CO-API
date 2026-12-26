@@ -109,7 +109,7 @@ namespace U8Co
             if (reported.Count > 0 || AnyOk(hits))
             {
                 return new BridgeException(504, "outcome_unknown", "U8 报告已生成" + Ids(reported)
-                    + "但回读不到，结果未知，请在 U8 核对，不要重投");
+                    + "但未能回读，结果未知，请在 U8 中核对，不要重复提交");
             }
             for (int i = 0; i < hits.Count; i++)
             {
@@ -118,7 +118,7 @@ namespace U8Co
                     return Refused(ask.Lines[i], hits[i].Cnt);
                 }
             }
-            return new BridgeException(504, "outcome_unknown", "U8 已返回成功但回读不到新生产订单，结果未知");
+            return new BridgeException(504, "outcome_unknown", "U8 已返回成功但未能回读新生产订单，结果未知");
         }
 
         static bool AnyOk(List<MoGenHit> hits)
@@ -232,7 +232,7 @@ namespace U8Co
             }
             if (row == null)
             {
-                return "没有生成";
+                return "未生成";
             }
             int d = ask.QtyDigits;
             if (decimal.Round(MoCreateSql.Dec(CoRows.Col(row, "Qty")), d) != decimal.Round(line.Qty, d))

@@ -102,7 +102,7 @@ namespace U8Co
             string text = Rows.Scalar(conn, WatermarkSql, new object[0]);
             if (text == null)
             {
-                throw new BridgeException(500, "internal", "读不到 MIN_ACTIVE_ROWVERSION");
+                throw new BridgeException(500, "internal", "未能读取 MIN_ACTIVE_ROWVERSION");
             }
             return text.Trim();
         }

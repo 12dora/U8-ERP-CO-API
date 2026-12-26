@@ -130,7 +130,7 @@ namespace U8Co
                 {
                     continue;
                 }
-                throw GlReq.Bad(key + " 不能和 module=" + module + " 一起用", key);
+                throw GlReq.Bad(key + " 不能与 module=" + module + " 同时使用", key);
             }
         }
 

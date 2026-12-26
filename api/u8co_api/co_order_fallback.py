@@ -18,7 +18,7 @@ _ORDER = "order"
 # 订单执行文档「用法」里关于 order 的两条。
 ORDER_USAGE = (
     "order 为 desc 时最新的订单在前（订单日期、订单 id、行 id 降序），next 是游标，原样传回；游标不能跨 order 使用",
-    "给了 order 时响应带 order_applied：false 表示桥还没升级，仍是最旧在前，继续读时去掉 order",
+    "传入 order 时响应含 order_applied：false 表示桥尚未升级，仍按最旧在前排序，继续读取时请省略 order",
 )
 
 

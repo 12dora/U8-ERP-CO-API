@@ -85,11 +85,11 @@ namespace U8Co
             }
             if (a.OnlyShort)
             {
-                throw GlReq.Bad("only_short 要和 include_stock 一起用", "only_short");
+                throw GlReq.Bad("only_short 须与 include_stock 同时使用", "only_short");
             }
             if (a.StockWh.Length > 0)
             {
-                throw GlReq.Bad("stock_wh 要和 include_stock 一起用", "stock_wh");
+                throw GlReq.Bad("stock_wh 须与 include_stock 同时使用", "stock_wh");
             }
         }
 

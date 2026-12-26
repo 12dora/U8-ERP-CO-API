@@ -129,7 +129,7 @@ function Read-PayloadSums([string]$Dir) {
         if ($line.Length -eq 0) { continue }
         $match = [regex]::Match($line, '^([0-9a-f]{64})  ([^\\:]+)$')
         $name = $match.Groups[2].Value
-        if (-not $match.Success -or $name.StartsWith("/") -or @($name.Split("/")) -contains "..") { Stop-Script "invalid" "离线包的 SHA256SUMS 格式不对" }
+        if (-not $match.Success -or $name.StartsWith("/") -or @($name.Split("/")) -contains "..") { Stop-Script "invalid" "离线包的 SHA256SUMS 格式不正确" }
         [pscustomobject]@{ Name = $name; Sum = $match.Groups[1].Value }
     }
 }
@@ -140,7 +140,7 @@ function Read-PayloadVersion([string]$Dir) {
     if (@(Read-PayloadSums $Dir | ForEach-Object { $_.Name }) -ccontains "version.json") {
         try { $version = [string]([System.IO.File]::ReadAllText((Join-Path $Dir "version.json")) | ConvertFrom-Json).version } catch { $version = "" }
     }
-    if ($version -eq "") { Stop-Script "invalid" "离线包不完整：version.json 缺少或内容不对" }
+    if ($version -eq "") { Stop-Script "invalid" "离线包不完整：version.json 缺失或内容不正确" }
     return $version
 }
 
@@ -148,7 +148,7 @@ function Read-PayloadVersion([string]$Dir) {
 function Test-PayloadPresent([string]$Payload) {
     $source = Get-PayloadDir $Payload
     if ($Payload -eq "" -and -not [System.IO.Directory]::Exists($source)) {
-        Write-Warn "没有离线包，安装前先运行 build-payload.ps1"
+        Write-Warn "未找到离线包，安装前请先运行 build-payload.ps1"
         return
     }
     [void](Read-PayloadVersion $source)
@@ -157,7 +157,7 @@ function Test-PayloadPresent([string]$Payload) {
 # 只复制清单里的文件，逐个核对复制后的内容。
 function Copy-Payload([string]$From, [string]$To) {
     $items = @(Read-PayloadSums $From)
-    if ($items.Count -eq 0) { Stop-Script "invalid" "离线包是空的" }
+    if ($items.Count -eq 0) { Stop-Script "invalid" "离线包为空" }
     foreach ($item in $items) {
         $source = Join-Path $From $item.Name
         $target = Assert-UnderRoot $To (Join-Path $To $item.Name)
@@ -192,7 +192,7 @@ function Move-AppDir([string]$From, [string]$To) {
             [System.IO.Directory]::Move($source, $target)
             return
         } catch [System.IO.IOException] {
-            if ($i -ge 20) { throw ($source + " 里有文件正被其他程序使用，没有完成。关闭使用它的窗口或程序后重新执行") }
+            if ($i -ge 20) { throw ($source + " 中有文件正被其他程序占用，未完成。请关闭占用程序后重新执行") }
             Start-Sleep -Seconds 1
         }
     }
@@ -223,7 +223,7 @@ function Restore-AppDir([string]$Name, [int]$StopSeconds) {
     if ($script:AppPlaced) { Remove-AppDir "app" }
     if ($script:AppMoved) {
         Move-AppDir "app.old" "app"
-        Write-Host "已换回原来的程序"
+        Write-Host "已恢复原程序"
     }
 }
 
@@ -247,7 +247,7 @@ function Remove-HostService([string]$Name) {
 # 安装或卸载已经完成，只剩不用的程序目录：删不掉时只警告，下次安装会再删。
 function Clear-OldApp {
     foreach ($name in @("app.new", "app.old")) {
-        try { Remove-AppDir $name } catch { Write-Warn ("没能删掉 " + (Get-RuntimePath $name) + "，可以稍后手工删除：" + $_.Exception.Message) }
+        try { Remove-AppDir $name } catch { Write-Warn ("未能删除 " + (Get-RuntimePath $name) + "，可稍后手工删除：" + $_.Exception.Message) }
     }
 }
 
@@ -255,7 +255,7 @@ function Clear-OldApp {
 function Invoke-RecoveryStep([string]$What, [scriptblock]$Step) {
     try { & $Step } catch {
         $script:Unrecovered += ($What + "：" + $_.Exception.Message)
-        Write-Host ("警告: " + $What + "没有成功：" + $_.Exception.Message)
+        Write-Host ("警告: " + $What + "失败：" + $_.Exception.Message)
     }
 }
 
@@ -265,14 +265,14 @@ function Invoke-RecoveryStep([string]$What, [scriptblock]$Step) {
 function Read-BridgeSecret([bool]$First, [string]$File, [string]$Url) {
     if ($File -ne "") { return (Read-SecretInput $File) }
     if ($Url -eq "" -and $script:BridgeRoot -ne "") { return (Read-SecretInput (Assert-UnderRoot $script:BridgeRoot (Join-Path $script:BridgeRoot "secret.hex"))) }
-    if ($First) { Stop-Script "invalid" "桥在另一台计算机时要给 -BridgeSecretFile" }
+    if ($First) { Stop-Script "invalid" "桥位于其他计算机时须指定 -BridgeSecretFile" }
     return ""
 }
 
 # 停服务之前核对：密钥文件已经有，或者能写进运行目录。
 function Assert-SecretSource([string]$Path, [string]$Secret) {
     if ([System.IO.File]::Exists($Path)) { return }
-    if ($Secret -eq "") { Stop-Script "invalid" ("没有保存过桥的共享密钥（" + $Path + "），要给 -BridgeSecretFile") }
+    if ($Secret -eq "") { Stop-Script "invalid" ("尚未保存桥的共享密钥（" + $Path + "），须指定 -BridgeSecretFile") }
     [void](Assert-UnderRuntime $Path)
 }
 
@@ -283,7 +283,7 @@ function Copy-BridgeSecret([string]$Path, [string]$Secret, [string]$Label) {
         Write-Host "已保存桥的共享密钥"
         return
     }
-    if ($Secret -ne "" -and [System.IO.File]::ReadAllText($Path).Trim() -cne $Secret) { Write-Warn ("桥的共享密钥与" + $Label + "保存的不同，未覆盖。用 rotate-secret.ps1 统一更换") }
+    if ($Secret -ne "" -and [System.IO.File]::ReadAllText($Path).Trim() -cne $Secret) { Write-Warn ("桥的共享密钥与" + $Label + "保存的不一致，未覆盖。请使用 rotate-secret.ps1 统一更换") }
 }
 
 # ---- 服务 ----

@@ -162,7 +162,7 @@ namespace U8Co
             s.AllDates = OptBool(body, "all_dates", false);
             if (s.AllDates && s.AsOf.Length > 0)
             {
-                throw GlReq.Bad("as_of 不能和 all_dates 一起用", "as_of");
+                throw GlReq.Bad("as_of 不能与 all_dates 同时使用", "as_of");
             }
         }
 

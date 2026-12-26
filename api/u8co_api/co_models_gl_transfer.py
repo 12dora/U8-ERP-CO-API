@@ -17,7 +17,7 @@ from u8co_api.co_models_gl import DATE, PASS, Scalar
 
 PNL_SUMMARY = "结转期间损益"
 PNL_HELP = (
-    "按 U8 期间损益结转定义，把损益类末级科目结平，差额转入本年利润科目，收入、费用各生成一张凭证。"
+    "按 U8 期间损益结转定义，将损益类末级科目结平，差额转入本年利润科目，收入、费用各生成一张凭证。"
     "默认关闭，仅对测试账套开放；本期已结转或总账已结账时 409。"
 )
 CUSTOM_SUMMARY = "执行自定义转账"
@@ -34,7 +34,7 @@ class _TransferIn(CoAuth):
         None, pattern=DATE, description="凭证日期 yyyy-MM-dd，缺省取该期间最后一天；必须在该期间内"
     )
     exclude_existing: StrictBool | None = Field(
-        None, description="true：核对模式，余额里去掉本期已生成的同类结转凭证（只能和 dry_run 一起用）"
+        None, description="true：核对模式，余额中扣除本期已生成的同类结转凭证（仅可与 dry_run 同时使用）"
     )
     allow_repeat: StrictBool | None = Field(None, description="true：本期已有同类结转凭证时仍允许再次生成")
     dry_run: DryRunFlag = False
@@ -42,7 +42,7 @@ class _TransferIn(CoAuth):
     @model_validator(mode="after")
     def _shape(self) -> _TransferIn:
         if self.exclude_existing and not self.dry_run:
-            raise ValueError("exclude_existing 只能和 dry_run 一起用（只核对，不生成）")
+            raise ValueError("exclude_existing 仅可与 dry_run 同时使用（仅核对，不生成）")
         if self.voucher_date is not None and not self.voucher_date.startswith(f"{self.fiscal_year}-{self.period:02d}-"):
             raise ValueError("voucher_date 必须在 fiscal_year 年第 period 期内")
         return self
@@ -57,7 +57,7 @@ class GlTransferPnlIn(_TransferIn):
 
 class GlTransferCustomIn(_TransferIn):
     tran_id: str | None = Field(
-        None, pattern=r"^[0-9A-Za-z]{1,20}$", description="只生成这一个自定义转账序号（U8 的转账序号，如 0001）；缺省生成全部"
+        None, pattern=r"^[0-9A-Za-z]{1,20}$", description="仅生成指定的自定义转账序号（U8 的转账序号，如 0001）；缺省生成全部"
     )
 
     def audit_ref(self) -> str:

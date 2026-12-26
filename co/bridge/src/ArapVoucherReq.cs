@@ -149,11 +149,11 @@ namespace U8Co
             bool on = (bool)raw;
             if (on && ask.WithVerify)
             {
-                throw Bad("use_engine 不能和 with_arap_verify 一起用", UseEngineField);
+                throw Bad("use_engine 不能与 with_arap_verify 同时使用", UseEngineField);
             }
             if (on && ask.BridgeOnly)
             {
-                throw Bad("use_engine 不能和 income_accounts、opposite_accounts 一起用", UseEngineField);
+                throw Bad("use_engine 不能与 income_accounts、opposite_accounts 同时使用", UseEngineField);
             }
             return on;
         }
@@ -255,7 +255,7 @@ namespace U8Co
                 ask.Kind = topKind ?? ask.Refs[0].Kind;
                 if (DropWithUnverify(Requests.Field(body, ArapVoucherDrop.WithUnverifyField), ask.Kind))
                 {
-                    throw Bad("with_arap_unverify 不能和 ids 一起用", ArapVoucherDrop.WithUnverifyField);
+                    throw Bad("with_arap_unverify 不能与 ids 同时使用", ArapVoucherDrop.WithUnverifyField);
                 }
                 return ask;
             }

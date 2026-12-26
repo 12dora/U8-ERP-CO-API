@@ -17,6 +17,7 @@ SECRET = "0123456789abcdef" * 4
 class FakeBridge:
     def __init__(self, accounts=("801", "802"), read_only=(), skew: int = 0, secret: str = SECRET) -> None:
         self.accounts, self.read_only, self.skew, self.secret = accounts, read_only, skew, secret
+        self.names: dict[str, str] = {}
         self.logins: list[dict] = []
         self.login_ok = True
         # 账套清单的 503 说明；空串为正常。
@@ -39,7 +40,11 @@ class FakeBridge:
         if path == "/u8co/v1/meta/accounts" and self.failure:
             return 503, {"ok": False, "code": "unavailable", "message": self.failure}
         if path == "/u8co/v1/meta/accounts":
-            rows = [{"acc": a, "read_only": a in self.read_only} for a in body["accounts"] if a in self.accounts]
+            rows = [
+                {"acc": a, "name": self.names.get(a, ""), "read_only": a in self.read_only}
+                for a in body["accounts"]
+                if a in self.accounts
+            ]
             return 200, {"ok": True, "accounts": rows}
         if path == "/u8co/v1/login-check":
             self.logins.append(body)

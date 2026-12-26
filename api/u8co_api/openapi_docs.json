@@ -279,7 +279,7 @@
       "to": "C900002"
      },
      "page": "ref/arap/process.html",
-     "purpose": "把若干单据在往来单位 from 名下的余额并到 to 名下。",
+     "purpose": "将若干单据在往来单位 from 名下的余额并入 to 名下。",
      "values": [
       "AR",
       "AP"
@@ -522,7 +522,7 @@
       "pz_id": "AR0000000000001"
      },
      "page": "ref/arap/voucher.html",
-     "purpose": "按外部业务号删除应收（应付）生成的凭证，并清掉单据上的凭证号。",
+     "purpose": "按外部业务号删除应收（应付）生成的凭证，并清除单据上的凭证号。",
      "values": [
       "AR",
       "AP"
@@ -1488,7 +1488,7 @@
       "password": "…"
      },
      "page": "ref/archives/partners.html",
-     "purpose": "把客户的一个开票单位设为默认，同客户其余行取消默认。",
+     "purpose": "将客户的一个开票单位设为默认，同客户其余行取消默认。",
      "values": []
     }
    ],
@@ -2919,7 +2919,7 @@
       "user": "op002"
      },
      "page": "ref/archives/org.html",
-     "purpose": "把人员与一个 U8 操作员建立对应，或解除（U8 人员档案的「对应操作员」）。",
+     "purpose": "将人员与一个 U8 操作员建立对应，或解除（U8 人员档案的「对应操作员」）。",
      "values": []
     }
    ],
@@ -2942,7 +2942,7 @@
       "valid_date": "2026-10-20"
      },
      "page": "ref/archives/org.html",
-     "purpose": "把人员设为业务员，或取消（U8 人员档案的「设置业务员」按钮）。",
+     "purpose": "将人员设为业务员，或取消（U8 人员档案的「设置业务员」按钮）。",
      "values": []
     }
    ],
@@ -2972,7 +2972,7 @@
       "password": "…"
      },
      "page": "ref/archives/overview.html",
-     "purpose": "把名称、简称、助记码或编码解析成写单据要用的编码，一次最多 20 项。",
+     "purpose": "将名称、简称、助记码或编码解析为写单据所需的编码，一次最多 20 项。",
      "values": []
     }
    ],
@@ -3753,7 +3753,7 @@
       "period": 9
      },
      "page": "ref/gl/transfer.html",
-     "purpose": "按本期调整汇率重估外币科目期末余额，把差额转入汇兑损益科目，同 U8「期末 → 转账生成 → 汇兑损益」。",
+     "purpose": "按本期调整汇率重估外币科目期末余额，将差额转入汇兑损益科目，同 U8「期末 → 转账生成 → 汇兑损益」。",
      "values": []
     }
    ],
@@ -3774,7 +3774,7 @@
       "period": 9
      },
      "page": "ref/gl/transfer.html",
-     "purpose": "把损益科目的已记账余额转入本年利润，收入、费用各生成一张凭证，同 U8「期末 → 转账生成 → 期间损益」。",
+     "purpose": "将损益科目的已记账余额转入本年利润，收入、费用各生成一张凭证，同 U8「期末 → 转账生成 → 期间损益」。",
      "values": []
     }
    ],
@@ -3854,7 +3854,7 @@
       "period": 9
      },
      "page": "ref/gl/vouchers.html",
-     "purpose": "把一个期间未记账凭证的断号重新连续编号，同 U8「凭证整理」。",
+     "purpose": "将一个期间未记账凭证的断号重新连续编号，同 U8「凭证整理」。",
      "values": []
     }
    ],
@@ -3877,7 +3877,7 @@
       "sign": "转"
      },
      "page": "ref/gl/vouchers.html",
-     "purpose": "把一张凭证的分录复制成新的总账手工凭证，可一次复制多份，同 U8 填制凭证里的「复制凭证」。",
+     "purpose": "将一张凭证的分录复制为新的总账手工凭证，可一次复制多份，同 U8 填制凭证里的「复制凭证」。",
      "values": []
     }
    ],
@@ -4035,7 +4035,7 @@
       ]
      },
      "page": "ref/gl/vouchers.html",
-     "purpose": "把一批已审核的凭证记入科目总账和辅助账，一个事务，全成功或全不记。",
+     "purpose": "将一批已审核的凭证记入科目总账和辅助账，一个事务，全成功或全不记。",
      "values": []
     }
    ],
@@ -4347,7 +4347,7 @@
       "period": 9
      },
      "page": "ref/period/ia.html",
-     "purpose": "把该月已审核、未记账的出入库单据记入存货明细账并更新汇总表，或整月恢复记账。",
+     "purpose": "将该月已审核、未记账的出入库单据记入存货明细账并更新汇总表，或整月恢复记账。",
      "values": []
     }
    ],
@@ -4373,7 +4373,7 @@
       "voucher_date": "2026-09-30"
      },
      "page": "ref/period/ia.html",
-     "purpose": "把已记账、未制单的出入库单据生成总账凭证，同 U8「存货核算 → 财务核算 → 生成凭证」。",
+     "purpose": "将已记账、未制单的出入库单据生成总账凭证，同 U8「存货核算 → 财务核算 → 生成凭证」。",
      "values": []
     }
    ],
@@ -4392,7 +4392,7 @@
       "pz_id": "2026IA0000000000001"
      },
      "page": "ref/period/ia.html",
-     "purpose": "按外部业务号删除存货核算生成的凭证，并清掉存货明细账、发出商品明细和出入库单表头上的凭证号。",
+     "purpose": "按外部业务号删除存货核算生成的凭证，并清除存货明细账、发出商品明细和出入库单表头上的凭证号。",
      "values": []
     }
    ],
@@ -5206,7 +5206,7 @@
       "password": "…"
      },
      "page": "ref/arap/notes.html",
-     "purpose": "删除登记后还没处理的票据及其收款单（应付票据为付款单）。",
+     "purpose": "删除登记后尚未处理的票据及其收款单（应付票据为付款单）。",
      "values": [
       "AR",
       "AP"
@@ -5331,7 +5331,7 @@
       "period": 9
      },
      "page": "ref/period/close.html",
-     "purpose": "结账或取消结账一个模块的一个期间，或用 through 把各已启用模块逐月结到指定期间。",
+     "purpose": "结账或取消结账一个模块的一个期间，或使用 through 将各已启用模块逐月结账至指定期间。",
      "values": []
     }
    ],
@@ -5395,7 +5395,7 @@
       "password": "…"
      },
      "page": "ref/system/perm.html",
-     "purpose": "返回登录操作员自己在该账套、年度的有效权限。",
+     "purpose": "返回登录操作员自身在该账套、年度的有效权限。",
      "values": []
     }
    ],
@@ -5414,7 +5414,7 @@
       "password": "…"
      },
      "page": "ref/reports/system.html",
-     "purpose": "检查新建或引入的账套能否用于写操作、缺什么、怎么补。",
+     "purpose": "检查新建或引入的账套能否用于写操作、缺失项及补救方式。",
      "values": []
     }
    ],
@@ -5473,7 +5473,7 @@
       "side": "ar"
      },
      "page": "ref/reports/arap.html",
-     "purpose": "按客户、业务员或两者，把截至 as_of 的余额分到账龄区间。",
+     "purpose": "按客户、业务员或两者，将截至 as_of 的余额分入账龄区间。",
      "values": []
     }
    ],
@@ -5542,7 +5542,7 @@
       "password": "…"
      },
      "page": "ref/reports/arap.html",
-     "purpose": "列出应收或应付已审核登记、还没有生成凭证的单据和处理批次，每行直接给出制单接口的入参。",
+     "purpose": "列出应收或应付已审核登记、尚未生成凭证的单据和处理批次，每行直接给出制单接口的入参。",
      "values": [
       "AR",
       "AP"
@@ -5571,7 +5571,7 @@
       "password": "…"
      },
      "page": "ref/reports/arap.html",
-     "purpose": "按核销号列出应收或应付的核销批次，用于查核销号、核对一次核销冲了哪些单据行，以及预判能否取消。",
+     "purpose": "按核销号列出应收或应付的核销批次，用于查询核销号、核对单次核销冲抵的单据行，以及预判能否取消。",
      "values": [
       "AR",
       "AP"
@@ -5787,7 +5787,7 @@
       "period": 1
      },
      "page": "ref/reports/system.html",
-     "purpose": "查某个会计期间各模块是否已结账，以及没结账的模块还有多少单据挡着结账，每项最多给 5 个示例单号。",
+     "purpose": "查询指定会计期间各模块是否已结账，以及未结账模块阻塞结账的单据数量，每项最多返回 5 个示例单号。",
      "values": []
     }
    ],
@@ -6357,7 +6357,7 @@
       "window_days": 1
      },
      "page": "ref/reports/group.html",
-     "purpose": "把卖方账套的销售单据与买方账套的采购单据逐笔配对，找出单边存在的记录。",
+     "purpose": "将卖方账套的销售单据与买方账套的采购单据逐笔配对，找出单边存在的记录。",
      "values": []
     }
    ],
@@ -6383,7 +6383,7 @@
       "password": "…"
      },
      "page": "ref/reports/production.html",
-     "purpose": "给出一组拟生产的产品和数量（还没有下订单），按物料清单算出各子件的需求，并和现存量、在途、已有占用比较。",
+     "purpose": "给出一组拟生产的产品和数量（尚未下订单），按物料清单算出各子件的需求，并和现存量、在途、已有占用比较。",
      "values": []
     }
    ],
@@ -6496,7 +6496,7 @@
       "side": "ar"
      },
      "page": "ref/reports/arap.html",
-     "purpose": "列出到期日落在一段日期内的应收票据或应付票据，用于看哪天有多少票据到期。",
+     "purpose": "列出到期日落在指定日期范围内的应收票据或应付票据，用于统计各日到期的票据。",
      "values": []
     }
    ],
@@ -7022,7 +7022,7 @@
       "report": "SA040405"
      },
      "page": "ref/reports/uap.html",
-     "purpose": "用 U8 自己的报表组件运行一张报表，分页返回结果。",
+     "purpose": "使用 U8 自身的报表组件运行一张报表，分页返回结果。",
      "values": []
     }
    ],
@@ -12099,7 +12099,7 @@
       "type": "production_order"
      },
      "page": "ref/production/production-order.html",
-     "purpose": "修改生产订单行的数量、开工和完工日期、类别、部门、仓库、备注和自定义项，表头备注和自定义项；未审核的订单还可新增、删除订单行。",
+     "purpose": "修改生产订单行的数量、开工和完工日期、类别、部门、仓库、备注和自定义项，表头备注和自定义项；未审核的订单另可新增、删除订单行。",
      "values": [
       "production_order"
      ]
@@ -12402,7 +12402,7 @@
       "type": "vendor_price_adjust"
      },
      "page": "ref/purchase/vendor-price-adjust.html",
-     "purpose": "审核把各行写进供应商存货价格表；弃审只把单据退回未审核，价格表不变。",
+     "purpose": "审核将各行写入供应商存货价格表；弃审仅将单据退回未审核，价格表不变。",
      "values": [
       "vendor_price_adjust"
      ]
@@ -12883,7 +12883,7 @@
       "type": "qm_product_check"
      },
      "page": "guide/vouchers.html",
-     "purpose": "按 U8 客户端打开这张单据时用的显示模板，给出模板上看得见的表头字段和表体列：标签、顺序取自账套的模板，值取自该卡片的显示视图（带存货名称、部门名称等名称列，不必再查档案）。",
+     "purpose": "按 U8 客户端打开单据时使用的显示模板，返回模板上可见的表头字段和表体列：标签、顺序取自账套模板，值取自该卡片的显示视图（含存货名称、部门名称等名称列，无需再查档案）。",
      "values": []
     }
    ],
@@ -13067,7 +13067,7 @@
       "type": "qm_incoming_check"
      },
      "page": "ref/quality/workflow.html",
-     "purpose": "把单据退回提交人。",
+     "purpose": "将单据退回提交人。",
      "values": [
       "qm_incoming_check",
       "qm_product_check",
@@ -13129,7 +13129,7 @@
       "type": "qm_incoming_check"
      },
      "page": "ref/quality/workflow.html",
-     "purpose": "把质量单据提交到审批流。",
+     "purpose": "将质量单据提交至审批流。",
      "values": [
       "qm_incoming_check",
       "qm_product_check",

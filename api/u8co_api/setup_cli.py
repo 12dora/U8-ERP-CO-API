@@ -71,7 +71,7 @@ def resolve_layout(args: argparse.Namespace) -> Layout:
         if runtime != COMPOSE:
             raise SetupError("用 --dir 指定部署目录")
         if not os.path.isdir(_MOUNT):
-            raise SetupError(f'把部署目录挂到 {_MOUNT}（docker run -v "$PWD/u8co:{_MOUNT}"）')
+            raise SetupError(f'请将部署目录挂载至 {_MOUNT}（docker run -v "$PWD/u8co:{_MOUNT}"）')
         root = _MOUNT
     return layout(root, runtime, args.owner)
 
@@ -114,7 +114,7 @@ def _setup(args: argparse.Namespace, found: Layout) -> int:
     failed = report_check(setup_check.run(found, login, args.allow_simulated))
     _summary(plan, found, token)
     if failed:
-        print("配置已写好，但检查没有全部通过；改好后用 setup --check 复查。")
+        print("配置已写入，但检查未全部通过；修正后请运行 setup --check 复查。")
     return failed
 
 
@@ -124,10 +124,10 @@ def _connect_file_done(args: argparse.Namespace, plan: Plan, asker: Asker) -> No
     if args.delete_connect_file or asker.yes("删除连接文件（内含共享密钥）？", True):
         try:
             os.unlink(plan.connect_path)
-            print("连接文件已删除；Windows 上导出的那一份也删掉。")
+            print("连接文件已删除；请同步删除 Windows 上导出的副本。")
             return
         except OSError as exc:
-            print(f"连接文件删不掉（{exc.strerror}）")
+            print(f"无法删除连接文件（{exc.strerror}）")
     print(f"连接文件里有共享密钥，用完后删除: {os.path.basename(plan.connect_path)}")
 
 

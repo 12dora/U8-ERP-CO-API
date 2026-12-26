@@ -101,7 +101,7 @@ def _account(text: str) -> tuple[int, int]:
         found = pwd.getpwnam(name)
         return found.pw_uid, int(group) if group else found.pw_gid
     except (ImportError, KeyError, ValueError):
-        raise SetupError(f"--owner 指定的账户不存在或写法不对: {text}") from None
+        raise SetupError(f"--owner 指定的账户不存在或格式无效: {text}") from None
 
 
 def read_bytes(found: Layout, path: str) -> bytes | None:
@@ -110,7 +110,7 @@ def read_bytes(found: Layout, path: str) -> bytes | None:
     try:
         return secure_files.read(path, root=found.root if inside else "")
     except OSError as exc:
-        raise SetupError(f"读不到 {path}（{exc.strerror or exc}）") from None
+        raise SetupError(f"无法读取 {path}（{exc.strerror or exc}）") from None
 
 
 def quote_env(value: str) -> str:

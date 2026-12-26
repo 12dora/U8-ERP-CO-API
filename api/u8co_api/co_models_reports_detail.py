@@ -101,7 +101,7 @@ class ReportGlDetailIn(CoAuth):
     dept: Code20 | None = Field(None, description="部门编码等于（辅助核算）")
     person: Code20 | None = Field(None, description="个人编码等于（辅助核算）")
     project: Word | None = Field(None, description="项目编码等于（辅助核算）")
-    project_class: Code20 | None = Field(None, description="项目大类编码，只能和 project 一起用")
+    project_class: Code20 | None = Field(None, description="项目大类编码，仅可与 project 同时使用")
     after: After | None = Field(None, description=_AFTER)
     limit: StrictInt | None = Field(None, ge=1, le=1000, description=_LIMIT)
 
@@ -121,7 +121,7 @@ class ReportGlDetailIn(CoAuth):
         else:
             _gl_dates(self.date_from, self.date_to, self.fiscal_year)
         if self.project_class is not None and self.project is None:
-            raise ValueError("project_class 只能和 project 一起用")
+            raise ValueError("project_class 仅可与 project 同时使用")
         return self
 
     def audit_ref(self) -> str:

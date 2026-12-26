@@ -160,7 +160,7 @@ def test_check_covers_the_push_address_and_secret(tmp_path, bridge, operator, ca
     for text in ("whsec_%%%", "whsec_" + base64.b64encode(b"k" * 23).decode("ascii"), "k" * 44):
         path.write_text(text, encoding="ascii")
         code, out = _checked(tmp_path, capsys)
-        assert code == 1 and "格式不对" in out and text not in out
+        assert code == 1 and "格式无效" in out and text not in out
     path.unlink()
     config = _config(tmp_path)
     config["push"]["url"] = "ftp://app.example.com/x"
@@ -176,7 +176,7 @@ def test_compose_check_wants_the_service_account_on_the_secret(tmp_path, bridge,
     cli.main(["setup", "--dir", str(tmp_path), "--runtime", "compose", "--non-interactive", "--check"])
     # 夹具只记下改属主，磁盘上的属主仍是运行用例的账户。
     if os.getuid() != setup_dir.SERVICE_UID:
-        assert "[失败] events/push.secret 服务账户读不了" in capsys.readouterr().out
+        assert "[失败] 服务账户无法读取 events/push.secret" in capsys.readouterr().out
 
 
 def test_check_follows_the_paths_in_the_events_config(tmp_path, bridge, operator, capsys):
@@ -218,7 +218,7 @@ def test_native_check_wants_a_secret_the_service_account_can_read(
     capsys.readouterr()
     monkeypatch.setattr(setup_dir, "euid", lambda: 0)
     code, out = _checked(tmp_path, capsys, "--owner", str(os.getuid() + 1))
-    assert code == 1 and "[失败] events/push.secret 服务账户读不了" in out
+    assert code == 1 and "[失败] 服务账户无法读取 events/push.secret" in out
     # 以 root 运行而没给 --owner：认不出服务账户，只看权限位。
     code, out = _checked(tmp_path, capsys)
     assert code == 0 and "验签密钥可用" in out

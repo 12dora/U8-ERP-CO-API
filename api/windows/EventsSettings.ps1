@@ -9,7 +9,7 @@ $script:YearArchives = @("account", "exchange_rate")
 function Assert-KnownNames($Object, [string[]]$Allowed, [string]$Where) {
     if ($Object -isnot [System.Management.Automation.PSCustomObject]) { Stop-Script "invalid" ($Where + "应为 JSON 对象") }
     foreach ($item in $Object.PSObject.Properties) {
-        if ($Allowed -cnotcontains $item.Name) { Stop-Script "invalid" ($Where + "里有不认识的键 " + $item.Name + "；可用的：" + ($Allowed -join "、")) }
+        if ($Allowed -cnotcontains $item.Name) { Stop-Script "invalid" ($Where + "包含无法识别的键 " + $item.Name + "；可用键：" + ($Allowed -join "、")) }
     }
 }
 
@@ -74,7 +74,7 @@ function Read-AccountRows($Document) {
 # 参数和设置文件合成一份：PushUrl、PushSecret（没给为空串）、Accounts。
 function Read-EventsSettings([string]$Source, [string]$Url) {
     $document = Read-SettingsDocument $Source
-    if ($Url -ne "" -and (Test-JsonName $document "push_url")) { Stop-Script "invalid" "推送地址只能给一处：-PushUrl 或设置文件的 push_url" }
+    if ($Url -ne "" -and (Test-JsonName $document "push_url")) { Stop-Script "invalid" "推送地址仅可在一处指定：-PushUrl 或设置文件的 push_url" }
     if (Test-JsonName $document "push_url") {
         $Url = [string]$document.push_url
         if ($Url -eq "") { Stop-Script "invalid" "推送地址不能为空" }
@@ -127,7 +127,7 @@ function Get-OperatorText($Row, $Saved) {
     if (Test-JsonName $Row "operator") { $code = [string]$Row.operator }
     $password = [string]$Row.password
     if ($password -eq "" -and $code -ceq [string]$Saved.operator) { $password = [string]$Saved.password }
-    if ($code -eq "" -or $password -eq "") { Stop-Script "invalid" ("账套 " + $Row.acc + " 要给操作员和口令") }
+    if ($code -eq "" -or $password -eq "") { Stop-Script "invalid" ("账套 " + $Row.acc + " 须提供操作员和口令") }
     $year = $Saved.year
     if (Test-JsonName $Row "year") { $year = $Row.year }
     $made = [ordered]@{ acc = [string]$Row.acc; operator = $code; password = $password }
@@ -170,7 +170,7 @@ function Set-EventsAccounts($Config, $Rows, $Files) {
 # 去掉账套和它在 config 目录里的操作员文件。
 function Remove-EventsAccounts($Config, [string[]]$Codes, $Files) {
     foreach ($code in $Codes) {
-        if (@($Config.accounts | Where-Object { $_.acc -ceq $code }).Count -eq 0) { Stop-Script "invalid" ("没有推送账套 " + $code) }
+        if (@($Config.accounts | Where-Object { $_.acc -ceq $code }).Count -eq 0) { Stop-Script "invalid" ("未配置推送账套 " + $code) }
         if ([System.IO.File]::Exists((Get-EventsPath ("config\operator-" + $code + ".json")))) { $Files["config\operator-" + $code + ".json"] = $null }
     }
     $left = @($Config.accounts | Where-Object { $Codes -cnotcontains $_.acc })

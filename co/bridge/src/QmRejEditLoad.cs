@@ -102,7 +102,7 @@ namespace U8Co
             job.Check = checkId > 0 ? QmSql.One(ctx.Conn, QmRejSrc.CheckSql(spec), checkId, spec.CheckType) : null;
             if (job.Check == null)
             {
-                throw new BridgeException(409, "state_mismatch", "找不到处理单的来源检验单，需在 U8 中核对");
+                throw new BridgeException(409, "state_mismatch", "未找到处理单的来源检验单，需在 U8 中核对");
             }
             return job;
         }

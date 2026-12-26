@@ -102,18 +102,18 @@ namespace U8Co
             if (NotesUndoSql.CountSubs(conn, style, plan.CancelNo) != 0
                 || ProcCancelSql.CountRows(conn, plan.Ledger, style, plan.CancelNo) != 0)
             {
-                return "处理记录没有删干净";
+                return "处理记录未全部删除";
             }
             NoteUndoHead now = NotesUndoSql.Head(conn, plan.Head.Link);
             decimal want = plan.Head.Remain + plan.Back;
             if (now == null || Math.Abs(now.Remain - want) > Tolerance
                 || Math.Abs(now.RemainLocal - (plan.Head.RemainLocal + plan.BackLocal)) > Tolerance)
             {
-                return "票据 " + plan.Head.Code + " 余额 " + (now == null ? "读不到" : ArapWriteoffGate.Money(now.Remain));
+                return "票据 " + plan.Head.Code + " 余额 " + (now == null ? "未能读取" : ArapWriteoffGate.Money(now.Remain));
             }
             if (plan.Bill != null && NotesUndoSql.CountBill(conn, plan.Bill) != 0)
             {
-                return "退回生成的单据 " + plan.Bill.Code + " 没有删掉";
+                return "退回生成的单据 " + plan.Bill.Code + " 未删除";
             }
             return plan.Ranges == null ? null : RangeMismatch(conn, plan, want);
         }

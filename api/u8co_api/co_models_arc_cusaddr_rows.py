@@ -53,7 +53,7 @@ CUSTOMER_ADDRESS_DELETE_HELP = op_doc(
 def _check_add_fields(fields: dict[str, str | bool]) -> None:
     unknown = sorted(set(fields) - set(ADDRESS_VALUE_KEYS))
     if unknown:
-        raise ValueError(f"fields 有不认识的键: {', '.join(unknown)}；可用 {'、'.join(ADDRESS_VALUE_KEYS)}")
+        raise ValueError(f"fields 包含未知键: {', '.join(unknown)}；可用 {'、'.join(ADDRESS_VALUE_KEYS)}")
     if "name" not in fields:
         raise ValueError("fields.name 必填")
     for key, value in fields.items():
@@ -68,7 +68,7 @@ def _check_expect(expect: dict[str, str | bool]) -> None:
         raise ValueError(f"expect 必须给出 {'、'.join(missing)} 的当前值（地址表没有行版本）")
     extra = sorted(set(expect) - set(ADDRESS_VALUE_KEYS))
     if extra:
-        raise ValueError(f"expect 有不认识的键: {', '.join(extra)}；可用 {'、'.join(ADDRESS_VALUE_KEYS)}")
+        raise ValueError(f"expect 包含未知键: {', '.join(extra)}；可用 {'、'.join(ADDRESS_VALUE_KEYS)}")
     for key, value in expect.items():
         check_address_value(key, value, "expect")
 

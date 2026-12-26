@@ -440,7 +440,7 @@ namespace U8Co
             }
             if (miss)
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有按预期回写" + label);
+                throw new BridgeException(409, "u8_rejected", "U8 未按预期回写" + label);
             }
         }
 

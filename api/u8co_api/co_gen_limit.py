@@ -16,7 +16,7 @@ LIMIT_ISSUE = "limit_issue"
 SPLIT_NAMES = ("cwhcode", "cinvcode", "cdepcode", "cprocedurename", "cmanager")
 _LINE = frozenset({"source_line_id", "quantity", "cbatch"})
 SPLIT_BY_HELP = (
-    "只用于材料出库单参照限额领料单：除仓库外还按哪些字段分成多张材料出库单，取 "
+    "仅用于材料出库单参照限额领料单：除仓库外另按指定字段拆分为多张材料出库单，可选 "
     + "、".join(SPLIT_NAMES)
     + "，不重复；省略时只按仓库分"
 )

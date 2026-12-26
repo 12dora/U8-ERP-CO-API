@@ -89,7 +89,7 @@ def _read_cash(run: MgmtRun, body: MgmtCashStockIn) -> tuple[dict[str, FanResult
     plain_params = {key: value for key, value in params.items() if key != "sections"}
     retried = run_mgmt(run.request, body, CASH_PATH, lambda _login: dict(plain_params), old)
     results.update({acc: _only_sections(result, body.wanted()) for acc, result in retried.items()})
-    return results, [f"账套 {acc} 的桥不认识 sections（请先升级桥），已读全部段再筛选" for acc in old]
+    return results, [f"账套 {acc} 的桥不支持 sections（请先升级桥），已读取全部段后筛选" for acc in old]
 
 
 def fetch_cash(run: MgmtRun, body: MgmtCashStockIn) -> tuple[dict[str, dict], dict[str, dict], list[str]]:

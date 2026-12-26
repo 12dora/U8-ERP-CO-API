@@ -202,7 +202,7 @@ namespace U8Co
             IdemMarkRow now = store.Find(conn, ask.Caller, acc, ask.Key);
             if (now == null)
             {
-                throw new InvalidOperationException("幂等台账封存后读不到行");
+                throw new InvalidOperationException("幂等台账封存后未能读取记录");
             }
             return now;
         }

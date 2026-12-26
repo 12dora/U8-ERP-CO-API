@@ -90,7 +90,7 @@ def check_partner_write(archive: str, code: str, fields: dict[str, Any], creatin
     lowered = {tag.lower(): value for tag, value in fields.items()}
     unknown = sorted(tag for tag in lowered if tag not in allowed)
     if unknown:
-        raise ValueError(f"档案 {archive} 不认识字段 " + ", ".join(unknown))
+        raise ValueError(f"档案 {archive} 不支持字段 " + ", ".join(unknown))
     if bank:
         _check_bank(lowered, creating)
     else:

@@ -25,7 +25,7 @@ _LICENSE_SUB = re.compile(r"^[A-Z]{2}\Z")
 _LICENSE_KEYS = ("used", "limit", "full_24h")
 
 ROUTES_HELP = (
-    "按账套分流的桥（U8CO_BRIDGE_ROUTES_FILE），按文件里的顺序各一项。没配分流时省略。"
+    "按账套分流的桥（U8CO_BRIDGE_ROUTES_FILE），按文件中的顺序各一项。未配置分流时省略。"
     "顶层的 ok、version、license* 只描述缺省桥"
 )
 
@@ -57,28 +57,28 @@ def license_detail(value: object) -> dict[str, dict[str, int]] | None:
 _COMPAT_STATES = frozenset(("pending", "ok", "drift", "no_baseline", "unknown"))
 COMPAT_HELP = "缺省桥的兼容性自检摘要：pending、ok、drift、no_baseline 或 unknown，细节用 compat/status。旧版桥不报则省略"
 COMPAT_CHANGES_HELP = "缺省桥自检发现的差异条数（与基线不同的条目总数）。旧版桥不报则省略"
-COMPAT_AT_HELP = "缺省桥最近一次服务器侧探测完成的时间（UTC，ISO 8601）。还没有或旧版桥不报则省略"
+COMPAT_AT_HELP = "缺省桥最近一次服务器侧探测完成的时间（UTC，ISO 8601）。尚无记录或旧版桥未上报时省略"
 _POLICY_STATES = frozenset(("off", "ok", "invalid", "missing", "unknown"))
 WRITE_POLICY_HELP = (
     "缺省桥的写入策略（桥 config.json 的 writePolicyFile）：state 为 off（未配置）、ok、invalid（新内容无效，仍按上一份"
     "有效策略）、missing（文件不存在，写入全部拒绝）。旧版桥不报则省略"
 )
-API_POLICY_HELP = "本服务自己的写入策略（U8CO_WRITE_POLICY_FILE），形状同 write_policy。没配置时省略"
+API_POLICY_HELP = "本服务的写入策略（U8CO_WRITE_POLICY_FILE），形状同 write_policy。未配置时省略"
 
 BRIDGE_HELP = (
     "与缺省桥的连接状态，取值同 /healthz：ok，或 refused（桥可达但拒绝本服务的请求：来源地址、连接密钥或时间不符，"
     "此时其他接口都会失败）。旧版桥不报告签名检查的结论，按 ok"
 )
-API_KEYS_HELP = "调用方密钥文件（U8CO_KEYS_FILE）：ok，或 degraded（文件的新内容无效，仍用上一份）。没配置时省略"
+API_KEYS_HELP = "调用方密钥文件（U8CO_KEYS_FILE）：ok，或 degraded（文件的新内容无效，仍用上一份）。未配置时省略"
 
 
-READ_ONLY_HELP = "缺省桥的只读账套（桥 config.json 的 readOnlyAccounts），这些账套的写路由一律 403。没配或旧版桥不报则省略"
-READ_ONLY_EXC_HELP = "缺省桥的只读例外（readOnlyExceptions）的非机密摘要：账套、操作员或调用系统，以及 open（操作编号）或原有写法的 type、op。没配或旧版桥不报则省略"
+READ_ONLY_HELP = "缺省桥的只读账套（桥 config.json 的 readOnlyAccounts），这些账套的写路由一律 403。未配置或旧版桥未上报时省略"
+READ_ONLY_EXC_HELP = "缺省桥的只读例外（readOnlyExceptions）的非机密摘要：账套、操作员或调用系统，以及 open（操作编号）或原有写法的 type、op。未配置或旧版桥未上报时省略"
 SIMULATED_HELP = "缺省桥是模拟桥（开发用，数据是假的，不连 U8）时为 true。真实桥省略"
 REPLICATED_HELP = "桥的第二级写入总开关（enableReplicatedWrites，缺省 false）；关闭时结账、核算、期初等写入 403。旧版桥不报则省略"
 WEDGED_HELP = "缺省桥「登录状态不是 0」的自愈情况：active、count_24h、last_at、recycles_24h、restarts_24h。旧版桥不报则省略"
-API_READ_ONLY_HELP = "本服务的只读账套（U8CO_READONLY_ACCOUNTS），这些账套的写路由在访问桥之前 403 account_read_only。没配时省略"
-API_READ_ONLY_EXC_HELP = "本服务的只读例外（U8CO_READONLY_EXCEPTIONS）的非机密摘要，字段同 read_only_exceptions。没配时省略"
+API_READ_ONLY_HELP = "本服务的只读账套（U8CO_READONLY_ACCOUNTS），这些账套的写路由在访问桥之前 403 account_read_only。未配置时省略"
+API_READ_ONLY_EXC_HELP = "本服务的只读例外（U8CO_READONLY_EXCEPTIONS）的非机密摘要，字段同 read_only_exceptions。未配置时省略"
 _ACC = re.compile(r"^[0-9]{3}\Z")
 
 
@@ -130,7 +130,7 @@ class CoSameMonthHealth(BaseModel):
 
 class CoWritePolicyHealth(BaseModel):
     model_config = _OUT
-    state: str = Field(description="off、ok、invalid、missing；读不到时 unknown")
+    state: str = Field(description="off、ok、invalid、missing；无法读取时为 unknown")
     version: int | None = Field(None, description="当前有效策略的 version；没有有效策略时为 null")
     loaded_at: str | None = Field(None, description="当前有效策略的加载时间（UTC，ISO 8601）")
     freeze: CoWritePolicyFreeze | None = Field(None, description="冻结情况")
@@ -254,7 +254,7 @@ class CoHealthOut(BaseModel):
     simulated: bool | None = Field(None, description=SIMULATED_HELP)
     license: str | None = Field(
         None,
-        description="U8 许可点数：ok、near（将满）、full（已满）、unknown（读不到）。旧版桥不报则省略",
+        description="U8 许可点数：ok、near（将满）、full（已满）、unknown（无法读取）。旧版桥未上报时省略",
     )
     license_detail: dict[str, dict[str, int]] | None = Field(
         None,

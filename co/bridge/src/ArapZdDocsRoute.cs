@@ -104,7 +104,7 @@ namespace U8Co
             }
             string at = CoRows.Col(hit, "y") + "年" + CoRows.Col(hit, "p") + "期 " + CoRows.Col(hit, "s") + "-" + CoRows.Col(hit, "n");
             string pz = CoRows.Col(hit, "pz");
-            throw ArapVoucherDoc.Refuse("现结发票已有一张没有回写的凭证 " + at + (pz.Length > 0 ? "（外部业务号 " + pz + "）" : "")
+            throw ArapVoucherDoc.Refuse("现结发票已有一张未回写的凭证 " + at + (pz.Length > 0 ? "（外部业务号 " + pz + "）" : "")
                 + "，请先核对并用 arap/voucher/delete 或在 U8 客户端删除后再制单");
         }
 

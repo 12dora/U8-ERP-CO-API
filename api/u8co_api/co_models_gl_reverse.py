@@ -8,7 +8,7 @@ from u8co_api.co_models_dry import DryRunFlag
 from u8co_api.co_models_gl import DATE, PASS, GlKeyIn, Scalar
 
 GL_REVERSE_HELP = (
-    "把一张已记账的总账手工凭证复制成红字凭证（同 U8「冲销凭证」），金额取负，原凭证可跨年度。"
+    "将一张已记账的总账手工凭证复制为红字凭证（同 U8「冲销凭证」），金额取负，原凭证可跨年度。"
     "支持 allow_repeat 分次 / 再次冲销及 entries 部分冲销，voucher_date 所在期间须未结账。"
 )
 
@@ -60,7 +60,7 @@ class GlReversedOut(BaseModel):
     sign: Scalar = Field(None, description="原凭证的类别字")
     no: Scalar = Field(None, description="原凭证号")
     out_no: Scalar = Field(None, description="原凭证的外部业务号（coutno_id），红字凭证的 cblueoutno_id 指向它")
-    out_no_assigned: Scalar = Field(None, description="原凭证原来没有外部业务号、本次照 U8 取号补上时为 true")
+    out_no_assigned: Scalar = Field(None, description="原凭证原无外部业务号、本次按 U8 规则补全时为 true")
 
 
 class GlReverseOut(BaseModel):

@@ -58,7 +58,7 @@ namespace U8Co
             }
             if (!ok)
             {
-                throw new BridgeException(409, "u8_rejected", ArapCo.Said(msg, "U8 没有保存退回生成的" + bill));
+                throw new BridgeException(409, "u8_rejected", ArapCo.Said(msg, "U8 未保存退回生成的" + bill));
             }
         }
 

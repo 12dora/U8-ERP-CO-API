@@ -24,7 +24,7 @@ DISPATCH_EDIT_PINS_HELP = section(
         "发货单修改（vouchers/update）和变更（vouchers/change）的表头另收扩展自定义项 chdefineN（DispatchList_extradefine，"
         "N 为 1–99，不带前导零），列须在账套里存在",
         "字符串（最长 120，且不超过列宽）或有限数值，数值列、日期列（yyyy-MM-dd）按列类型核对",
-        "空串等于没给：不写、不清空；JSON null 不接受",
+        "空串等同于省略：不写入、不清空；不接受 JSON null",
         "与表头其它修改同一事务保存后写入并回读，与请求不同回滚 409；预演同样写入、回读后回滚",
     ),
 )

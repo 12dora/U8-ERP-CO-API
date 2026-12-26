@@ -48,7 +48,7 @@ namespace U8Co
                 string code = Values.Text(ComUtil.Call(bill, "GetNumber", new object[] { doc.OuterXml, take })).Trim();
                 if (code.Length == 0)
                 {
-                    throw new BridgeException(409, "u8_rejected", "U8 没有返回单据号");
+                    throw new BridgeException(409, "u8_rejected", "U8 未返回单据号");
                 }
                 return code;
             }

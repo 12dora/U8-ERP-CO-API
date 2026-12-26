@@ -41,7 +41,7 @@ namespace U8Co
             switch (mod)
             {
                 case 0:
-                    return Has(conn, PuInvoiceSql, to) ? "有日期在本月及以前、还没复核的采购发票，请先复核" : null;
+                    return Has(conn, PuInvoiceSql, to) ? "存在日期在本月及以前且尚未复核的采购发票，请先复核" : null;
                 case 1:
                     return Sale(conn, from, to);
                 case 2:
@@ -150,7 +150,7 @@ namespace U8Co
         // 返回拒绝原因。有数据的月份不到这里，由 PeriodIa 执行结账脚本。存货核算取消结账也用（PeriodReopenChecks）。
         internal static string Busy(object conn, int mod, int year, int period)
         {
-            const string busy = "该月有出入库单据但存货核算还没有记账数据，请先正常单据记账（ia/post）、期末处理（ia/period_end）再结账";
+            const string busy = "该月有出入库单据但存货核算暂无记账数据，请先执行正常单据记账（ia/post）、期末处理（ia/period_end）再结账";
             string from = Day(year, period);
             string to = NextDay(year, period);
             foreach (string table in StockTables)

@@ -186,7 +186,7 @@ namespace U8Co
             {
                 return "档案 " + req.Code + " 的修改结果未知（U8 返回无法识别或回读与修改不一致）";
             }
-            return "U8 返回已保存档案 " + req.Code + "，但回读查不到，结果未知";
+            return "U8 返回已保存档案 " + req.Code + "，但回读未找到，结果未知";
         }
 
         internal static ApiResult Done(ArcReq req, string proc)

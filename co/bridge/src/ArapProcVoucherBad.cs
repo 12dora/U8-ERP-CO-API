@@ -205,8 +205,8 @@ namespace U8Co
             string hz = CoRows.Col(para, "hz");
             string dy = CoRows.Col(para, "dy");
             acct = new string[] { hz, dy };
-            Need(acct[0].Length > 0, "坏账准备参数里没有设置坏账准备科目");
-            Need(style != "9F" || acct[1].Length > 0, "坏账准备参数里没有设置对方科目");
+            Need(acct[0].Length > 0, "坏账准备参数中未设置坏账准备科目");
+            Need(style != "9F" || acct[1].Length > 0, "坏账准备参数中未设置对方科目");
             Leaf(conn, year, acct[0]);
             if (style == "9F")
             {

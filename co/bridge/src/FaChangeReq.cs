@@ -133,7 +133,7 @@ namespace U8Co
             }
             if (currency.Length == 0)
             {
-                throw Bad("给了 exchange_rate 就要给 currency", "exchange_rate");
+                throw Bad("指定 exchange_rate 时须同时提供 currency", "exchange_rate");
             }
             return Plain(rate);
         }

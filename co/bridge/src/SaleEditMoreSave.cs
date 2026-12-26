@@ -147,7 +147,7 @@ namespace U8Co
             if (!Values.Flag(Rows.Scalar(conn, sql, new object[] { inv })))
             {
                 throw new BridgeException(400, "bad_request",
-                    "存货 " + inv + " 没有启用自由项 cfree" + n.ToString(CultureInfo.InvariantCulture));
+                    "存货 " + inv + " 未启用自由项 cfree" + n.ToString(CultureInfo.InvariantCulture));
             }
         }
 

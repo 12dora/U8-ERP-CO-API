@@ -8,7 +8,7 @@ using System.Web.Script.Serialization;
 
 namespace U8Co
 {
-    // 安装程序和管理工具用的命令行：--probe-host、--login-check、--set-access、--diagnose、--compat-report、--errors、--peers、--write-policy、--database。
+    // 安装程序和管理工具用的命令行：--probe-host、--login-check、--set-access、--diagnose、--compat-report、--errors、--peers、--accounts、--write-policy、--database。
     // --json 时标准输出恰好一行纯 ASCII JSON，否则是简短中文。
     // 退出码：0 成功，1 意外错误（命令行写法错误也是 1），2 执行了但结果为否，3 需要管理员身份或无权读写。
     internal static class AdminCli
@@ -20,8 +20,8 @@ namespace U8Co
 
         public static readonly string[] Modes = new string[]
         {
-            "--probe-host", "--login-check", "--set-access", "--diagnose", "--errors", Peers.Mode, WritePolicyCli.Mode, DatabaseCli.Mode,
-            CompatReport.Mode
+            "--probe-host", "--login-check", "--set-access", "--diagnose", "--errors", Peers.Mode, AccountNames.Mode,
+            WritePolicyCli.Mode, DatabaseCli.Mode, CompatReport.Mode
         };
 
         public static bool Owns(string mode)
@@ -37,7 +37,8 @@ namespace U8Co
 
         internal static bool NeedsAdmin(string mode)
         {
-            return mode == "--login-check" || mode == "--set-access" || mode == "--diagnose" || Verbs(mode) != null;
+            return mode == "--login-check" || mode == "--set-access" || mode == "--diagnose"
+                || mode == AccountNames.Mode || Verbs(mode) != null;
         }
 
         public static int Run(BridgeArgs opts)
@@ -74,7 +75,7 @@ namespace U8Co
             }
             catch (UnauthorizedAccessException)
             {
-                return AdminResult.Fail(Denied, "access_denied", "没有权限读写运行目录或目标文件，请以管理员身份运行");
+                return AdminResult.Fail(Denied, "access_denied", "无权限读写运行目录或目标文件，请以管理员身份运行");
             }
             catch (Exception ex)
             {
@@ -98,6 +99,8 @@ namespace U8Co
                     return CompatReport.Run(opts);
                 case Peers.Mode:
                     return Peers.Run(opts);
+                case AccountNames.Mode:
+                    return AccountNames.Run(opts);
                 case WritePolicyCli.Mode:
                     return WritePolicyCli.Run(opts);
                 case DatabaseCli.Mode:
@@ -166,7 +169,7 @@ namespace U8Co
         {
             if (opts.Root == null)
             {
-                throw new AdminRefusal("bad_request", opts.Mode + " 必须用 --root 指定运行目录");
+                throw new AdminRefusal("bad_request", opts.Mode + " 须使用 --root 指定运行目录");
             }
             try
             {
@@ -189,7 +192,7 @@ namespace U8Co
         {
             if (!File.Exists(Paths.ConfigFile))
             {
-                throw new AdminRefusal("config_invalid", "运行目录下没有 config.json");
+                throw new AdminRefusal("config_invalid", "运行目录中未找到 config.json");
             }
             return JsonObject(File.ReadAllText(Paths.ConfigFile, Encoding.UTF8), "config_invalid", "config.json");
         }

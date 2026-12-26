@@ -263,7 +263,7 @@ namespace U8Co
             {
                 return null;
             }
-            return Unknown(key, op, reply.Status == 0 ? "U8 应用服务没有按时回应（" + reply.Error + "），凭证还不是目标状态"
+            return Unknown(key, op, reply.Status == 0 ? "U8 应用服务未按时应答（" + reply.Error + "），凭证还不是目标状态"
                 : "U8 应用服务回应成功，但回读的凭证不是目标状态");
         }
 

@@ -17,7 +17,7 @@ FIELD = "dry_run"
 PLAN_ONLY = frozenset({"/v1/arap/writeoff/auto"})
 OPENAPI_FLAG = "x-u8co-dry-run"
 _SCHEMA_PREFIX = "#/components/schemas/"
-_NOTE = "dry_run 为 true 时返回预演结果 DryRunOut（什么都没有写入）。"
+_NOTE = "dry_run 为 true 时返回预演结果 DryRunOut（不写入任何数据）。"
 
 
 def supports(route) -> bool:
@@ -50,12 +50,12 @@ def take(payload: dict[str, Any], bridge_path: str, headers) -> bool:
 def dry_response(result: dict[str, Any], fields: str | None, compact: bool, keep_null: bool = False) -> dict[str, Any]:
     """预演响应不按路由的正式出参校验，而按 DryRunOut。桥没有按预演执行时写入可能已生效，按 504 处理。"""
     if not isinstance(result, dict) or result.get(FIELD) is not True:
-        raise timeout_error("CO 桥没有按预演执行，写入可能已生效，请核对", "outcome_unknown")
+        raise timeout_error("CO 桥未按预演执行，写入可能已生效，请核对", "outcome_unknown")
     shaped = shape(result, fields, compact)
     try:
         model = DryRunOut.model_validate(shaped)
     except ValidationError as exc:
-        raise bad_gateway("CO 桥的预演响应格式不对", "bad_response") from exc
+        raise bad_gateway("CO 桥的预演响应格式无效", "bad_response") from exc
     return model.model_dump(mode="json", exclude_none=not keep_null, exclude_unset=keep_null)
 
 

@@ -218,7 +218,7 @@ namespace U8Co
             }
             if (id <= 0)
             {
-                throw new BridgeException(409, "u8_rejected", "U8 没有生成" + job.Spec.KindOf().Title);
+                throw new BridgeException(409, "u8_rejected", "U8 未生成" + job.Spec.KindOf().Title);
             }
             string sql = job.Spec.Incoming ? QmSql.ArrUsedSql : QmSql.MoUsedSql;
             for (int i = 0; i < job.Lines.Count; i++)
@@ -228,7 +228,7 @@ namespace U8Co
                 if (!StockUnits.QtySame(now - line.Base, line.Ask.Qty))
                 {
                     throw new BridgeException(409, "u8_rejected",
-                        "U8 没有回写" + (job.Spec.Incoming ? "到货单累计报检数量" : "生产订单累计报检数量"));
+                        "U8 未回写" + (job.Spec.Incoming ? "到货单累计报检数量" : "生产订单累计报检数量"));
                 }
             }
             return id;

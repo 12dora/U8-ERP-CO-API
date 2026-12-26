@@ -50,7 +50,7 @@ namespace U8Co
             string stray = StrayAccount(cfg);
             if (stray != null)
             {
-                list.Add("readOnlyExceptions 里的 " + stray + " 不在 allowedAccounts 里：这个账套的请求仍会被拒绝");
+                list.Add("readOnlyExceptions 中的 " + stray + " 不在 allowedAccounts 中：该账套的请求仍将被拒绝");
             }
         }
 
@@ -66,7 +66,7 @@ namespace U8Co
             bool byCaller = obj.ContainsKey("callers");
             if (hasOperators == byCaller)
             {
-                throw new InvalidOperationException(at + " 必须恰好写 operators 或 callers 之一（两个都写或都不写都不行）");
+                throw new InvalidOperationException(at + " 必须且仅可指定 operators 或 callers 之一");
             }
             ReadOnlyExceptionRule rule = new ReadOnlyExceptionRule();
             rule.Accounts = ExceptionCodes(obj, at, readOnly);

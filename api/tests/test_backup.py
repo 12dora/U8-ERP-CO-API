@@ -95,7 +95,7 @@ def test_unsafe_paths_are_refused(path):
 def test_password_and_tamper(password_file):
     data = _document({"config/u8co-trust.json": ("[]", "U8CO_TRUST_FILE")})
     assert b"u8co-trust" not in data
-    with pytest.raises(bf.BackupError, match="口令不对"):
+    with pytest.raises(bf.BackupError, match="口令不正确"):
         bf.unpack(data, "别的口令-0000000")
     with pytest.raises(bf.BackupError, match="至少"):
         bf.check_password("short")
@@ -280,7 +280,7 @@ def test_unreadable_directory_fails_the_backup(tmp_path, bridge, password_file, 
 
     monkeypatch.setattr(os, "walk", broken)
     assert _run("backup", root, password_file, "--out", str(tmp_path / "b")) == 1
-    assert "目录读不了" in capsys.readouterr().err
+    assert "无法读取目录" in capsys.readouterr().err
 
 
 def test_kept_bridge_url_reaches_the_event_service(tmp_path, bridge, password_file):
@@ -323,7 +323,7 @@ def test_failed_write_puts_everything_back(tmp_path, bridge, password_file, monk
         real(folder, name, into, new)
 
     monkeypatch.setattr(secure_folder.Folder, "move", move)
-    with pytest.raises(setup_dir.SetupError, match="已放回"):
+    with pytest.raises(setup_dir.SetupError, match="已恢复原文件"):
         backup_dir.apply(found, plan.files, plan.settings, plan.removed)
     # 内容、权限和原来的文件本身都回来了。
     assert state() == before

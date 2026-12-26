@@ -136,7 +136,7 @@ namespace U8Co
                 string text = items[i] as string;
                 if (text == null || !valid(text))
                 {
-                    throw BridgeException.BadField(key + "." + Text(i), key + " 的写法不对");
+                    throw BridgeException.BadField(key + "." + Text(i), key + " 格式无效");
                 }
                 if (!list.Contains(text))
                 {

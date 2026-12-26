@@ -49,4 +49,4 @@ def secret_text(path: str, option: str) -> str:
         with open(path, encoding="utf-8-sig") as handle:
             return handle.readline().rstrip("\r\n")
     except (OSError, UnicodeDecodeError):
-        raise SetupError(f"{option} 指定的文件读不到: {path}") from None
+        raise SetupError(f"无法读取 {option} 指定的文件: {path}") from None

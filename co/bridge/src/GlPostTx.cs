@@ -118,7 +118,7 @@ namespace U8Co
             }
             if (missing.Count > 0)
             {
-                throw GlState.Refuse("U8 没有把这些凭证汇总进记账范围，未记账：" + string.Join("；", missing.ToArray()));
+                throw GlState.Refuse("U8 未将这些凭证汇总至记账范围，未记账：" + string.Join("；", missing.ToArray()));
             }
             if (extra > 0)
             {

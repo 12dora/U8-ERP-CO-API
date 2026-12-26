@@ -151,6 +151,7 @@ namespace U8Co
                 {
                     CompatWorker.NoteLogin(conn, item.Acc, item.Year);
                 }
+                AccountNames.NoteLogin(conn);
             }
             catch (Exception)
             {

@@ -27,7 +27,7 @@ namespace U8Co
         public const string Action = "period_close";
         public const string UndoAction = "period_reopen";
         public const string TestOnly = "月末结账只对配置为测试账套的账套开放";
-        const string ThroughHint = "through 只能是 true 或 false，且只能和 action=close 一起用";
+        const string ThroughHint = "through 只能是 true 或 false，且仅可与 action=close 同时使用";
 
         public static PeriodAsk Parse(Dictionary<string, object> body)
         {

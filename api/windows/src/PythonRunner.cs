@@ -114,7 +114,7 @@ namespace U8Co.ServiceHost
                 return true;
             }
             bool sent = _child.SendBreak();
-            _log.Host(sent ? "已请求停止，最多等 " + seconds + " 秒" : "停止请求没有发出，直接结束进程");
+            _log.Host(sent ? "已请求停止，最多等待 " + seconds + " 秒" : "停止请求发送失败，直接结束进程");
             if (sent && _exited.WaitOne(seconds * 1000))
             {
                 return true;

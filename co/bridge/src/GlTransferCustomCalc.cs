@@ -45,7 +45,7 @@ namespace U8Co
                 }
                 if (LineAux(def, i, codes) == null)
                 {
-                    return at + "科目 " + row.Code + " 需要辅助核算，定义和公式都没有给出，桥暂不支持";
+                    return at + "科目 " + row.Code + " 需要辅助核算，定义和公式均未提供，桥暂不支持";
                 }
             }
             return null;

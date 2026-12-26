@@ -63,7 +63,7 @@ namespace U8Co
         {
             if (facts.RegistrationUnread)
             {
-                list.Add(Check("u8_registration", "warn", "U8 登录组件的注册表登记读不出，按缺省位置查找安装目录"));
+                list.Add(Check("u8_registration", "warn", "无法读取 U8 登录组件的注册表信息，按缺省位置查找安装目录"));
             }
             list.Add(Home(facts));
             if (facts.U8Home != null)
@@ -71,18 +71,18 @@ namespace U8Co
                 list.Add(Release(Recognized(facts)));
             }
             list.Add(facts.U8Server != null
-                ? Check("u8_server", "ok", "本机有 U8 应用服务器配置，u8Server 建议填 " + facts.U8Server)
-                : Check("u8_server", "warn", "本机没有 U8 应用服务器配置，请填应用服务器的计算机名或 IP"));
+                ? Check("u8_server", "ok", "本机已配置 U8 应用服务器，u8Server 建议填写 " + facts.U8Server)
+                : Check("u8_server", "warn", "本机未配置 U8 应用服务器，请填写应用服务器的计算机名或 IP"));
             list.Add(facts.LicenseServer != null
                 ? Check("license_server", "ok", "加密服务器 " + facts.LicenseServer)
-                : Check("license_server", "warn", "应用服务器配置里没有读到加密服务器"));
+                : Check("license_server", "warn", "应用服务器配置中未能读取加密服务器"));
             if (facts.ProductsUnread > 0)
             {
-                list.Add(Check("u8_install_records", "warn", facts.ProductsUnread + " 项安装记录读不出，清单不全"));
+                list.Add(Check("u8_install_records", "warn", facts.ProductsUnread + " 项安装记录无法读取，清单不完整"));
             }
             list.Add(facts.Products.Count > 0
                 ? Check("u8_products", "ok", "U8 产品和补丁安装记录 " + facts.Products.Count + " 项")
-                : Check("u8_products", "warn", "没有找到 U8 产品或补丁的安装记录"));
+                : Check("u8_products", "warn", "未找到 U8 产品或补丁的安装记录"));
             list.Add(Signatures(facts));
         }
 
@@ -91,7 +91,7 @@ namespace U8Co
             if (facts.U8Home == null)
             {
                 return Check("u8_home", "fail",
-                    facts.HomeProblem ?? "没有找到 U8 安装目录（目录下应有 EAI\\XML\\RsXml），可用 --u8-home 指定");
+                    facts.HomeProblem ?? "未找到 U8 安装目录（目录下应包含 EAI\\XML\\RsXml），可使用 --u8-home 指定");
             }
             if (facts.OtherHome != null)
             {
@@ -125,7 +125,7 @@ namespace U8Co
             int broken = SigReport.Broken(facts.Signatures).Count;
             return Check("signatures", "warn", broken > 0
                 ? broken + " 个功能的 COM 组件与接口程序不匹配，相关接口可能不可用"
-                : "COM 签名自检没有得出结果，部分功能可能不可用");
+                : "COM 签名自检未返回结果，部分功能可能不可用");
         }
 
         static string Summary(HostFacts facts)
@@ -142,16 +142,16 @@ namespace U8Co
             }
             if (port == 0)
             {
-                return Check("port", "fail", "从 " + ProbeHost.DefaultPort + " 起的端口都被占用");
+                return Check("port", "fail", "自 " + ProbeHost.DefaultPort + " 起的端口均已被占用");
             }
-            return Check("port", "warn", "缺省端口 " + ProbeHost.DefaultPort + " 已被监听，建议用 " + port);
+            return Check("port", "warn", "缺省端口 " + ProbeHost.DefaultPort + " 已被监听，建议使用 " + port);
         }
 
         static Dictionary<string, object> Existing(List<HostBridge> bridges)
         {
             if (bridges.Count == 0)
             {
-                return Check("existing", "ok", "没有已安装的桥服务");
+                return Check("existing", "ok", "尚未安装桥服务");
             }
             StringBuilder names = new StringBuilder();
             foreach (HostBridge bridge in bridges)

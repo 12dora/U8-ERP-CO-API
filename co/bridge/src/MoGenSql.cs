@@ -219,7 +219,7 @@ namespace U8Co
             ask.Since = row == null ? "" : CoRows.Col(row, "t");
             if (ask.Since.Length == 0)
             {
-                throw new BridgeException(500, "internal", "读不到数据库时间");
+                throw new BridgeException(500, "internal", "未能读取数据库时间");
             }
         }
 

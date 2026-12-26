@@ -96,12 +96,12 @@ namespace U8Co
             PeriodMend m = Mend(2025, 12, 2026, 8);
             Expect("period close first open", PeriodGate.Close(m, 6, 2026, 9) == null);
             Expect("period close done", PeriodGate.Close(m, 6, 2026, 8) == "该期间已结账");
-            Expect("period close later", PeriodGate.Close(m, 6, 2026, 10).StartsWith("上一期间还没结账", StringComparison.Ordinal));
+            Expect("period close later", PeriodGate.Close(m, 6, 2026, 10).StartsWith("上一期间尚未结账", StringComparison.Ordinal));
             Expect("period missing", PeriodGate.Missing(m, 2027, 1) != null);
             Expect("period present", PeriodGate.Missing(m, 2026, 12) == null);
             Expect("period reopen last", PeriodGate.Reopen(m, 6, 2026, 8) == null);
             Expect("period reopen earlier", PeriodGate.Reopen(m, 6, 2026, 7) != null);
-            Expect("period reopen open", PeriodGate.Reopen(m, 6, 2026, 9) == "该期间还没结账");
+            Expect("period reopen open", PeriodGate.Reopen(m, 6, 2026, 9) == "该期间尚未结账");
             // 上年 12 期未结账时，本年 1 期不能结账。
             m = Mend(2025, 11, 0, 0);
             Expect("period close prior year", PeriodGate.Close(m, 0, 2026, 1).IndexOf("2025 年 12 期", StringComparison.Ordinal) > 0);

@@ -41,7 +41,7 @@ def test_password_protection_round_trip():
     assert SAMPLE.secret.encode() not in data and b"192.0.2.10" not in data
     with pytest.raises(cf.PasswordRequired):
         cf.loads(data)
-    with pytest.raises(cf.ConnectFileError, match="口令不对"):
+    with pytest.raises(cf.ConnectFileError, match="口令不正确"):
         cf.loads(data, "别的口令")
     found = cf.loads(data, "示例口令")
     assert found.secret == SAMPLE.secret and found.read_only_accounts == ("802",) and found.created_at
