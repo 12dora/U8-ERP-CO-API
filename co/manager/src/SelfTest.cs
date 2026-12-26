@@ -11,7 +11,7 @@ namespace U8CoManager
         {
             Action[] tests = new Action[]
             {
-                QuotesArguments, SplitsImagePath, ReadsLastJsonLine, PairsInstallations, PairsSingleServices, BuildsKeyArguments,
+                QuotesArguments, SplitsImagePath, WritesScriptParameters, ReadsLastJsonLine, PairsInstallations, PairsSingleServices, BuildsKeyArguments,
                 BuildsRotateArguments, BuildsAccessArguments, DescribesAccessChanges, ReadsKeys, ReadsErrors, ReadsChecks, ReadsU8Checks, ProbesConfiguredHome,
                 BuildsAddresses, SummarizesChecks, DescribesErrors, WritesOidc, ReadsOidcResults,
                 ReadsPolicy, GroupsPolicyTypes, KeepsWildcards, EditsPolicyDocument, EditsPolicyTimes, ReadsPolicyInput, GroupsWidening, KeepsPolicyLimits, KeepsUnwritablePolicyReadOnly, BuildsPolicyArguments,
@@ -65,6 +65,12 @@ namespace U8CoManager
             Same(null, CommandLine.Option(args, "--port"));
             args = CommandLine.Split("u8co-bridge.exe\t--root\t\"D:\\数据 1\\u8co\"");
             Same("D:\\数据 1\\u8co", CommandLine.Option(args, "--root"));
+        }
+
+        static void WritesScriptParameters()
+        {
+            IList<string> args = CommandLine.ScriptParameters(new string[] { "-In", "a.u8co-backup", "-PasswordFile", "-", "-Json" });
+            Same("-In a.u8co-backup -PasswordFile:- -Json", string.Join(" ", args));
         }
 
         static void ReadsLastJsonLine()

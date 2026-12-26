@@ -13,7 +13,7 @@ namespace U8CoManager
         {
             string shell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell\\v1.0\\powershell.exe");
             List<string> args = new List<string> { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", Find(script) };
-            args.AddRange(parameters);
+            args.AddRange(CommandLine.ScriptParameters(parameters));
             JsonMap map = CommandRunner.Json(shell, args, input, CommandRunner.LongSeconds, "脚本没有返回结果。如果组策略禁止运行 PowerShell 脚本，请联系系统管理员");
             if (!map.Flag("ok"))
             {

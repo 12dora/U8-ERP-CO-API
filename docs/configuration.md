@@ -2340,6 +2340,8 @@ API 在调桥之前、桥在解密口令之前（登录前）各判定一次；�
 .\set-policy.ps1 -Undo                                              # 换回上一版
 ```
 
+用 `powershell.exe -File` 调用脚本并从标准输入给出内容时，参数写成 `-Policy:-`、`-PasswordFile:-`，中间不留空格：Windows PowerShell 5.1 不接受单独的 `-`。
+
 - 同一台机器上桥和 API 都装了时两份文件内容相同（API 的在它的 `config\write-policy.json`）；只装一个时只改装了的那个。
 - 原来没有启用策略时，脚本先写出策略文件，再写入 `writePolicyFile` / `U8CO_WRITE_POLICY_FILE` 并重启一次服务；之后修改不重启。
 - `-Policy` 的相对路径按执行脚本时的目录解析。
