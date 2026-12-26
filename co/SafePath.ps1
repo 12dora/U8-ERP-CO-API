@@ -338,7 +338,7 @@ function New-PrivateDir([string]$Path) {
     $acl = New-ClosedAcl (Get-PrivateGrants) $true
     $info = New-Object System.IO.DirectoryInfo $Path
     # 带权限建目录的方法在 .NET Framework 上属于 DirectoryInfo，在 PowerShell 7 上是扩展方法。
-    if ($PSVersionTable.PSVersion.Major -ge 6) { [System.IO.FileSystemAclExtensions]::Create($info, $acl) }
+    if ($PSVersionTable.PSVersion.Major -ge 6) { ([type]"System.IO.FileSystemAclExtensions")::Create($info, $acl) }
     else { $info.Create($acl) }
     Assert-NoReparse $Path
     $owner = Get-OwnerSid $Path

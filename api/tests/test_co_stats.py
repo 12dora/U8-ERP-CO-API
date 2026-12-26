@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
@@ -309,7 +310,8 @@ def test_candidates_window_is_exactly_days_of_hours(tmp_path: Path) -> None:
 
 
 def test_queries_leave_the_database_as_it_is(tmp_path: Path) -> None:
-    folder = tmp_path / "a b?#%"
+    # Windows 的路径不能有问号。
+    folder = tmp_path / ("a b#%" if os.name == "nt" else "a b?#%")
     folder.mkdir()
     path = folder / "stats.db"
     recorder = _recorder(path)

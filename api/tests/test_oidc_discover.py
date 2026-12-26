@@ -73,7 +73,7 @@ _CERT = ssl.SSLCertVerificationError(1, "certificate verify failed")
         (urllib.error.HTTPError(DOCUMENT_URL, 404, "Not Found", None, None), "not_provider"),
         (b"<html>", "not_provider"),
         (b"[]", "not_provider"),
-        (b"x" * (256 * 1024 + 1), "not_provider"),
+        pytest.param(b"x" * (256 * 1024 + 1), "not_provider", id="too-long"),
         ({"issuer": ISS}, "not_provider"),
         ({**DOCUMENT, "jwks_uri": "http://idp.example.com/jwks"}, "not_provider"),
         ({**DOCUMENT, "issuer": "https://other.example.com"}, "issuer_mismatch"),

@@ -85,6 +85,8 @@ function Add-Ucrt {
 }
 
 function Invoke-Uv([string[]]$Arguments) {
+    # 检查脚本输出中文，系统代码页不是中文时也要能写出。
+    $env:PYTHONUTF8 = "1"
     & uv @Arguments
     if ($LASTEXITCODE -ne 0) { throw ("uv " + $Arguments[0] + " 失败，退出码 " + $LASTEXITCODE) }
 }

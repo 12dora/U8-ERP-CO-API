@@ -108,6 +108,8 @@ def test_health_status_is_a_signed_request_with_the_client_name(monkeypatch: pyt
         (b'{"auth":"no"}', None),
         (json.dumps({"pad": "x" * 70000, "auth": False}).encode(), False),
     ),
+    # 用例名会写进环境变量，Windows 上不能超过 32767 个字符。
+    ids=("accepted", "refused", "not-a-flag", "long-body"),
 )
 def test_health_status_reads_auth(monkeypatch: pytest.MonkeyPatch, body: bytes, auth: object) -> None:
     assert _bridge_with(monkeypatch, _Conn(body=body)).health_status().auth is auth

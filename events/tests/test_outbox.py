@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import multiprocessing
 import os
+import sys
 import threading
 from pathlib import Path
 
@@ -90,7 +91,7 @@ def test_killed_between_publish_and_mark_sent_resends(tmp_path):
     path = tmp_path / "s.sqlite3"
     sink = tmp_path / "sink.txt"
     ids = _seed(path, 3)
-    proc = multiprocessing.get_context("fork").Process(target=_publish_then_die, args=(str(path), str(sink)))
+    proc = multiprocessing.get_context("fork" if sys.platform != "win32" else "spawn").Process(target=_publish_then_die, args=(str(path), str(sink)))
     proc.start()
     proc.join(30)
     assert proc.exitcode == 9

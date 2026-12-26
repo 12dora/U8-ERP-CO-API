@@ -35,7 +35,8 @@ def test_explicit_not_found_is_proof() -> None:
         (_LOAD, 403, _body(code="not_found")),
         (_LOAD, 200, b'{"ok": true}'),
         ("/u8co/v1/vouchers/list", 404, _body(code="not_found", message="单据不存在")),
-        (_LOAD, 404, _body(code="not_found", message="x" * 70000)),
+        # 用例名会写进环境变量，Windows 上不能超过 32767 个字符。
+        pytest.param(_LOAD, 404, _body(code="not_found", message="x" * 70000), id="too-long"),
     ],
 )
 def test_other_answers_are_not_proof(path: str, status: int, raw: bytes) -> None:

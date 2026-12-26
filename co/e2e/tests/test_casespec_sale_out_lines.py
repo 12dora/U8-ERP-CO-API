@@ -44,6 +44,8 @@ def _run(op, client: _Replay, sql: _Sql) -> tuple[str, str]:
 class RegistryTests(unittest.TestCase):
     def test_registered_exclusive_and_sharded(self) -> None:
         names = known_names()
+        if not _SHARDS.is_file():
+            self.skipTest("没有私有 shards.json")
         shards = json.loads(_SHARDS.read_text(encoding="utf-8"))
         placed = shards["lanes"]["prod1"] + shards["lanes"]["prod4"]
         for spec in m.sale_out_lines_cases():

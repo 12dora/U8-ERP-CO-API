@@ -188,6 +188,7 @@ def test_a_failed_write_leaves_the_old_file(run, monkeypatch) -> None:
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(secure_files.os, "replace", fail)
+    monkeypatch.setattr(secure_files, "_win_replace", fail)
     assert _code(run(*BASIC, code=1)) == "file_error"
     assert run.path.read_bytes() == before
     assert not [item for item in run.path.parent.iterdir() if item.name.startswith(".u8co-stage-")]

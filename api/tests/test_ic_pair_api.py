@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="回归工具只在 Linux 上运行")
+
 _ROOT = Path(__file__).resolve().parents[2]
 _MAP = {
     "groups": [

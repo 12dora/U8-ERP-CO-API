@@ -253,11 +253,18 @@ def test_failed_replacement_keeps_the_old_pair(tmp_path, monkeypatch, capsys) ->
 
     def locked(source, target, **folders) -> None:
         # 证书换新这一步失败：私钥此时已经换过。
-        if str(target).endswith("out.crt") and str(source) == "new":
+        if str(target).endswith("out.crt") and os.path.basename(str(source)) == "new":
             raise PermissionError(13, "locked")
         real(source, target, **folders)
 
+    def locked_win(temp: str, target: str) -> None:
+        if target.endswith("out.crt") and temp.endswith("new"):
+            raise PermissionError(13, "locked")
+        real_win(temp, target)
+
+    real_win = secure_files._win_replace
     monkeypatch.setattr(os, "replace", locked)
+    monkeypatch.setattr(secure_files, "_win_replace", locked_win)
     assert _import(tmp_path, _pfx(tmp_path, "")) == 1
     assert "写入失败" in capsys.readouterr().err
     assert {name: (tmp_path / name).read_bytes() for name in before} == before
