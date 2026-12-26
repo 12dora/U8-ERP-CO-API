@@ -140,7 +140,7 @@ namespace U8CoManager
                 }
                 catch (System.ServiceProcess.TimeoutException)
                 {
-                    throw new ToolException(name + " 没有在规定时间内完成启停，请稍后刷新查看状态。");
+                    throw new ToolException(name + " 未在规定时间内完成启停，请稍后刷新查看状态。");
                 }
                 catch (InvalidOperationException ex)
                 {

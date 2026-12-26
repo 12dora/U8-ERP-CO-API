@@ -100,7 +100,7 @@ namespace U8CoManager
         {
             Check();
             return MaintenanceJson.Backup(JsonMap.Parse("{\"backup\":{\"created_at\":\"2026-01-10T02:00:00Z\",\"computer\":\"APPHOST\",\"parts\":["
-                + "{\"name\":\"bridge\",\"version\":\"0.2.0\",\"files\":[\"a\",\"b\",\"c\"]},{\"name\":\"api\",\"version\":\"0.2.0\",\"files\":[\"a\",\"b\",\"c\",\"d\",\"e\"]}]},"
+                + "{\"name\":\"bridge\",\"version\":\"" + Release + "\",\"files\":[\"a\",\"b\",\"c\"]},{\"name\":\"api\",\"version\":\"" + Release + "\",\"files\":[\"a\",\"b\",\"c\",\"d\",\"e\"]}]},"
                 + "\"differences\":[" + (SameBackup ? "" : "{\"name\":\"u8Server\",\"backup\":\"APPHOST\",\"present\":\"APPHOST2\"},{\"name\":\"U8CO_API_PORT\",\"backup\":\"18090\",\"present\":\"18091\"}") + "],\"widening\":["
                 + (WiderBackup ? "\"账套 803 加入可访问名单（只读）\",\"调用方密钥 app-b（0123456789abcdef）换回备份里的值，换发前的旧密钥重新可用\",\"API 服务的防火墙放行地址增加：192.0.2.20\"" : "") + "]}"));
         }

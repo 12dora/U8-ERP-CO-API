@@ -74,6 +74,11 @@ namespace U8CoManager
     /// <summary>一套安装的全部外部命令。界面只经这里动系统。</summary>
     public sealed class Backend
     {
+        public Backend()
+        {
+            AccountNames = new AccountNames();
+        }
+
         public Installation Installation { get; set; }
         public IServiceControl Services { get; set; }
         public IKeyCommands Keys { get; set; }
@@ -87,6 +92,7 @@ namespace U8CoManager
         public IDatabaseCommands Database { get; set; }
         public IApiCaller Caller { get; set; }
         public IEventsCommands Events { get; set; }
+        public AccountNames AccountNames { get; set; }
     }
 
     public interface IBackendSource

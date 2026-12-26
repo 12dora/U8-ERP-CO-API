@@ -45,7 +45,8 @@ namespace U8CoManager
         static void OffersEventsPage()
         {
             Same("概览 事件推送 诊断", PageTitles(new Sample { Bridge = false, Api = false, Events = true }));
-            Same("False", PageTitles(new Sample()).Contains("事件推送").ToString());
+            Same("True", PageTitles(new Sample()).Contains("事件推送").ToString());
+            Same("False", PageTitles(new Sample { Events = false }).Contains("事件推送").ToString());
         }
 
         static string PageTitles(Sample sample)
@@ -86,11 +87,11 @@ namespace U8CoManager
 
         static void DescribesEventsState()
         {
-            Same("Good|正常|没有等待发送的事件。", State("{'outbox_size':0,'problems':[]}"));
+            Same("Good|正常|暂无等待发送的事件。", State("{'outbox_size':0,'problems':[]}"));
             Same("Neutral|等待发送|有 2 个事件等待发送。", State("{'outbox_size':2}"));
             Same("Bad|推送失败|接收方拒绝了请求（状态码 401）。有 2 个事件等待发送。",
                 State("{'outbox_size':2,'problems':['出箱首条事件 ab（seq 1）已连续发布失败 5 次：PublishError: HTTP 推送失败：状态码 401']}"));
-            Same("Warn|需要处理|服务报告了问题，见下面「最近的错误」。", State("{'problems':['线程 poller 已退出']}"));
+            Same("Warn|需要处理|服务报告了异常，详见下方「最近的错误」。", State("{'problems':['线程 poller 已退出']}"));
             Same("已停止", EventTexts.State(RunState.Stopped, new EventReport()).Name);
             Same("状态未知", EventTexts.State(RunState.Running, new EventReport { Failure = "x" }).Name);
         }
@@ -103,7 +104,7 @@ namespace U8CoManager
         static void ChecksLiveReport()
         {
             Same("有|读状态失败: X", Live("{\"outbox_size\":0,\"problems\":[]}", "") + "|" + Live("{\"ok\":false,\"problems\":[\"读状态失败: X\"]}", ""));
-            Same("服务在运行，但状态地址没有应答|b", Live("\n", "") + "|" + Live("", "a\nb\n"));
+            Same("服务正在运行，但状态地址无应答|b", Live("\n", "") + "|" + Live("", "a\nb\n"));
             Same("True|True", Live("{\"status\":\"ok\"}", "").Contains("其他程序") + "|" + Live("<html>", "").Contains("其他程序"));
         }
 
@@ -128,8 +129,8 @@ namespace U8CoManager
 
         static void ReadsTestExitCodes()
         {
-            Same("已送达|True", Tested(0) + "|" + Tested(1).StartsWith("没有送达：", StringComparison.Ordinal));
-            Same("未知 接收方可能已经收到：接收方没有应答就断开了连接。请在接收方核对。", Tested(7));
+            Same("已送达|True", Tested(0) + "|" + Tested(1).StartsWith("未送达：", StringComparison.Ordinal));
+            Same("未知 接收方可能已收到：接收方未应答即断开连接。请在接收方核对。", Tested(7));
             Same("未知 测试事件 a：HTTP 推送失败：RemoteDisconnected", Tested(2));
         }
 
@@ -146,7 +147,7 @@ namespace U8CoManager
         {
             ShellViewModel shell = new ShellViewModel(new Sample { Events = true }, new SampleJobs(), new SampleDesktop());
             shell.Show<EventsViewModel>().AskRemove("802");
-            Same("True", ((ConfirmDialog)shell.Dialog).Text.Contains("等待中的事件保留在状态库中，重新添加账套后继续发送。").ToString());
+            Same("True", ((ConfirmDialog)shell.Dialog).Text.Contains("等待中的事件保留在状态库中；").ToString());
         }
 
         static void MarksStoredReport()
@@ -183,10 +184,10 @@ namespace U8CoManager
             List<KeyValuePair<string, string>> lines = EventTexts.Blocked(report);
             Same("账套 801，销售订单 DEMO-001，审核", lines[0].Value);
             Same(EventTexts.Time(new DateTime(2026, 1, 15, 2, 20, 0, DateTimeKind.Utc)), lines[1].Value);
-            Same("True|True", lines[2].Value.Contains("端口") + "|" + lines[3].Value.StartsWith("后面还有 2 个事件", StringComparison.Ordinal));
+            Same("True|True", lines[2].Value.Contains("端口") + "|" + lines[3].Value.StartsWith("后续仍有 2 个事件", StringComparison.Ordinal));
             report.PushError = null;
             Same("0", EventTexts.Blocked(report).Count.ToString());
-            Same("没有送达：不能连接接收方。", EventTexts.Undelivered("测试事件 a 未送达：HTTP 推送失败：OSError").Substring(0, 13));
+            Same("未送达：无法连接接收方。", EventTexts.Undelivered("测试事件 a 未送达：HTTP 推送失败：OSError").Substring(0, 12));
             Same("Redis 不可用", EventTexts.Reason("RedisUnavailable: Redis 不可用"));
         }
 
@@ -223,7 +224,7 @@ namespace U8CoManager
 
         static void KeepsSecretWithItsInstallation()
         {
-            Same("无|签名密钥已更换，接收方要换用新密钥。服务已重新启动。", Replaced(false));
+            Same("无|签名密钥已更换，接收方须更新为新密钥。服务已重新启动。", Replaced(false));
             Same("无|无", Replaced(true));
         }
 
@@ -281,7 +282,7 @@ namespace U8CoManager
             EventAccountDialog dialog = (EventAccountDialog)shell.Dialog;
             dialog.Login.Account = "801";
             dialog.AcceptCommand.Execute(null);
-            Same("True", dialog.Error.Contains("已经在推送").ToString());
+            Same("True", dialog.Error.Contains("已在推送列表中").ToString());
             dialog.Login.Account = "803";
             dialog.Login.Operator = "op001";
             dialog.Login.Password = "x";

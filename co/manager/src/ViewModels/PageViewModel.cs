@@ -121,7 +121,7 @@ namespace U8CoManager
         {
             if (Backend == null)
             {
-                Status = new PageStatus("Service", "本机没有安装接口服务", "请先运行安装程序，安装 U8 连接服务、API 服务或事件推送服务。");
+                Status = new PageStatus("Service", "本机未安装接口服务", "请先运行安装程序，安装 U8 连接服务、API 服务或事件推送服务。");
                 return;
             }
             Backend asked = Backend;
@@ -140,9 +140,24 @@ namespace U8CoManager
 
         protected abstract Task Load();
 
+        /// <summary>页面内容显示之后另行读取账套名称，读到后调用 show。读取慢或失败不影响页面。</summary>
+        protected async Task LoadNames(Action show)
+        {
+            Backend backend = Backend;
+            await Shell.Jobs.Run<object>(delegate
+            {
+                backend.AccountNames.Refresh();
+                return null;
+            });
+            if (backend == Backend)
+            {
+                show();
+            }
+        }
+
         protected PageStatus Failed(Exception ex)
         {
-            return new PageStatus("Error", "没有读取成功", Message(ex)) { ActionText = "重试", Action = Refresh };
+            return new PageStatus("Error", "读取失败", Message(ex)) { ActionText = "重试", Action = Refresh };
         }
 
         protected static PageStatus Loading()
@@ -211,7 +226,7 @@ namespace U8CoManager
 
         public static string Message(Exception ex)
         {
-            return ex is ToolException ? ex.Message : "操作没有完成：" + ex.Message;
+            return ex is ToolException ? ex.Message : "操作未完成：" + ex.Message;
         }
 
         /// <summary>界面事件启动的任务，任务自己处理全部错误。</summary>

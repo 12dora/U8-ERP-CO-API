@@ -6,21 +6,25 @@
   <!-- 颜色、字体、间距、图标和控件样式都在本文件。 -->
 
   <!-- 颜色 -->
-  <SolidColorBrush x:Key="Accent" Color="#0F5FB4"/>
-  <SolidColorBrush x:Key="AccentHover" Color="#0C519A"/>
-  <SolidColorBrush x:Key="AccentPressed" Color="#0A4380"/>
-  <SolidColorBrush x:Key="AccentSoft" Color="#E6F0FA"/>
-  <SolidColorBrush x:Key="Text1" Color="#1B1B1B"/>
-  <SolidColorBrush x:Key="Text2" Color="#5C5C5C"/>
-  <SolidColorBrush x:Key="Text3" Color="#9A9A9A"/>
-  <SolidColorBrush x:Key="Back" Color="#F3F3F3"/>
+  <!-- Brand、BrandShade 取自 Logo，只用于标识和当前位置；按钮、勾选等操作用 Accent，文字按钮用 Link，危险操作用 Bad。 -->
+  <SolidColorBrush x:Key="Brand" Color="#E0141E"/>
+  <SolidColorBrush x:Key="BrandShade" Color="#FFB9BC"/>
+  <SolidColorBrush x:Key="Link" Color="#2A5298"/>
+  <SolidColorBrush x:Key="Accent" Color="#263248"/>
+  <SolidColorBrush x:Key="AccentHover" Color="#35435E"/>
+  <SolidColorBrush x:Key="AccentPressed" Color="#1A2336"/>
+  <SolidColorBrush x:Key="AccentSoft" Color="#E8EBF1"/>
+  <SolidColorBrush x:Key="Text1" Color="#1B2233"/>
+  <SolidColorBrush x:Key="Text2" Color="#5A6375"/>
+  <SolidColorBrush x:Key="Text3" Color="#98A0AE"/>
+  <SolidColorBrush x:Key="Back" Color="#F4F5F8"/>
   <SolidColorBrush x:Key="Surface" Color="#FFFFFF"/>
-  <SolidColorBrush x:Key="SurfaceHover" Color="#F6F6F6"/>
-  <SolidColorBrush x:Key="SurfacePressed" Color="#EDEDED"/>
-  <SolidColorBrush x:Key="NavHover" Color="#E9E9E9"/>
-  <SolidColorBrush x:Key="Line" Color="#E4E4E4"/>
-  <SolidColorBrush x:Key="ControlLine" Color="#C4C4C4"/>
-  <SolidColorBrush x:Key="ControlLineHover" Color="#8F8F8F"/>
+  <SolidColorBrush x:Key="SurfaceHover" Color="#F7F8FA"/>
+  <SolidColorBrush x:Key="SurfacePressed" Color="#ECEEF2"/>
+  <SolidColorBrush x:Key="NavHover" Color="#E7EAF0"/>
+  <SolidColorBrush x:Key="Line" Color="#E2E5EB"/>
+  <SolidColorBrush x:Key="ControlLine" Color="#C1C7D2"/>
+  <SolidColorBrush x:Key="ControlLineHover" Color="#8A93A4"/>
   <SolidColorBrush x:Key="Good" Color="#107C10"/>
   <SolidColorBrush x:Key="GoodSoft" Color="#EAF5EA"/>
   <SolidColorBrush x:Key="Warn" Color="#9A5B00"/>
@@ -29,7 +33,7 @@
   <SolidColorBrush x:Key="BadHover" Color="#A32418"/>
   <SolidColorBrush x:Key="BadPressed" Color="#881D13"/>
   <SolidColorBrush x:Key="BadSoft" Color="#FCEEEC"/>
-  <SolidColorBrush x:Key="NeutralDot" Color="#8A8A8A"/>
+  <SolidColorBrush x:Key="NeutralDot" Color="#8A92A1"/>
   <SolidColorBrush x:Key="Shade" Color="#66000000"/>
 
   <!-- 字体与尺寸 -->
@@ -73,13 +77,30 @@
   <Geometry x:Key="Icon.Send">M2,7.5 L14,2.5 L10.5,13.5 L7.5,9 Z M7.5,9 L14,2.5</Geometry>
   <Geometry x:Key="Icon.Down">M4,6 L8,10 L12,6</Geometry>
 
-  <!-- 程序图标：接口插头与插座，32×32 -->
+  <!-- 程序图标：docs/images/brand/u8-api-icon.svg 的图形，512×512。小于 32 像素时用不带「API」的 AppIconSmall。 -->
+  <DrawingGroup x:Key="LogoU8">
+    <GeometryDrawing Geometry="M22,0 V143 A75,75 0 0 0 172,143 V0"><GeometryDrawing.Pen><Pen Brush="{StaticResource Surface}" Thickness="44"/></GeometryDrawing.Pen></GeometryDrawing>
+    <GeometryDrawing Geometry="M364,63 C364,86 342,96 308,112 C270,130 240,140 240,169"><GeometryDrawing.Pen><Pen Brush="{StaticResource BrandShade}" Thickness="44"/></GeometryDrawing.Pen></GeometryDrawing>
+    <GeometryDrawing Geometry="M364,64 C364,38 340,22 308,22 C276,22 252,38 252,64 C252,86 274,96 308,112 C346,130 376,140 376,168 C376,198 348,218 308,218 C268,218 240,198 240,168"><GeometryDrawing.Pen><Pen Brush="{StaticResource Surface}" Thickness="44"/></GeometryDrawing.Pen></GeometryDrawing>
+  </DrawingGroup>
   <DrawingImage x:Key="AppIcon">
     <DrawingImage.Drawing>
       <DrawingGroup>
-        <GeometryDrawing Brush="{StaticResource Accent}"><GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,32,32" RadiusX="6" RadiusY="6"/></GeometryDrawing.Geometry></GeometryDrawing>
-        <GeometryDrawing Brush="White" Geometry="M8,9 H13 V12 H17 V14.5 H13 V17.5 H17 V20 H13 V23 H8 A2,2 0 0 1 6,21 V11 A2,2 0 0 1 8,9 Z"/>
-        <GeometryDrawing Brush="White" Geometry="M19,9 H24 A2,2 0 0 1 26,11 V21 A2,2 0 0 1 24,23 H19 Z"/>
+        <GeometryDrawing Brush="{StaticResource Brand}"><GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,512,512" RadiusX="112" RadiusY="112"/></GeometryDrawing.Geometry></GeometryDrawing>
+        <DrawingGroup Transform="0.9,0,0,0.9,77,98"><StaticResource ResourceKey="LogoU8"/></DrawingGroup>
+        <DrawingGroup Transform="0.362,0,0,0.362,174,352">
+          <GeometryDrawing Brush="{StaticResource Surface}" Geometry="M0,240 L78,0 H122 L200,240 H153 L137,188 H63 L47,240 Z M77.5,146 H122.5 L100,77 Z"/>
+          <GeometryDrawing Brush="{StaticResource Surface}" Geometry="M214,0 H306 A77,77 0 0 1 306,154 H258 V240 H214 Z M258,42 V112 H304 A35,35 0 0 0 304,42 Z"/>
+          <GeometryDrawing Brush="{StaticResource Surface}" Geometry="M409,0 H453 V240 H409 Z"/>
+        </DrawingGroup>
+      </DrawingGroup>
+    </DrawingImage.Drawing>
+  </DrawingImage>
+  <DrawingImage x:Key="AppIconSmall">
+    <DrawingImage.Drawing>
+      <DrawingGroup>
+        <GeometryDrawing Brush="{StaticResource Brand}"><GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,512,512" RadiusX="96" RadiusY="96"/></GeometryDrawing.Geometry></GeometryDrawing>
+        <DrawingGroup Transform="1.07,0,0,1.07,43,125"><StaticResource ResourceKey="LogoU8"/></DrawingGroup>
       </DrawingGroup>
     </DrawingImage.Drawing>
   </DrawingImage>
@@ -106,6 +127,20 @@
   <Style x:Key="Heading" TargetType="TextBlock" BasedOn="{StaticResource Body}">
     <Setter Property="FontWeight" Value="SemiBold"/>
   </Style>
+
+  <!-- 表格的账套列：账套号在上，名称在下；名称未知时只有账套号 -->
+  <DataTemplate x:Key="AccountCell">
+    <StackPanel Background="Transparent">
+      <TextBlock Style="{StaticResource Body}" Text="{Binding Account}"/>
+      <TextBlock Text="{Binding AccountName}" ToolTip="{Binding AccountName}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0">
+        <TextBlock.Style>
+          <Style TargetType="TextBlock" BasedOn="{StaticResource Small}">
+            <Style.Triggers><DataTrigger Binding="{Binding AccountName}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+          </Style>
+        </TextBlock.Style>
+      </TextBlock>
+    </StackPanel>
+  </DataTemplate>
 
   <Style x:Key="FocusRing">
     <Setter Property="Control.Template">
@@ -195,7 +230,7 @@
   <Style x:Key="LinkButton" TargetType="Button" BasedOn="{StaticResource ButtonBase}">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>
-    <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+    <Setter Property="Foreground" Value="{StaticResource Link}"/>
     <Setter Property="MinWidth" Value="0"/>
     <Setter Property="Height" Value="28"/>
     <Setter Property="Padding" Value="8,0"/>
@@ -350,7 +385,7 @@
         <ControlTemplate TargetType="RadioButton">
           <Grid Background="Transparent">
             <ContentPresenter VerticalAlignment="Center"/>
-            <Border x:Name="L" Height="2" VerticalAlignment="Bottom" Background="{StaticResource Accent}" Visibility="Hidden"/>
+            <Border x:Name="L" Height="2" VerticalAlignment="Bottom" Background="{StaticResource Brand}" Visibility="Hidden"/>
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Text1}"/></Trigger>
@@ -398,10 +433,10 @@
               <ToggleButton.Template>
                 <ControlTemplate TargetType="ToggleButton">
                   <StackPanel Orientation="Horizontal" Background="Transparent">
-                    <local:Icon x:Name="A" Kind="Down" Width="12" Height="12" Foreground="{StaticResource Accent}" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                    <local:Icon x:Name="A" Kind="Down" Width="12" Height="12" Foreground="{StaticResource Link}" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
                       <local:Icon.RenderTransform><RotateTransform Angle="-90"/></local:Icon.RenderTransform>
                     </local:Icon>
-                    <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Accent}" Margin="8,0,0,0" Text="{Binding Header, RelativeSource={RelativeSource AncestorType=Expander}}"/>
+                    <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Link}" Margin="8,0,0,0" Text="{Binding Header, RelativeSource={RelativeSource AncestorType=Expander}}"/>
                   </StackPanel>
                   <ControlTemplate.Triggers>
                     <Trigger Property="IsChecked" Value="True"><Setter TargetName="A" Property="RenderTransform"><Setter.Value><RotateTransform Angle="0"/></Setter.Value></Setter></Trigger>
@@ -747,7 +782,7 @@
         <ControlTemplate TargetType="ListBoxItem">
           <Grid Background="Transparent">
             <Border x:Name="B" CornerRadius="{StaticResource Radius}"/>
-            <Border x:Name="L" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" Background="{StaticResource Accent}" Visibility="Hidden"/>
+            <Border x:Name="L" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" Background="{StaticResource Brand}" Visibility="Hidden"/>
             <StackPanel Orientation="Horizontal" Margin="14,0">
               <local:Icon x:Name="I" Kind="{Binding Icon}" Width="17" Height="17" VerticalAlignment="Center" Foreground="{StaticResource Text2}"/>
               <TextBlock Text="{Binding Title}" Margin="12,0,0,0" VerticalAlignment="Center"/>
@@ -758,7 +793,7 @@
             <Trigger Property="IsSelected" Value="True">
               <Setter TargetName="B" Property="Background" Value="{StaticResource NavHover}"/>
               <Setter TargetName="L" Property="Visibility" Value="Visible"/>
-              <Setter TargetName="I" Property="Foreground" Value="{StaticResource Accent}"/>
+              <Setter TargetName="I" Property="Foreground" Value="{StaticResource Brand}"/>
               <Setter Property="FontWeight" Value="SemiBold"/>
             </Trigger>
           </ControlTemplate.Triggers>

@@ -12,15 +12,20 @@ namespace U8CoManager
 
         public static string[] Describe(AccessSettings before, AccessSettings after)
         {
+            return Describe(before, after, null);
+        }
+
+        public static string[] Describe(AccessSettings before, AccessSettings after, AccountNames names)
+        {
             List<string> lines = new List<string>();
             if (before == null)
             {
                 return lines.ToArray();
             }
-            Accounts(before, after, lines);
+            Accounts(before, after, names, lines);
             if (before.Network != after.Network)
             {
-                lines.Add(after.Network ? "API 服务允许其他计算机访问" : "API 服务只允许本机访问");
+                lines.Add(after.Network ? "API 服务允许其他计算机访问" : "API 服务仅允许本机访问");
             }
             Clients(before.ApiClients, after.ApiClients, "API 服务", lines);
             Clients(before.BridgeClients, after.BridgeClients, "U8 连接服务", lines);
@@ -57,19 +62,20 @@ namespace U8CoManager
             return modes;
         }
 
-        static void Accounts(AccessSettings before, AccessSettings after, List<string> lines)
+        static void Accounts(AccessSettings before, AccessSettings after, AccountNames names, List<string> lines)
         {
             Dictionary<string, bool> old = Modes(before);
             foreach (AccountAccess item in after.Accounts)
             {
+                string label = Label(names, item.Account);
                 bool was;
                 if (!old.TryGetValue(item.Account, out was))
                 {
-                    lines.Add("开放账套 " + item.Account + "（" + Mode(item.ReadOnly) + "）");
+                    lines.Add("开放账套 " + label + "（" + Mode(item.ReadOnly) + "）");
                 }
                 else if (was != item.ReadOnly)
                 {
-                    lines.Add("账套 " + item.Account + " 由" + Mode(was) + "改为" + Mode(item.ReadOnly));
+                    lines.Add("账套 " + label + " 由" + Mode(was) + "改为" + Mode(item.ReadOnly));
                 }
                 old.Remove(item.Account);
             }
@@ -77,9 +83,14 @@ namespace U8CoManager
             {
                 if (old.ContainsKey(item.Account))
                 {
-                    lines.Add("不再开放账套 " + item.Account);
+                    lines.Add("不再开放账套 " + Label(names, item.Account));
                 }
             }
+        }
+
+        static string Label(AccountNames names, string account)
+        {
+            return names == null ? account : names.Label(account);
         }
 
         static string Permission(string mode)

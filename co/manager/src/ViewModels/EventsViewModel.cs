@@ -9,16 +9,18 @@ namespace U8CoManager
     /// <summary>事件推送页的一个账套。</summary>
     public sealed class EventAccountRow
     {
-        public EventAccountRow(EventsViewModel page, EventAccount account, EventReport report)
+        public EventAccountRow(EventsViewModel page, EventAccount account, EventReport report, AccountNames names)
         {
             DateTime read;
-            Account = account.Account;
-            Operator = account.Operator ?? "没有读取到";
-            bool known = report.LastRead.TryGetValue(Account ?? "", out read);
-            LastRead = known ? EventTexts.Time(read) : "还没有";
-            SetState(report.Errors.Exists(delegate(EventError x) { return x.Account == Account; }), known, report.LiveFailure == null);
+            string code = account.Account;
+            Account = code;
+            AccountName = names.Name(code);
+            Operator = account.Operator ?? "未能读取";
+            bool known = report.LastRead.TryGetValue(code ?? "", out read);
+            LastRead = known ? EventTexts.Time(read) : "暂无";
+            SetState(report.Errors.Exists(delegate(EventError x) { return x.Account == code; }), known, report.LiveFailure == null);
             Password = new Command(delegate { page.AskPassword(account); }, delegate { return page.Idle; });
-            Remove = new Command(delegate { page.AskRemove(Account); }, delegate { return page.Idle && page.Accounts.Count > 1; });
+            Remove = new Command(delegate { page.AskRemove(code); }, delegate { return page.Idle && page.Accounts.Count > 1; });
         }
 
         void SetState(bool failing, bool known, bool live)
@@ -28,6 +30,9 @@ namespace U8CoManager
         }
 
         public string Account { get; private set; }
+
+        /// <summary>未知时为 null。</summary>
+        public string AccountName { get; private set; }
         public string Operator { get; private set; }
         public string LastRead { get; private set; }
         public Level Level { get; private set; }
@@ -126,7 +131,7 @@ namespace U8CoManager
 
         public string TestText
         {
-            get { return _testing ? "正在发送，等待接收方应答" : Result == null ? "向推送地址发一个 type 为 test 的事件，不影响等待中的事件" : Result.Text; }
+            get { return _testing ? "正在发送，等待接收方应答" : Result == null ? "向推送地址发送一个 type 为 test 的事件，不影响等待中的事件" : Result.Text; }
         }
 
         public string TestState
@@ -156,7 +161,7 @@ namespace U8CoManager
 
         public string NoErrorsText
         {
-            get { return Data.Report.Failure == null ? "没有读取错误。" : "没有读取到服务状态：" + Data.Report.Failure; }
+            get { return Data.Report.Failure == null ? "无读取错误。" : "未能读取服务状态：" + Data.Report.Failure; }
         }
 
         public override bool Offered(Installation installation)
@@ -203,8 +208,18 @@ namespace U8CoManager
             }
             _shown = asked;
             _data = read;
-            _accounts = read.Settings.Accounts.ConvertAll<EventAccountRow>(delegate(EventAccount x) { return new EventAccountRow(this, x, read.Report); });
             Status = null;
+            ShowAccounts();
+            Forget(LoadNames(ShowAccounts));
+        }
+
+        void ShowAccounts()
+        {
+            Snapshot data = _data;
+            if (data != null)
+            {
+                _accounts = data.Settings.Accounts.ConvertAll<EventAccountRow>(delegate(EventAccount x) { return new EventAccountRow(this, x, data.Report, Backend.AccountNames); });
+            }
             Shown();
         }
 
@@ -319,15 +334,15 @@ namespace U8CoManager
         void AskNewSecret()
         {
             Shell.Open(new ConfirmDialog(Shell, "更换签名密钥", "更换并重新启动",
-                "生成新的签名密钥并重新启动事件推送服务，原密钥立即失效。接收方必须同时换用新密钥，换好之前会拒绝收到的事件。这期间的事件会保留并自动重发，不会丢失。",
+                "生成新的签名密钥并重新启动事件推送服务，原密钥立即失效。接收方须同步更新为新密钥，更新完成前将拒绝收到的事件。此期间的事件将保留并持续重试，不会丢失。",
                 delegate { Forget(ReplaceSecret()); }) { Danger = true });
         }
 
         async Task ReplaceSecret()
         {
-            if (await Apply("正在更换签名密钥并重新启动服务", delegate(IEventsCommands events) { return events.NewSecret(); }, "签名密钥已更换，接收方要换用新密钥。"))
+            if (await Apply("正在更换签名密钥并重新启动服务", delegate(IEventsCommands events) { return events.NewSecret(); }, "签名密钥已更换，接收方须更新为新密钥。"))
             {
-                Notice = new Notice(Notice.Level, Notice.Text) { ActionText = "显示新密钥…", Action = ShowSecret };
+                Notice = new Notice(Notice.Level, Notice.Text) { ActionText = "显示新密钥", Action = ShowSecret };
             }
         }
 
@@ -335,24 +350,25 @@ namespace U8CoManager
         {
             Backend backend = Backend;
             Shell.Open(new EventAccountDialog(Shell, backend.Events, Data.Settings.Accounts,
-                delegate(EventChange change, string account) { Forget(Saved(backend, change, "账套 " + account + " 已添加。")); }));
+                delegate(EventChange change, string account) { Forget(Saved(backend, change, "账套 " + backend.AccountNames.Label(account) + " 已添加。")); }));
         }
 
         public void AskPassword(EventAccount account)
         {
             Backend backend = Backend;
             Shell.Open(new EventAccountDialog(Shell, backend.Events, account,
-                delegate(EventChange change, string code) { Forget(Saved(backend, change, "账套 " + code + " 的操作员和密码已保存。")); }));
+                delegate(EventChange change, string code) { Forget(Saved(backend, change, "账套 " + backend.AccountNames.Label(code) + " 的操作员和密码已保存。")); }));
         }
 
         public void AskRemove(string account)
         {
-            Shell.Open(new ConfirmDialog(Shell, "移除账套 " + account, "移除并重新启动",
-                "不再读取这个账套的变化，并删除保存的操作员和密码。等待中的事件保留在状态库中，重新添加账套后继续发送。以后再次添加时，从移除时的位置接着推送。",
+            string label = Backend.AccountNames.Label(account);
+            Shell.Open(new ConfirmDialog(Shell, "移除账套 " + label, "移除并重新启动",
+                "停止读取该账套的数据变更，并删除已保存的操作员和密码。等待中的事件保留在状态库中；重新添加账套后，从移除时的位置继续推送。",
                 delegate
                 {
-                    Forget(Apply("正在移除账套 " + account + " 并重新启动服务", delegate(IEventsCommands events) { return events.RemoveAccount(account); },
-                        "账套 " + account + " 已移除。"));
+                    Forget(Apply("正在移除账套 " + label + " 并重新启动服务", delegate(IEventsCommands events) { return events.RemoveAccount(account); },
+                        "账套 " + label + " 已移除。"));
                 }) { Danger = true });
         }
 

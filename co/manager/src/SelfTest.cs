@@ -22,7 +22,8 @@ namespace U8CoManager
                 ReadsRootSwitchInAnyCase, KeepsTestForItsSettings, DropsOutdatedTestOnPage, DropsRestartForOtherInstallation,
                 PairsEvents, OffersEventsPage, BuildsEventsArguments, ReadsEventsSettings, DescribesEventsState, DescribesBlockedEvent, MergesEventErrors,
                 KeepsSecretWithItsInstallation, RejectsKnownEventAccount, ReadsWindowArguments, ChecksLiveReport, MarksStoredReport, ShowsOnlyOrigin, DescribesScriptResult,
-                ShowsSecretOnRequest, ShowsOnlyLatestEvents, DropsEventTestOfOtherSettings, ReadsListenerSwitch, ReadsTestExitCodes, PrefersStructuredHead, KeepsWaitingEventsOnRemove
+                ShowsSecretOnRequest, ShowsOnlyLatestEvents, DropsEventTestOfOtherSettings, ReadsListenerSwitch, ReadsTestExitCodes, PrefersStructuredHead, KeepsWaitingEventsOnRemove,
+                ReadsAccountNames, DescribesAccessChangesWithNames, ShowsAccountNamesOnPages
             };
             int failed = 0;
             foreach (Action test in tests)

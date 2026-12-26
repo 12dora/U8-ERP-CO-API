@@ -38,7 +38,7 @@ namespace U8CoManager
 
         public string Text
         {
-            get { return Kind == ServiceKind.Bridge ? "登录 U8 并执行读写" : Kind == ServiceKind.Api ? "接收业务系统的调用" : "把 U8 单据的变化推送到接收地址"; }
+            get { return Kind == ServiceKind.Bridge ? "登录 U8 并执行读写" : Kind == ServiceKind.Api ? "接收业务系统的调用" : "将 U8 单据变更推送至接收地址"; }
         }
 
         public bool Stopped
@@ -118,7 +118,7 @@ namespace U8CoManager
             CopyAddress = Command.With(delegate(object text)
             {
                 Notice = Shell.Desktop.Copy(text as string)
-                    ? new Notice(Level.Good, "地址已复制。") : new Notice(Level.Warn, "没有复制成功，请重试。");
+                    ? new Notice(Level.Good, "地址已复制。") : new Notice(Level.Warn, "复制失败，请重试。");
             });
         }
 
@@ -147,7 +147,7 @@ namespace U8CoManager
         /// <summary>没有错误时显示的一句话。</summary>
         public string NoErrorsText
         {
-            get { return _data.ErrorsFailed ?? "最近没有错误。"; }
+            get { return _data.ErrorsFailed ?? "暂无错误记录。"; }
         }
 
         /// <summary>有供业务系统调用的服务，显示「开始使用」和连接情况。</summary>
@@ -287,7 +287,7 @@ namespace U8CoManager
             }
             catch (Exception ex)
             {
-                data.ErrorsFailed = "没有读取到错误记录：" + ex.Message;
+                data.ErrorsFailed = "未能读取错误记录：" + ex.Message;
             }
         }
 
@@ -313,9 +313,9 @@ namespace U8CoManager
         {
             if (kind == ServiceKind.Events)
             {
-                return "停止后不再推送事件；再次启动后，从停止的位置接着读取和推送。";
+                return "停止后不再推送事件；再次启动后，将从停止位置继续读取和推送。";
             }
-            return kind == ServiceKind.Bridge ? "停止后，业务系统不能再通过接口读写 U8；U8 客户端不受影响。" : "停止后，所有业务系统的调用都会失败。";
+            return kind == ServiceKind.Bridge ? "停止后，业务系统不能再通过接口读写 U8；U8 客户端不受影响。" : "停止后，所有业务系统调用将失败。";
         }
     }
 }

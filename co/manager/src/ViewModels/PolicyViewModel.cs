@@ -11,14 +11,17 @@ namespace U8CoManager
         readonly PolicyAccount _account;
         readonly bool _windowOpen;
 
-        public PolicyRow(PolicyViewModel page, PolicyView view, PolicyAccount account)
+        public PolicyRow(PolicyViewModel page, PolicyView view, PolicyAccount account, AccountNames names)
         {
             _account = account;
+            AccountName = names.Name(account.Account);
             _windowOpen = view.WindowOpen;
             Allowed = PolicyGrants.Summary(view, account);
             Edit = new Command(delegate { page.AskEdit(account); }, delegate { return !page.Shell.Busy && !view.ReadOnly; });
         }
 
+        /// <summary>未知时为 null。</summary>
+        public string AccountName { get; private set; }
         public string Allowed { get; private set; }
         public ICommand Edit { get; private set; }
 
@@ -114,7 +117,7 @@ namespace U8CoManager
             get
             {
                 return _view == null || !_view.ReadOnly ? null
-                    : new Notice(Level.Warn, "规则文件中有位数过多的数字，本页只能查看；修改规则文件后，用 set-policy.ps1 -Policy <文件> 保存。");
+                    : new Notice(Level.Warn, "规则文件中有位数过多的数字，本页仅可查看；修改规则文件后，使用 set-policy.ps1 -Policy <文件> 保存。");
             }
         }
 
@@ -164,8 +167,18 @@ namespace U8CoManager
                 return;
             }
             _view = view;
-            _rows = view.Accounts.ConvertAll(delegate(PolicyAccount x) { return new PolicyRow(this, view, x); });
             Status = Empty(view);
+            ShowRows();
+            Forget(LoadNames(ShowRows));
+        }
+
+        void ShowRows()
+        {
+            PolicyView view = _view;
+            if (view != null)
+            {
+                _rows = view.Accounts.ConvertAll(delegate(PolicyAccount x) { return new PolicyRow(this, view, x, Backend.AccountNames); });
+            }
             Shown();
         }
 
@@ -179,14 +192,14 @@ namespace U8CoManager
             Func<bool> idle = delegate { return !Shell.Busy; };
             if (view.State == PolicyState.Off)
             {
-                return new PageStatus("Lock", "没有启用写入规则", "写入现在只受账套的只读设置限制。启用后，可以按账套指定允许的单据、操作和上限。")
+                return new PageStatus("Lock", "未启用写入规则", "当前写入仅受账套的只读设置限制。启用后，可按账套指定允许的单据、操作和上限。")
                 {
                     ActionText = "启用写入规则", Primary = true, Action = new Command(AskEnable, idle)
                 };
             }
             if (view.State == PolicyState.Invalid)
             {
-                return new PageStatus("Error", "写入规则不能使用，所有写入都被拒绝", view.Error)
+                return new PageStatus("Error", "写入规则无效，已拒绝全部写入", view.Error)
                 {
                     ActionText = view.HasPrevious ? "撤销上次修改" : "重新建立规则",
                     Action = view.HasPrevious ? Undo : new Command(delegate { Forget(Try(delegate { return Review(view, "重新建立写入规则", PolicyDocument.Open); })); }, idle)
@@ -197,8 +210,8 @@ namespace U8CoManager
 
         void AskEnable()
         {
-            Shell.Open(new ConfirmDialog(Shell, "启用写入规则", "启用并重新启动", "启用时保持现状：现在能写入的账套仍可写入全部单据，之后再逐个账套设置。"
-                + "接口服务会重新启动一次，期间调用会失败；以后修改规则不再需要重新启动。", delegate { Forget(Try(Enable)); }));
+            Shell.Open(new ConfirmDialog(Shell, "启用写入规则", "启用并重新启动", "启用时保持现状：当前可写入的账套仍可写入全部单据，后续可逐个账套调整。"
+                + "接口服务将重新启动一次，期间调用会失败；后续修改规则无需重新启动。", delegate { Forget(Try(Enable)); }));
         }
 
         // 目录里留有以前的规则文件时，启用会和它比较；比它放宽的内容要先确认。
@@ -252,7 +265,7 @@ namespace U8CoManager
             IList<PolicyChange> changes = await Shell.Jobs.Run(delegate { return policy.Check(document); });
             if (changes.Count == 0)
             {
-                throw new ToolException("没有需要保存的改动。");
+                throw new ToolException("规则未变更，无需保存。");
             }
             Shell.Open(new PolicyReviewDialog(Shell, title, view, changes, save));
         }
@@ -273,7 +286,7 @@ namespace U8CoManager
 
         Task AskUnlisted()
         {
-            return Try(delegate { return Reviewer()("确认没有单独设置的账套", PolicyDocument.Unlisted(_view.Document, !_view.UnlistedAllow)); });
+            return Try(delegate { return Reviewer()("确认未单独设置的账套", PolicyDocument.Unlisted(_view.Document, !_view.UnlistedAllow)); });
         }
 
         async Task Try(Func<Task> work)

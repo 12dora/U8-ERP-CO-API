@@ -69,6 +69,9 @@ namespace U8CoManager
     public sealed partial class Sample : IBackendSource, IServiceControl, IKeyCommands, IBridgeCommands, IApiInfo, IAccessCommands, IOidcCommands,
         IPolicyCommands, IUsageCommands, IMaintenance
     {
+        /// <summary>示例中各服务的版本，与本工具相同。</summary>
+        public static readonly string Release = typeof(Sample).Assembly.GetName().Version.ToString(3);
+
         public bool Bridge = true;
         public bool Api = true;
         public bool Several;
@@ -79,6 +82,8 @@ namespace U8CoManager
         public bool Empty;
         public bool Network = true;
         public bool NoCertificate;
+        public bool NoAccountNames;
+        public bool LongAccountName;
         public string Fail;
         public string StartError;
         public Level Checks = Level.Warn;
@@ -108,7 +113,22 @@ namespace U8CoManager
             return new Backend
             {
                 Installation = installation, Services = this, Keys = this, Bridge = this, Api = this, Access = this, Oidc = this, Policy = this,
-                Usage = this, Maintenance = this, Database = this, Caller = this, Events = this
+                Usage = this, Maintenance = this, Database = this, Caller = this, Events = this,
+                AccountNames = new AccountNames(ReadAccountNames)
+            };
+        }
+
+        Dictionary<string, string> ReadAccountNames()
+        {
+            if (NoAccountNames || (!Bridge && !Api))
+            {
+                return null;
+            }
+            return new Dictionary<string, string>
+            {
+                { "801", LongAccountName ? "示例精密制造与供应链综合服务集团股份有限公司华东区域智能装备研发与生产基地分公司" : "示例制造有限公司" },
+                { "802", "示例商贸有限公司" },
+                { "803", "示例科技有限公司" }
             };
         }
 
@@ -125,13 +145,13 @@ namespace U8CoManager
             Check();
             if (kind == ServiceKind.Bridge && BridgeStopped)
             {
-                return new ServiceStatus { State = RunState.Stopped, Version = "0.2.0" };
+                return new ServiceStatus { State = RunState.Stopped, Version = Release };
             }
             if (kind == ServiceKind.Events && EventsStopped)
             {
                 return new ServiceStatus { State = RunState.Stopped, Version = "0.3.0" };
             }
-            return new ServiceStatus { State = RunState.Running, Healthy = !(kind == ServiceKind.Bridge && BridgeSick), Version = "0.2.0" };
+            return new ServiceStatus { State = RunState.Running, Healthy = !(kind == ServiceKind.Bridge && BridgeSick), Version = Release };
         }
 
         public void Start(ServiceKind kind)
@@ -231,7 +251,7 @@ namespace U8CoManager
             Check();
             if (NoCertificate)
             {
-                return new ListenInfo { Address = "http://192.0.2.20:18090", Certificate = "未配置，密钥会明文传输", CertificateLevel = Level.Bad };
+                return new ListenInfo { Address = "http://192.0.2.20:18090", Certificate = "未配置，密钥将明文传输", CertificateLevel = Level.Bad };
             }
             return Network
                 ? new ListenInfo { Address = "https://192.0.2.20:18090", Certificate = "有效期至 2027-01-01", CertificateLevel = Level.Good }
@@ -289,12 +309,12 @@ namespace U8CoManager
 
         IList<CheckItem> IBridgeCommands.CheckConfig()
         {
-            return new CheckItem[] { new CheckItem("配置文件", Level.Good, "可以使用") };
+            return new CheckItem[] { new CheckItem("配置文件", Level.Good, "可用") };
         }
 
         IList<CheckItem> IApiInfo.CheckConfig()
         {
-            return new CheckItem[] { new CheckItem("配置文件", Level.Good, "可以使用") };
+            return new CheckItem[] { new CheckItem("配置文件", Level.Good, "可用") };
         }
 
         public IList<CheckItem> CheckComponents()

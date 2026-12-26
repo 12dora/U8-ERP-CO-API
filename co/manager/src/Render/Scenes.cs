@@ -15,15 +15,6 @@ namespace U8CoManager
 
     public static class Scenes
     {
-        const int Overview = 0;
-        const int Keys = 1;
-        public const int Oidc = 2;
-        const int Access = 3;
-        public const int Policy = 4;
-        public const int Usage = 5;
-        public const int Diagnostics = 6;
-        public const int Database = 7;
-
         public static List<Scene> All()
         {
             List<Scene> list = new List<Scene>();
@@ -44,7 +35,18 @@ namespace U8CoManager
             return list;
         }
 
-        public static void Add(List<Scene> list, string name, int page, Sample sample, Action<ShellViewModel, SampleJobs> then)
+        /// <summary>按视图模型类型查找导航中的页面；不存在时直接失败，避免画错页。</summary>
+        public static T Page<T>(ShellViewModel shell) where T : PageViewModel
+        {
+            T found = (T)Array.Find(shell.Pages, delegate(PageViewModel x) { return x is T; });
+            if (found == null)
+            {
+                throw new InvalidOperationException("页面不在当前安装的导航中：" + typeof(T).Name);
+            }
+            return found;
+        }
+
+        public static void Add<T>(List<Scene> list, string name, Sample sample, Action<ShellViewModel, SampleJobs> then) where T : PageViewModel
         {
             list.Add(new Scene
             {
@@ -53,7 +55,7 @@ namespace U8CoManager
                 {
                     SampleJobs jobs = new SampleJobs();
                     ShellViewModel shell = new ShellViewModel(sample, jobs, new SampleDesktop());
-                    shell.Page = shell.Pages[page];
+                    shell.Page = Page<T>(shell);
                     if (then != null)
                     {
                         then(shell, jobs);
@@ -63,14 +65,14 @@ namespace U8CoManager
             });
         }
 
-        public static void AddBottom(List<Scene> list, string name, int page, Sample sample)
+        public static void AddBottom<T>(List<Scene> list, string name, Sample sample) where T : PageViewModel
         {
-            Add(list, name, page, sample, null);
+            Add<T>(list, name, sample, null);
             list[list.Count - 1].Bottom = true;
         }
 
         // 打开页面之前就停住，画「正在读取」。
-        public static void AddLoading(List<Scene> list, string name, int page)
+        public static void AddLoading<T>(List<Scene> list, string name) where T : PageViewModel
         {
             list.Add(new Scene
             {
@@ -78,7 +80,7 @@ namespace U8CoManager
                 Build = delegate
                 {
                     ShellViewModel shell = new ShellViewModel(new Sample(), new SampleJobs { Hold = true }, new SampleDesktop());
-                    shell.Page = shell.Pages[page];
+                    shell.Page = Page<T>(shell);
                     return shell;
                 }
             });
@@ -86,10 +88,10 @@ namespace U8CoManager
 
         static void OverviewScenes(List<Scene> list)
         {
-            Add(list, "overview-normal", Overview, new Sample(), null);
-            Add(list, "overview-stopped", Overview, new Sample { BridgeStopped = true, StartError = "config.json 的 allowedClients 不是有效的 IP 地址。" }, null);
-            Add(list, "overview-unhealthy", Overview, new Sample { BridgeSick = true, Empty = true }, null);
-            Add(list, "overview-busy", Overview, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
+            Add<OverviewViewModel>(list, "overview-normal", new Sample(), null);
+            Add<OverviewViewModel>(list, "overview-stopped", new Sample { BridgeStopped = true, StartError = "config.json 的 allowedClients 不是有效的 IP 地址。" }, null);
+            Add<OverviewViewModel>(list, "overview-unhealthy", new Sample { BridgeSick = true, Empty = true }, null);
+            Add<OverviewViewModel>(list, "overview-busy", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 jobs.Hold = true;
                 Service(shell, 0).Restart.Execute(null);
@@ -99,36 +101,36 @@ namespace U8CoManager
                     shell.Tick();
                 }
             });
-            Add(list, "overview-done", Overview, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
+            Add<OverviewViewModel>(list, "overview-done", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 Service(shell, 0).Restart.Execute(null);
                 shell.Dialog.AcceptCommand.Execute(null);
             });
-            Add(list, "overview-bridge-only", Overview, new Sample { Api = false, Empty = true }, null);
-            Add(list, "overview-api-only", Overview, new Sample { Bridge = false }, null);
-            Add(list, "overview-requirement", Overview, new Sample { LacksFramework = true, BridgeStopped = true }, null);
-            Add(list, "overview-paused", Overview, new Sample { PausedAll = true }, null);
-            Add(list, "overview-several", Overview, new Sample { Several = true }, null);
-            Add(list, "overview-none", Overview, new Sample { NoInstallation = true }, null);
-            Add(list, "overview-error", Overview, new Sample { Fail = "没有读取服务状态的权限。请以管理员身份运行本工具。" }, null);
-            AddLoading(list, "overview-loading", Overview);
-            Add(list, "dialog-stop", Overview, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Service(shell, 0).Stop.Execute(null); });
+            Add<OverviewViewModel>(list, "overview-bridge-only", new Sample { Api = false, Events = false, Empty = true }, null);
+            Add<OverviewViewModel>(list, "overview-api-only", new Sample { Bridge = false, Events = false }, null);
+            Add<OverviewViewModel>(list, "overview-requirement", new Sample { LacksFramework = true, BridgeStopped = true }, null);
+            Add<OverviewViewModel>(list, "overview-paused", new Sample { PausedAll = true }, null);
+            Add<OverviewViewModel>(list, "overview-several", new Sample { Several = true }, null);
+            Add<OverviewViewModel>(list, "overview-none", new Sample { NoInstallation = true }, null);
+            Add<OverviewViewModel>(list, "overview-error", new Sample { Fail = "没有读取服务状态的权限。请以管理员身份运行本工具。" }, null);
+            AddLoading<OverviewViewModel>(list, "overview-loading");
+            Add<OverviewViewModel>(list, "dialog-stop", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Service(shell, 0).Stop.Execute(null); });
         }
 
         static ServiceRow Service(ShellViewModel shell, int index)
         {
-            return ((OverviewViewModel)shell.Pages[Overview]).Services[index];
+            return Page<OverviewViewModel>(shell).Services[index];
         }
 
         static void KeyScenes(List<Scene> list)
         {
-            Add(list, "keys-normal", Keys, new Sample(), null);
-            Add(list, "keys-no-usage", Keys, new Sample { StatsOff = true }, null);
-            Add(list, "keys-empty", Keys, new Sample { Empty = true }, null);
-            Add(list, "keys-error", Keys, new Sample { Fail = "密钥文件正在被其他程序使用，请稍后重试。" }, null);
-            Add(list, "keys-bridge-only", Keys, new Sample { Api = false }, null);
-            AddLoading(list, "keys-loading", Keys);
-            Add(list, "keys-done", Keys, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
+            Add<KeysViewModel>(list, "keys-normal", new Sample(), null);
+            Add<KeysViewModel>(list, "keys-no-usage", new Sample { StatsOff = true }, null);
+            Add<KeysViewModel>(list, "keys-empty", new Sample { Empty = true }, null);
+            Add<KeysViewModel>(list, "keys-error", new Sample { Fail = "密钥文件正在被其他程序使用，请稍后重试。" }, null);
+            Add<KeysViewModel>(list, "keys-bridge-only", new Sample { Api = false, Events = false }, null);
+            AddLoading<KeysViewModel>(list, "keys-loading");
+            Add<KeysViewModel>(list, "keys-done", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 Row(shell, 2).Toggle.Execute(null);
             });
@@ -136,8 +138,8 @@ namespace U8CoManager
 
         static void KeyDialogs(List<Scene> list)
         {
-            Add(list, "dialog-create", Keys, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Create(shell); });
-            Add(list, "dialog-create-more", Keys, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
+            Add<KeysViewModel>(list, "dialog-create", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Create(shell); });
+            Add<KeysViewModel>(list, "dialog-create-more", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 CreateKeyDialog dialog = Create(shell);
                 dialog.Request.Name = "app-a";
@@ -145,53 +147,55 @@ namespace U8CoManager
                 dialog.Request.Accounts = "801,802";
                 dialog.More = true;
             });
-            Add(list, "dialog-create-error", Keys, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
+            Add<KeysViewModel>(list, "dialog-create-error", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 CreateKeyDialog dialog = Create(shell);
                 dialog.Request.Name = "示例应用";
                 dialog.AcceptCommand.Execute(null);
             });
-            Add(list, "dialog-token", Keys, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
+            Add<KeysViewModel>(list, "dialog-token", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 shell.Open(new TokenDialog(shell, new Sample().Token("app-a")));
             });
-            Add(list, "dialog-rotate", Keys, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Row(shell, 1).Rotate.Execute(null); });
-            Add(list, "dialog-disable", Keys, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Row(shell, 0).Toggle.Execute(null); });
-            Add(list, "dialog-delete", Keys, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Row(shell, 0).Delete.Execute(null); });
+            Add<KeysViewModel>(list, "dialog-rotate", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Row(shell, 1).Rotate.Execute(null); });
+            Add<KeysViewModel>(list, "dialog-disable", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Row(shell, 0).Toggle.Execute(null); });
+            Add<KeysViewModel>(list, "dialog-delete", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Row(shell, 0).Delete.Execute(null); });
         }
 
         static KeyRow Row(ShellViewModel shell, int index)
         {
-            return ((KeysViewModel)shell.Pages[Keys]).Keys[index];
+            return Page<KeysViewModel>(shell).Keys[index];
         }
 
         static CreateKeyDialog Create(ShellViewModel shell)
         {
-            ((KeysViewModel)shell.Pages[Keys]).Create.Execute(null);
+            Page<KeysViewModel>(shell).Create.Execute(null);
             return (CreateKeyDialog)shell.Dialog;
         }
 
         static void AccessScenes(List<Scene> list)
         {
-            Add(list, "access-normal", Access, new Sample(), null);
-            Add(list, "access-local", Access, new Sample { Network = false }, null);
-            Add(list, "access-empty", Access, new Sample { Empty = true }, null);
-            Add(list, "access-bridge-only", Access, new Sample { Api = false }, null);
-            Add(list, "access-api-only", Access, new Sample { Bridge = false }, null);
-            Add(list, "access-error", Access, new Sample { Fail = "config.json 不是有效的 JSON，请先修复该文件。" }, null);
-            AddLoading(list, "access-loading", Access);
-            Add(list, "access-changed", Access, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Edit(shell); });
-            Add(list, "dialog-save-access", Access, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Edit(shell).Save.Execute(null); });
-            Add(list, "dialog-add-account", Access, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
+            Add<AccessViewModel>(list, "access-normal", new Sample(), null);
+            Add<AccessViewModel>(list, "access-no-names", new Sample { NoAccountNames = true }, null);
+            Add<AccessViewModel>(list, "access-long-name", new Sample { LongAccountName = true }, null);
+            Add<AccessViewModel>(list, "access-local", new Sample { Network = false }, null);
+            Add<AccessViewModel>(list, "access-empty", new Sample { Empty = true }, null);
+            Add<AccessViewModel>(list, "access-bridge-only", new Sample { Api = false, Events = false }, null);
+            Add<AccessViewModel>(list, "access-api-only", new Sample { Bridge = false, Events = false }, null);
+            Add<AccessViewModel>(list, "access-error", new Sample { Fail = "config.json 不是有效的 JSON，请先修复该文件。" }, null);
+            AddLoading<AccessViewModel>(list, "access-loading");
+            Add<AccessViewModel>(list, "access-changed", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Edit(shell); });
+            Add<AccessViewModel>(list, "dialog-save-access", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Edit(shell).Save.Execute(null); });
+            Add<AccessViewModel>(list, "dialog-add-account", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 ((AccessViewModel)shell.Page).AddAccount.Execute(null);
             });
-            Add(list, "dialog-add-client", Access, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
+            Add<AccessViewModel>(list, "dialog-add-client", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 ((AccessViewModel)shell.Page).ApiClients.Add.Execute(null);
             });
             Sample failing = new Sample();
-            Add(list, "access-save-failed", Access, failing, delegate(ShellViewModel shell, SampleJobs jobs)
+            Add<AccessViewModel>(list, "access-save-failed", failing, delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 Edit(shell).Save.Execute(null);
                 failing.Fail = "192.0.2.300 不是有效的 IP 地址。设置没有改动。";
@@ -202,24 +206,24 @@ namespace U8CoManager
 
         static void AccessDialogScenes(List<Scene> list)
         {
-            Add(list, "access-no-certificate", Access, new Sample { NoCertificate = true }, null);
-            Add(list, "dialog-certificate", Access, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Certificate(shell); });
-            Add(list, "dialog-certificate-read", Access, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
+            Add<AccessViewModel>(list, "access-no-certificate", new Sample { NoCertificate = true }, null);
+            Add<AccessViewModel>(list, "dialog-certificate", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Certificate(shell); });
+            Add<AccessViewModel>(list, "dialog-certificate-read", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 Certificate(shell).AcceptCommand.Execute(null);
             });
             Sample failing = new Sample();
-            Add(list, "dialog-certificate-error", Access, failing, delegate(ShellViewModel shell, SampleJobs jobs)
+            Add<AccessViewModel>(list, "dialog-certificate-error", failing, delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 failing.Fail = "证书密码不正确，或文件不是 PFX 证书。";
                 Certificate(shell).AcceptCommand.Execute(null);
                 failing.Fail = null;
             });
-            Add(list, "dialog-connection", Access, new Sample { Api = false }, delegate(ShellViewModel shell, SampleJobs jobs)
+            Add<AccessViewModel>(list, "dialog-connection", new Sample { Api = false, Events = false }, delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 ((AccessViewModel)shell.Page).ExportConnection.Execute(null);
             });
-            Add(list, "access-connection-done", Access, new Sample { Api = false }, delegate(ShellViewModel shell, SampleJobs jobs)
+            Add<AccessViewModel>(list, "access-connection-done", new Sample { Api = false, Events = false }, delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 ((AccessViewModel)shell.Page).Export(new ConnectionRequest { Client = "192.0.2.10", File = "C:\\Temp\\u8co.u8co-connect" });
             });
@@ -244,33 +248,33 @@ namespace U8CoManager
 
         static void DiagnosticScenes(List<Scene> list)
         {
-            Add(list, "diagnostics-normal", Diagnostics, new Sample(), null);
-            Add(list, "diagnostics-good", Diagnostics, new Sample { Checks = Level.Good }, RunAll);
-            Add(list, "diagnostics-warn", Diagnostics, new Sample(), RunAll);
-            Add(list, "diagnostics-bad", Diagnostics, new Sample { Checks = Level.Bad }, RunAll);
-            Add(list, "diagnostics-api-only", Diagnostics, new Sample { Bridge = false }, null);
-            Add(list, "diagnostics-running", Diagnostics, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
+            Add<DiagnosticsViewModel>(list, "diagnostics-normal", new Sample(), null);
+            Add<DiagnosticsViewModel>(list, "diagnostics-good", new Sample { Checks = Level.Good }, RunAll);
+            Add<DiagnosticsViewModel>(list, "diagnostics-warn", new Sample(), RunAll);
+            Add<DiagnosticsViewModel>(list, "diagnostics-bad", new Sample { Checks = Level.Bad }, RunAll);
+            Add<DiagnosticsViewModel>(list, "diagnostics-api-only", new Sample { Bridge = false, Events = false }, null);
+            Add<DiagnosticsViewModel>(list, "diagnostics-running", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 jobs.Hold = true;
                 RunAll(shell, jobs);
             });
-            Add(list, "diagnostics-exported", Diagnostics, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
+            Add<DiagnosticsViewModel>(list, "diagnostics-exported", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 PageViewModel.Forget(((DiagnosticsViewModel)shell.Page).ExportTo("C:\\Temp\\u8co-diagnose-20260115-1045.zip"));
             });
-            Add(list, "diagnostics-compat-report", Diagnostics, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
+            Add<DiagnosticsViewModel>(list, "diagnostics-compat-report", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 PageViewModel.Forget(((DiagnosticsViewModel)shell.Page).ExportCompat("C:\\Temp\\u8co-compat-report-20260115-1045.json"));
             });
-            Add(list, "dialog-login", Diagnostics, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Login(shell); });
-            Add(list, "dialog-login-ok", Diagnostics, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Login(shell).AcceptCommand.Execute(null); });
-            Add(list, "dialog-login-running", Diagnostics, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
+            Add<DiagnosticsViewModel>(list, "dialog-login", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Login(shell); });
+            Add<DiagnosticsViewModel>(list, "dialog-login-ok", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Login(shell).AcceptCommand.Execute(null); });
+            Add<DiagnosticsViewModel>(list, "dialog-login-running", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 jobs.Hold = true;
                 Login(shell).AcceptCommand.Execute(null);
             });
             Sample failing = new Sample();
-            Add(list, "dialog-login-failed", Diagnostics, failing, delegate(ShellViewModel shell, SampleJobs jobs)
+            Add<DiagnosticsViewModel>(list, "dialog-login-failed", failing, delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 failing.Fail = "登录失败：操作员或密码不正确。";
                 Login(shell).AcceptCommand.Execute(null);

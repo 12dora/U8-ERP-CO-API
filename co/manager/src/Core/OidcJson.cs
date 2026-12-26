@@ -163,7 +163,7 @@ namespace U8CoManager
             {
                 return Refused(map);
             }
-            OidcResult result = new OidcResult { Good = true, Text = "可以连接，配置有效。", Issuer = provider.Text("issuer") };
+            OidcResult result = new OidcResult { Good = true, Text = "连接正常，配置有效。", Issuer = provider.Text("issuer") };
             result.Add("公钥", provider.Text("key_count") + " 个");
             result.Add("签名算法", string.Join(Texts.Separator, provider.List("algorithms") ?? new string[0]));
             result.Add("令牌地址", provider.Text("token_endpoint"));
@@ -177,11 +177,11 @@ namespace U8CoManager
             {
                 return Refused(map);
             }
-            OidcResult result = new OidcResult { Good = true, Text = "令牌可以使用。" };
+            OidcResult result = new OidcResult { Good = true, Text = "令牌有效。" };
             result.Add("提供方", found.Text("entry"));
             result.Add("权限", Texts.Rights(new KeyInfo { Read = found.Flag("read"), Write = found.Flag("write"), Mgmt = found.Flag("mgmt") }));
             string[] accounts = found.List("accounts");
-            result.Add("账套", accounts != null && accounts.Length == 0 ? "没有可用的账套" : Texts.Accounts(accounts));
+            result.Add("账套", accounts != null && accounts.Length == 0 ? "无可用账套" : Texts.Accounts(accounts));
             JsonMap operators = found.Map("operators");
             result.Add("限定操作员", operators == null ? null : string.Join(Texts.Separator, operators.List("allow") ?? new string[0]));
             DateTime? until = found.Time("valid_until");
@@ -193,7 +193,7 @@ namespace U8CoManager
         static OidcResult Refused(JsonMap map)
         {
             JsonMap error = map.Map("error");
-            OidcResult result = new OidcResult { Text = error == null ? "没有返回结果。" : error.Text("message") };
+            OidcResult result = new OidcResult { Text = error == null ? "未返回结果。" : error.Text("message") };
             if (error != null)
             {
                 result.Add("提供方", error.Text("entry"));

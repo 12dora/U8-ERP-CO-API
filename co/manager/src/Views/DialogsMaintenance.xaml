@@ -2,14 +2,14 @@
   <DataTemplate DataType="{x:Type local:AcceptChangesDialog}">
     <StackPanel>
       <TextBlock Style="{StaticResource Para}" Margin="0,0,0,12"
-                 Text="接受后，现在的 U8 状态成为以后比较的依据，已列出的变更不再提示。请先确认这些变更来自已知的补丁或升级，并且已在测试账套上验证过读写。"/>
+                 Text="接受后，当前 U8 状态将作为后续比较的基准，已列出的变更不再提示。请确认上述变更来自已知的补丁或升级，并已在测试账套验证读写正常。"/>
       <local:Field Label="备注" Margin="0"><TextBox Text="{Binding Note, UpdateSourceTrigger=PropertyChanged}" Tag="例如 安装补丁后已在测试账套验证"/></local:Field>
     </StackPanel>
   </DataTemplate>
 
   <DataTemplate DataType="{x:Type local:BackupDialog}">
     <StackPanel>
-      <TextBlock Style="{StaticResource Para}" Text="备份包括本机 U8 连接服务、API 服务和事件推送服务的配置、密钥、证书和写入规则，不包括日志、调用记录、事件推送的状态库和程序文件。文件用密码加密，忘记密码后不能恢复。" Margin="0,0,0,12"/>
+      <TextBlock Style="{StaticResource Para}" Text="备份包含本机 U8 连接服务、API 服务和事件推送服务的配置、密钥、证书和写入规则，不包含日志、调用记录、事件推送状态库及程序文件。备份文件经密码加密，遗忘密码将无法恢复。" Margin="0,0,0,12"/>
       <local:Field Label="备份密码" Hint="至少 10 个字符"><PasswordBox local:Secret.Text="{Binding Password}"/></local:Field>
       <local:Field Label="再次输入" Margin="0"><PasswordBox local:Secret.Text="{Binding Again}"/></local:Field>
     </StackPanel>
@@ -32,17 +32,17 @@
         <local:Field Label="与本机不同" Margin="0,0,0,8">
           <Grid>
             <ItemsControl ItemsSource="{Binding Info.Differences}" ItemTemplate="{StaticResource BulletLine}" Focusable="False" Margin="0,3"/>
-            <TextBlock Text="没有不同">
+            <TextBlock Text="无差异">
               <TextBlock.Style>
                 <Style TargetType="TextBlock" BasedOn="{StaticResource Body}"><Style.Triggers><DataTrigger Binding="{Binding Info.HasDifferences}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style>
               </TextBlock.Style>
             </TextBlock>
           </Grid>
         </local:Field>
-        <local:Field Label="以上设置" Hint="恢复到另一台计算机时，保留本机的。" Visibility="{Binding Info.HasDifferences, Converter={StaticResource Show}}">
+        <local:Field Label="以上设置" Hint="恢复至其他计算机时，建议保留本机设置。" Visibility="{Binding Info.HasDifferences, Converter={StaticResource Show}}">
           <StackPanel Orientation="Horizontal">
-            <RadioButton Content="保留本机的" IsChecked="{Binding Keep}" Margin="0,0,24,0"/>
-            <RadioButton Content="使用备份中的" IsChecked="{Binding Replace}"/>
+            <RadioButton Content="保留本机设置" IsChecked="{Binding Keep}" Margin="0,0,24,0"/>
+            <RadioButton Content="使用备份设置" IsChecked="{Binding Replace}"/>
           </StackPanel>
         </local:Field>
         <local:Field Label="放宽的限制" Visibility="{Binding Info.HasWidening, Converter={StaticResource Show}}">
@@ -51,7 +51,7 @@
             <CheckBox Content="已逐项核对，恢复时放宽以上限制" IsChecked="{Binding Confirmed}"/>
           </StackPanel>
         </local:Field>
-        <TextBlock Style="{StaticResource Para}" Foreground="{StaticResource Warn}" Text="恢复后替换本机现有的配置和密钥，服务重新启动，期间调用会失败。现有配置会先自动备份，密码与这个备份相同。"/>
+        <TextBlock Style="{StaticResource Para}" Foreground="{StaticResource Warn}" Text="恢复将替换本机当前配置和密钥，并重新启动服务，期间调用会失败。当前配置将先自动备份，使用与本次恢复相同的密码加密。"/>
       </StackPanel>
     </StackPanel>
   </DataTemplate>

@@ -212,8 +212,8 @@ namespace U8CoManager
             {
                 return null;
             }
-            Notice notice = new Notice(Level.Warn, "缺少 " + missing.Name + "，U8 连接服务需要它。从微软官方网站下载安装；安装后可能需要重启，"
-                + "重启期间 U8 停止服务，请安排好时间。");
+            Notice notice = new Notice(Level.Warn, "缺少 " + missing.Name + "（U8 连接服务依赖组件）。请从微软官方网站下载安装；安装后可能需要重新启动计算机，"
+                + "重新启动期间 U8 服务中断，请在维护时段执行。");
             notice.ActionText = "复制下载地址";
             notice.Action = new Command(delegate { Desktop.Copy(missing.Url); });
             return notice;

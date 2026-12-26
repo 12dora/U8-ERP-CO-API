@@ -150,7 +150,7 @@ namespace U8CoManager
             string detail = Detail(peer);
             if (!peer.Allowed)
             {
-                return new ConnectionRow(name, Level.Bad, "不在允许名单", detail, "需要允许访问时，在「账套与访问」中添加这台计算机。");
+                return new ConnectionRow(name, Level.Bad, "不在允许名单", detail, "如需允许访问，请在「账套与访问」中添加该计算机。");
             }
             if (peer.Accepted != null && now - peer.Accepted <= Fresh)
             {
@@ -170,13 +170,13 @@ namespace U8CoManager
             {
                 case "signature":
                     return new ConnectionRow(name, Level.Bad, "连接密钥不一致", detail, peer.Local
-                        ? "在「诊断」中更换连接密钥，本机的两个服务会同时使用新密钥。"
-                        : "在「账套与访问」重新导出连接文件，到这台计算机上导入。");
+                        ? "请在「诊断」页更换连接密钥，本机的两个服务将同步使用新密钥。"
+                        : "请在「账套与访问」中重新导出连接文件，并在目标计算机上导入。");
                 case "clock":
-                    return new ConnectionRow(name, Level.Bad, "时间相差 " + Math.Abs(peer.Skew ?? 0) + " 秒", detail,
-                        "校对两台计算机的时间，相差超过 120 秒的请求会被拒绝。");
+                    return new ConnectionRow(name, Level.Bad, "时间偏差 " + Math.Abs(peer.Skew ?? 0) + " 秒", detail,
+                        "请校对双方计算机的系统时间，偏差超过 120 秒的请求将被拒绝。");
                 case "address":
-                    return new ConnectionRow(name, Level.Bad, "不在允许名单", detail, "名单中已有这台计算机，重新启动 U8 连接服务后生效。");
+                    return new ConnectionRow(name, Level.Bad, "不在允许名单", detail, "允许名单中已包含该计算机，重新启动 U8 连接服务后生效。");
                 default:
                     return null;
             }
@@ -187,21 +187,21 @@ namespace U8CoManager
             if (peer.Contact == null)
             {
                 return new ConnectionRow(name, Level.Warn, "未连接过", detail, peer.Local
-                    ? "最近 24 小时没有收到请求。检查本机 API 服务是否在运行，以及它使用的连接地址和端口。"
-                    : "最近 24 小时没有收到请求。检查那台计算机上设置的连接地址和端口，以及本机的防火墙。");
+                    ? "最近 24 小时未收到请求。请检查本机 API 服务运行状态及连接地址、端口配置。"
+                    : "最近 24 小时未收到请求。请检查对应计算机的连接地址、端口配置及本机防火墙。");
             }
             if (peer.Accepted == null)
             {
-                return new ConnectionRow(name, Level.Neutral, "没有调用", detail, "只收到健康检查。那台计算机上的 API 服务是较早的版本时，升级后显示准确的状态。");
+                return new ConnectionRow(name, Level.Neutral, "无调用", detail, "仅收到健康检查。若对应计算机上的 API 服务版本较旧，升级后可显示准确状态。");
             }
             // 直接调用的程序和按账套分流过来的 API 服务没有定时检查，长时间没有请求也不是故障。
             if (peer.Probe == null)
             {
-                return new ConnectionRow(name, Level.Neutral, "最近调用 " + Local(peer.Accepted.Value, "MM-dd HH:mm"), detail, "只在调用接口时连接，不需要处理。");
+                return new ConnectionRow(name, Level.Neutral, "最近调用 " + Local(peer.Accepted.Value, "MM-dd HH:mm"), detail, "仅在调用接口时连接，无需处理。");
             }
             return new ConnectionRow(name, Level.Bad, "已断开", detail, peer.Local
-                ? "检查本机 API 服务是否在运行，以及它使用的连接地址和端口。"
-                : "检查那台计算机上的 API 服务是否在运行、连接地址和端口是否正确，以及本机的防火墙。");
+                ? "请检查本机 API 服务运行状态及连接地址、端口配置。"
+                : "请检查对应计算机上的 API 服务运行状态、连接地址、端口配置及本机防火墙。");
         }
 
         static bool IsApi(PeerInfo peer)
@@ -247,15 +247,15 @@ namespace U8CoManager
                     return new ConnectionRow(Name, Level.Good, "正常", detail, null);
                 case "refused":
                     return new ConnectionRow(Name, Level.Bad, "拒绝连接", detail,
-                        "本机不在允许名单、连接密钥不一致或时间相差过大。在装有 U8 连接服务的计算机上打开本工具，概览页列出具体原因。");
+                        "本机不在允许名单、连接密钥不一致或时间偏差过大。请在安装了 U8 连接服务的计算机上打开本工具，在概览页查看具体原因。");
                 case "unhealthy":
-                    return new ConnectionRow(Name, Level.Warn, "运行异常", detail, "在装有 U8 连接服务的计算机上打开本工具，查看服务状态和最近的错误。");
+                    return new ConnectionRow(Name, Level.Warn, "运行异常", detail, "请在安装了 U8 连接服务的计算机上打开本工具，查看服务状态与近期错误。");
                 case "unreachable":
-                    return new ConnectionRow(Name, Level.Bad, "已断开", detail, "检查 U8 连接服务是否在运行、连接地址和端口是否正确，以及那台计算机的防火墙。");
+                    return new ConnectionRow(Name, Level.Bad, "已断开", detail, "请检查 U8 连接服务运行状态、连接地址、端口配置及对应计算机的防火墙。");
                 case "pending":
                     return new ConnectionRow(Name, Level.Neutral, "正在检查", detail, "API 服务刚启动，稍后自动更新。");
                 default:
-                    return new ConnectionRow(Name, Level.Bad, "未设置", detail, "没有可用的连接地址或连接密钥，请重新导入连接文件。");
+                    return new ConnectionRow(Name, Level.Bad, "未配置", detail, "无可用的连接地址或连接密钥，请重新导入连接文件。");
             }
         }
     }

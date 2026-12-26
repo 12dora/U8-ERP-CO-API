@@ -37,8 +37,7 @@ namespace U8CoManager
         static DatabaseViewModel DatabasePage(Sample sample, StepJobs jobs)
         {
             ShellViewModel shell = new ShellViewModel(sample, jobs, new SampleDesktop());
-            shell.Page = shell.Pages[Scenes.Database];
-            return (DatabaseViewModel)shell.Page;
+            return shell.Show<DatabaseViewModel>();
         }
 
         static void DropsOutdatedTestOnPage()

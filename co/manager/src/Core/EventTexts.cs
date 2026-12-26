@@ -23,7 +23,7 @@ namespace U8CoManager
     /// <summary>事件推送页的说明文字，纯函数。</summary>
     public static class EventTexts
     {
-        public const string RestartEffect = "重新启动期间暂停推送，启动后接着发送。";
+        public const string RestartEffect = "重新启动期间暂停推送，启动后继续发送。";
         const string ArchivePrefix = "archive:";
         static readonly Regex Status = new Regex("状态码 ([0-9]{3})", RegexOptions.CultureInvariant);
         static readonly Regex Network = new Regex("HTTP 推送失败：([A-Za-z_]+)", RegexOptions.CultureInvariant);
@@ -55,17 +55,17 @@ namespace U8CoManager
         // 错误类别来自服务的 HTTP 客户端：原因，请接收方检查什么。
         static readonly Dictionary<string, string[]> NetworkErrors = new Dictionary<string, string[]>
         {
-            { "TimeoutError", new string[] { "接收方没有在规定时间内应答", "接收方是否在运行、两台计算机之间的网络和防火墙；接收方应先保存事件并立即应答，再做处理" } },
-            { "ConnectionRefusedError", new string[] { "接收方拒绝连接", "接收方是否在运行，推送地址中的端口是否正确" } },
-            { "gaierror", new string[] { "找不到推送地址中的主机名", "推送地址中的主机名是否正确，本机能否解析这个名称" } },
-            { "SSLCertVerificationError", new string[] { "接收方的 HTTPS 证书没有通过验证", "证书是否过期、主机名是否一致，本机是否信任它的颁发机构" } },
-            { "SSLError", new string[] { "不能与接收方建立 HTTPS 连接", "推送地址应为 http 还是 https，接收方的证书和 TLS 设置" } },
-            { "ConnectionResetError", new string[] { "接收方中断了连接", "接收方的程序和它前面的代理是否正常，查看它的日志" } },
-            { "RemoteDisconnected", new string[] { "接收方没有应答就断开了连接", "接收方的程序是否正常，查看它的日志" } }
+            { "TimeoutError", new string[] { "接收方未在规定时间内应答", "接收方是否正在运行，以及两台计算机之间的网络和防火墙配置；接收方应先保存事件并立即应答，再进行业务处理" } },
+            { "ConnectionRefusedError", new string[] { "接收方拒绝连接", "接收方是否正在运行，以及推送地址中的端口是否正确" } },
+            { "gaierror", new string[] { "无法解析推送地址中的主机名", "推送地址中的主机名是否正确，以及本机是否能够解析该名称" } },
+            { "SSLCertVerificationError", new string[] { "接收方的 HTTPS 证书未通过验证", "证书是否过期、主机名是否一致，以及本机是否信任该颁发机构" } },
+            { "SSLError", new string[] { "无法与接收方建立 HTTPS 连接", "推送地址的协议（http 或 https）是否正确，以及接收方的证书和 TLS 配置" } },
+            { "ConnectionResetError", new string[] { "接收方中断了连接", "接收方程序及其前置代理是否正常，并查看其日志" } },
+            { "RemoteDisconnected", new string[] { "接收方未应答即断开连接", "接收方程序是否正常，并查看其日志" } }
         };
 
-        static readonly string[] OtherNetwork = new string[] { "不能连接接收方", "推送地址是否正确，接收方是否在运行，两台计算机之间的网络和防火墙" };
-        static readonly string[] OtherError = new string[] { null, "本服务的日志，以及 config.json 中发布目标的设置" };
+        static readonly string[] OtherNetwork = new string[] { "无法连接接收方", "推送地址是否正确、接收方是否正在运行，以及两台计算机之间的网络和防火墙配置" };
+        static readonly string[] OtherError = new string[] { null, "本服务的日志，以及 config.json 中发布目标的配置" };
 
         public static string Type(string code)
         {
@@ -118,13 +118,13 @@ namespace U8CoManager
             {
                 return Undelivered(error);
             }
-            throw new ToolException(exitCode == Unknown ? "接收方可能已经收到：" + Reason(error) + "。请在接收方核对。" : error);
+            throw new ToolException(exitCode == Unknown ? "接收方可能已收到：" + Reason(error) + "。请在接收方核对。" : error);
         }
 
         /// <summary>测试事件没有送达时的说明。</summary>
         public static string Undelivered(string error)
         {
-            return "没有送达：" + Reason(error) + "。请检查" + Advice(error);
+            return "未送达：" + Reason(error) + "。请检查" + Advice(error);
         }
 
         static string[] Explain(string error)
@@ -144,21 +144,21 @@ namespace U8CoManager
             string suffix = "（状态码 " + status + "）";
             if (status == 401 || status == 403)
             {
-                return new string[] { "接收方拒绝了请求" + suffix, "接收方使用的签名密钥是否与这里相同，两台计算机的时间是否一致" };
+                return new string[] { "接收方拒绝了请求" + suffix, "接收方使用的签名密钥是否与本机一致，以及两台计算机的时间是否同步" };
             }
             if (status == 404 || status == 405)
             {
-                return new string[] { "接收方没有这个地址" + suffix, "推送地址的路径是否正确，接收方是否接受 POST 请求" };
+                return new string[] { "接收方不存在该地址" + suffix, "推送地址的路径是否正确，以及接收方是否接受 POST 请求" };
             }
             if (status >= 300 && status < 400)
             {
-                return new string[] { "接收方要求转到其他地址" + suffix, "推送地址改为最终的地址，服务不跟随跳转" };
+                return new string[] { "接收方要求重定向至其他地址" + suffix, "推送地址是否为最终地址（服务不跟随跳转）" };
             }
             if (status >= 500)
             {
-                return new string[] { "接收方处理时出错" + suffix, "接收方的日志，以及它的数据库等依赖是否正常" };
+                return new string[] { "接收方处理出错" + suffix, "接收方日志及其数据库等依赖项是否正常" };
             }
-            return new string[] { "接收方没有接受这个事件" + suffix, "接收方的日志中拒绝这个事件的原因" };
+            return new string[] { "接收方未接受该事件" + suffix, "接收方日志中拒绝该事件的原因" };
         }
 
         /// <summary>推送状态。先看服务是否运行，再看发送，最后看读取。</summary>
@@ -172,7 +172,7 @@ namespace U8CoManager
             }
             if (run != RunState.Running)
             {
-                return new EventState(Level.Bad, "已停止", "服务没有运行，不读取 U8，也不推送事件。" + waiting);
+                return new EventState(Level.Bad, "已停止", "服务未运行，当前不读取 U8，也不推送事件。" + waiting);
             }
             if (report.Failure != null)
             {
@@ -188,20 +188,20 @@ namespace U8CoManager
             }
             if (report.HasProblems)
             {
-                return new EventState(Level.Warn, "需要处理", "服务报告了问题，见下面「最近的错误」。" + waiting);
+                return new EventState(Level.Warn, "需要处理", "服务报告了异常，详见下方「最近的错误」。" + waiting);
             }
             return waiting.Length > 0 ? new EventState(Level.Neutral, "等待发送", queue) : new EventState(Level.Good, "正常", queue);
         }
 
         static string Queue(EventReport report)
         {
-            return (report.Waiting > 0 ? "有 " + report.Waiting + " 个事件等待发送" + Since(report.Head) : "没有等待发送的事件")
+            return (report.Waiting > 0 ? "有 " + report.Waiting + " 个事件等待发送" + Since(report.Head) : "暂无等待发送的事件")
                 + (report.Stored == null ? "。" : "（状态库中的记录，截至 " + Time(report.Stored) + "）。");
         }
 
         static string Since(EventHead head)
         {
-            return head == null || head.Since == null ? "" : "，最早的一个发现于 " + Time(head.Since);
+            return head == null || head.Since == null ? "" : "，最早一条发现于 " + Time(head.Since);
         }
 
         /// <summary>推送失败时的说明：哪张单据、从什么时候起、检查什么、后面的事件怎样。没有失败时为空。</summary>
@@ -218,8 +218,8 @@ namespace U8CoManager
                 lines.Add(Line("发现时间", Time(report.Head.Since) ?? "未知"));
             }
             lines.Add(Line("请检查", Advice(report.PushError)));
-            string behind = report.Waiting > 1 ? "后面还有 " + (report.Waiting - 1) + " 个事件，这一个送达后才会依次发送。" : "之后的事件要等这一个送达后才会发送。";
-            lines.Add(Line("后续事件", behind + "服务会一直重发，不跳过、不丢弃；接收方恢复后自动继续。"));
+            string behind = report.Waiting > 1 ? "后续仍有 " + (report.Waiting - 1) + " 个事件，须待该事件送达后依次发送。" : "后续事件须待该事件送达后方可发送。";
+            lines.Add(Line("后续事件", behind + "服务将持续重试，不跳过、不丢弃；接收方恢复后自动继续。"));
             return lines;
         }
 

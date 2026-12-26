@@ -101,7 +101,7 @@
         <DockPanel Visibility="{Binding ShowOps, Converter={StaticResource Show}}">
           <DockPanel DockPanel.Dock="Top" Height="32" Margin="0,0,0,12">
             <ComboBox DockPanel.Dock="Left" Width="200" SelectedIndex="{Binding Mode}" AutomationProperties.Name="允许的写入">
-              <ComboBoxItem Content="允许全部写入"/><ComboBoxItem Content="只允许勾选的操作"/><ComboBoxItem Content="全部只读"/>
+              <ComboBoxItem Content="允许全部写入"/><ComboBoxItem Content="仅允许勾选的操作"/><ComboBoxItem Content="全部只读"/>
             </ComboBox>
             <Button DockPanel.Dock="Right" Content="清空" Command="{Binding Clear}" ToolTip="取消下面列出的全部勾选" Margin="8,0,0,0" Visibility="{Binding Choosing, Converter={StaticResource Show}}"/>
             <TextBox DockPanel.Dock="Right" Width="200" HorizontalAlignment="Right" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Tag="搜索单据" Visibility="{Binding Choosing, Converter={StaticResource Show}}" AutomationProperties.Name="搜索单据"/>
@@ -140,7 +140,7 @@
                       <TextBlock Grid.Column="7" Style="{StaticResource HeadCell}" Text="其他"/>
                     </Grid>
                   </Border>
-                  <TextBlock DockPanel.Dock="Top" Style="{StaticResource Body}" Foreground="{StaticResource Text2}" Text="没有找到这种单据。" Margin="12,16" Visibility="{Binding NoRows, Converter={StaticResource Show}}"/>
+                  <TextBlock DockPanel.Dock="Top" Style="{StaticResource Body}" Foreground="{StaticResource Text2}" Text="未找到匹配的单据。" Margin="12,16" Visibility="{Binding NoRows, Converter={StaticResource Show}}"/>
                   <ScrollViewer><ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource GrantRowView}" Focusable="False"/></ScrollViewer>
                 </DockPanel>
               </Border>
@@ -155,8 +155,8 @@
               <StackPanel Margin="0,8,0,0">
                 <local:Field Label="每分钟次数"><TextBox Text="{Binding PerMinute, UpdateSourceTrigger=PropertyChanged}" Tag="不限"/></local:Field>
                 <local:Field Label="单张行数"><TextBox Text="{Binding Lines, UpdateSourceTrigger=PropertyChanged}" Tag="不限"/></local:Field>
-                <local:Field Label="允许的操作员"><TextBox Text="{Binding AllowOperators, UpdateSourceTrigger=PropertyChanged}" Tag="不填为不限，多个用逗号分隔"/></local:Field>
-                <local:Field Label="禁止的操作员" Hint="同时出现在两处时，以禁止为准" Margin="0"><TextBox Text="{Binding DenyOperators, UpdateSourceTrigger=PropertyChanged}" Tag="操作员编码，多个用逗号分隔"/></local:Field>
+                <local:Field Label="允许的操作员"><TextBox Text="{Binding AllowOperators, UpdateSourceTrigger=PropertyChanged}" Tag="留空表示不限制，多个以逗号分隔"/></local:Field>
+                <local:Field Label="禁止的操作员" Hint="同时出现在两处时，以禁止为准" Margin="0"><TextBox Text="{Binding DenyOperators, UpdateSourceTrigger=PropertyChanged}" Tag="操作员编码，多个以逗号分隔"/></local:Field>
               </StackPanel>
             </Expander>
           </StackPanel>
@@ -202,16 +202,16 @@
           </ItemsControl>
         </StackPanel>
       </local:Field>
-      <local:Field Label="原因" Hint="写入被拒绝时一并告诉调用方" Margin="0"><TextBox Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}" Tag="例如 月末结账"/></local:Field>
+      <local:Field Label="原因" Hint="写入被拒绝时一并返回给调用方" Margin="0"><TextBox Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}" Tag="例如 月末结账"/></local:Field>
     </StackPanel>
   </DataTemplate>
 
   <DataTemplate DataType="{x:Type local:PolicyTimesDialog}">
     <StackPanel>
-      <TextBlock Style="{StaticResource Para}" Text="对全部账套有效。不在时段内的写入会被拒绝，查询不受影响。" Margin="0,0,0,12"/>
+      <TextBlock Style="{StaticResource Para}" Text="对全部账套生效。不在时段内的写入将被拒绝，查询不受影响。" Margin="0,0,0,12"/>
       <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
         <RadioButton Content="不限" IsChecked="{Binding Always}" Margin="0,0,24,0"/>
-        <RadioButton Content="只在以下时段" IsChecked="{Binding Limited}"/>
+        <RadioButton Content="仅在以下时段" IsChecked="{Binding Limited}"/>
       </StackPanel>
       <StackPanel Visibility="{Binding Limited, Converter={StaticResource Show}}" Margin="0,0,0,12">
         <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
@@ -234,7 +234,7 @@
         </ItemsControl>
         <Button Tag="Add" Content="添加时段" Command="{Binding Add}" HorizontalAlignment="Left"/>
       </StackPanel>
-      <local:Field Label="禁止写入日期" Hint="这些日期全天不能写入，例如盘点日" Margin="0"><TextBox Text="{Binding DenyDates, UpdateSourceTrigger=PropertyChanged}" Tag="例如 2026-12-31，多个用逗号分隔"/></local:Field>
+      <local:Field Label="禁止写入日期" Hint="所列日期全天禁止写入，例如盘点日" Margin="0"><TextBox Text="{Binding DenyDates, UpdateSourceTrigger=PropertyChanged}" Tag="例如 2026-12-31，多个以逗号分隔"/></local:Field>
     </StackPanel>
   </DataTemplate>
 </ResourceDictionary>

@@ -9,7 +9,7 @@ namespace U8CoManager
     public sealed class PolicyCommands : IPolicyCommands
     {
         const string Script = "api\\windows\\set-policy.ps1";
-        const string NoResult = "没有读取到写入规则。";
+        const string NoResult = "未能读取写入规则。";
 
         // 与服务读规则文件的上限相同，按文件的原始字节算。
         const int LongestFile = 1024 * 1024;
@@ -69,13 +69,13 @@ namespace U8CoManager
             {
                 if (new FileInfo(file).Length > LongestFile)
                 {
-                    throw new ToolException("上一版写入规则超过 1 MiB，不能使用。");
+                    throw new ToolException("上一版写入规则超过 1 MiB，无法使用。");
                 }
                 return File.ReadAllText(file, Encoding.UTF8);
             }
             catch (IOException)
             {
-                throw new ToolException("没有读取到上一版写入规则。");
+                throw new ToolException("未能读取上一版写入规则。");
             }
         }
 

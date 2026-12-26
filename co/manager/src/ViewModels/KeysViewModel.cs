@@ -49,7 +49,7 @@ namespace U8CoManager
 
         public string LastUsed
         {
-            get { return !Key.UsageKnown ? "未记录" : Key.LastUsedAt == null ? "没有用过" : Texts.Day(Key.LastUsedAt); }
+            get { return !Key.UsageKnown ? "未记录" : Key.LastUsedAt == null ? "未使用" : Texts.Day(Key.LastUsedAt); }
         }
 
         /// <summary>有效但没有用过的密钥用提醒的颜色，便于清理。</summary>
@@ -134,7 +134,7 @@ namespace U8CoManager
         {
             if (!Installed)
             {
-                Show(null, new PageStatus("Key", "本机没有安装 API 服务", "调用方密钥在安装 API 服务的计算机上管理。"));
+                Show(null, new PageStatus("Key", "本机未安装 API 服务", "调用方密钥在安装 API 服务的计算机上管理。"));
                 return;
             }
             if (_keys == null)
@@ -152,7 +152,7 @@ namespace U8CoManager
             {
                 rows.Add(new KeyRow(this, key));
             }
-            Show(rows, rows.Count > 0 ? null : new PageStatus("Key", "还没有调用方密钥", "业务系统凭密钥调用接口。请为每个系统分别新建。")
+            Show(rows, rows.Count > 0 ? null : new PageStatus("Key", "暂无调用方密钥", "业务系统凭密钥调用接口。请为每个系统分别新建。")
             {
                 ActionText = "新建密钥", Action = Create, Primary = true
             });
@@ -190,7 +190,7 @@ namespace U8CoManager
                 Forget(Change("正在启用密钥", delegate { keys.SetDisabled(key.Id, false); }, "已启用「" + key.Name + "」的密钥。"));
                 return;
             }
-            Shell.Open(new ConfirmDialog(Shell, "停用密钥", "停用", "停用后，「" + key.Name + "」的调用会在几秒内被拒绝。需要时可以重新启用。",
+            Shell.Open(new ConfirmDialog(Shell, "停用密钥", "停用", "停用后，「" + key.Name + "」的调用将在数秒内被拒绝。需要时可重新启用。",
                 delegate
                 {
                     Forget(Change("正在停用密钥", delegate { keys.SetDisabled(key.Id, true); }, "已停用「" + key.Name + "」的密钥。"));
@@ -200,7 +200,7 @@ namespace U8CoManager
         public void AskDelete(KeyInfo key)
         {
             IKeyCommands keys = Backend.Keys;
-            Shell.Open(new ConfirmDialog(Shell, "删除密钥", "删除", "删除后，「" + key.Name + "」不能再用这个密钥调用接口。删除不能撤销。",
+            Shell.Open(new ConfirmDialog(Shell, "删除密钥", "删除", "删除后，「" + key.Name + "」将无法继续使用该密钥调用接口。此操作不可撤销。",
                 delegate { Forget(Change("正在删除密钥", delegate { keys.Delete(key.Id); }, "已删除「" + key.Name + "」的密钥。")); }) { Danger = true });
         }
     }

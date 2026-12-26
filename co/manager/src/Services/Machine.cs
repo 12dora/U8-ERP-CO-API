@@ -50,13 +50,21 @@ namespace U8CoManager
             ApiCommands api = new ApiCommands(place);
             EventsCommands events = new EventsCommands(place);
             ServiceControl services = new ServiceControl(place, bridge, api, events);
+            AccountNames names = new AccountNames(delegate
+            {
+                if (place.HasBridge)
+                {
+                    return AccountNames.Parse(bridge.Accounts());
+                }
+                return place.HasApi ? AccountNames.Parse(api.Accounts()) : null;
+            });
             return new Backend
             {
                 Installation = place, Bridge = bridge, Keys = api, Api = api, Oidc = new OidcCommands(api),
                 Services = services, Access = new AccessCommands(place, bridge, api),
                 Policy = new PolicyCommands(place, api), Usage = new UsageCommands(place, api, services), Maintenance = new MaintenanceCommands(place),
                 Database = new DatabaseCommands(place),
-                Caller = new ApiCaller(), Events = events
+                Caller = new ApiCaller(), Events = events, AccountNames = names
             };
         }
     }

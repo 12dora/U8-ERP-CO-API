@@ -20,7 +20,7 @@
       <local:Section Header="账套">
         <local:Section.Actions><Button Tag="Add" Content="添加账套" Command="{Binding AddAccount}"/></local:Section.Actions>
         <Grid>
-          <TextBlock Text="还没有开放账套，所有调用都会被拒绝。" Style="{StaticResource Body}" Foreground="{StaticResource Text2}" Margin="16,20" Visibility="{Binding NoAccounts, Converter={StaticResource Show}}"/>
+          <TextBlock Text="尚未开放账套，所有调用将被拒绝。" Style="{StaticResource Body}" Foreground="{StaticResource Text2}" Margin="16,20" Visibility="{Binding NoAccounts, Converter={StaticResource Show}}"/>
           <ItemsControl ItemsSource="{Binding Accounts}" Focusable="False">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
@@ -30,7 +30,8 @@
                     <ComboBox DockPanel.Dock="Right" Width="136" SelectedIndex="{Binding Mode}" Margin="0,0,8,0" AutomationProperties.Name="访问方式">
                       <ComboBoxItem Content="只读"/><ComboBoxItem Content="可读写"/>
                     </ComboBox>
-                    <TextBlock Style="{StaticResource Cut}" Text="{Binding Account}"/>
+                    <TextBlock DockPanel.Dock="Left" Style="{StaticResource Body}" Width="56" Text="{Binding Account}"/>
+                    <TextBlock Style="{StaticResource Cut}" Text="{Binding Name}" Margin="0,0,12,0" Visibility="{Binding HasName, Converter={StaticResource Show}}"/>
                   </DockPanel>
                 </Border>
               </DataTemplate>
@@ -59,7 +60,7 @@
           </local:SettingRow>
           <Border Style="{StaticResource RowLine}"/>
           <Grid>
-            <TextBlock Text="还没有允许任何计算机。" Style="{StaticResource Body}" Foreground="{StaticResource Text2}" Margin="16,12" Visibility="{Binding ApiClients.Empty, Converter={StaticResource Show}}"/>
+            <TextBlock Text="尚未允许任何计算机。" Style="{StaticResource Body}" Foreground="{StaticResource Text2}" Margin="16,12" Visibility="{Binding ApiClients.Empty, Converter={StaticResource Show}}"/>
             <ItemsControl ItemsSource="{Binding ApiClients.Rows}" ItemTemplate="{StaticResource ClientItem}" Focusable="False"/>
           </Grid>
           </StackPanel>
@@ -72,17 +73,17 @@
           </local:SettingRow>
           <Border Style="{StaticResource RowLine}"/>
           <Grid>
-            <TextBlock Text="还没有允许任何计算机。" Style="{StaticResource Body}" Foreground="{StaticResource Text2}" Margin="16,12" Visibility="{Binding BridgeClients.Empty, Converter={StaticResource Show}}"/>
+            <TextBlock Text="尚未允许任何计算机。" Style="{StaticResource Body}" Foreground="{StaticResource Text2}" Margin="16,12" Visibility="{Binding BridgeClients.Empty, Converter={StaticResource Show}}"/>
             <ItemsControl ItemsSource="{Binding BridgeClients.Rows}" ItemTemplate="{StaticResource ClientItem}" Focusable="False"/>
           </Grid>
           <Border Style="{StaticResource RowLine}"/>
-          <local:SettingRow Title="检查操作员的 U8 功能权限" Text="写入前核对操作员在 U8 中有没有这项操作的权限；「只记录」不拒绝，缺少的权限记入审计日志">
+          <local:SettingRow Title="检查操作员的 U8 功能权限" Text="写入前核对操作员是否具有对应 U8 功能权限；「只记录」不拒绝，缺少的权限记入审计日志">
             <ComboBox Width="136" SelectedIndex="{Binding WritePermission}" AutomationProperties.Name="检查操作员的 U8 功能权限">
               <ComboBoxItem Content="不检查"/><ComboBoxItem Content="只记录"/><ComboBoxItem Content="缺权限时拒绝"/>
             </ComboBox>
           </local:SettingRow>
           <Border Style="{StaticResource RowLine}"/>
-          <local:SettingRow Title="连接文件" Text="API 服务装在另一台计算机时，导出后在那台计算机上导入">
+          <local:SettingRow Title="连接文件" Text="API 服务安装于其他计算机时，导出后在目标计算机上导入">
             <Button Content="导出连接文件" Command="{Binding ExportConnection}"/>
           </local:SettingRow>
         </StackPanel>

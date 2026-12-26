@@ -42,7 +42,7 @@ namespace U8CoManager
                 + "{\"address\":\"::1\",\"allowed\":true,\"last_contact\":null,\"last_accepted\":null,\"last_probe\":\"2026-01-15T07:59:00Z\",\"client\":null,\"problem\":null}]}"), PeerNow, new string[] { "::1" });
             Same("True|59", (report.Peers[0].Probe == null) + "|" + report.Peers[1].Probe.Value.Minute);
             List<ConnectionRow> rows = Connections.Rows(report, true);
-            Same("本机 未连接过|192.0.2.10 时间相差 300 秒", rows[0].Name + " " + rows[0].StateText + "|" + rows[1].Name + " " + rows[1].StateText);
+            Same("本机 未连接过|192.0.2.10 时间偏差 300 秒", rows[0].Name + " " + rows[0].StateText + "|" + rows[1].Name + " " + rows[1].StateText);
             Same("True", rows[1].Text.StartsWith("API 服务 0.2.0，最近连接 ", StringComparison.Ordinal).ToString());
         }
 
@@ -62,7 +62,7 @@ namespace U8CoManager
             Same("Bad 不在允许名单", State(stranger));
             PeerInfo unsigned = Seen(5, null);
             unsigned.Accepted = null;
-            Same("Neutral 没有调用", State(unsigned));
+            Same("Neutral 无调用", State(unsigned));
         }
 
         static void PicksOwnRow()
@@ -89,7 +89,7 @@ namespace U8CoManager
                 found += Connections.Row(Connections.Link(JsonMap.Parse("{\"ok\":true,\"configured\":true,\"bridge\":\"" + state + "\"}"))).StateText + " ";
             }
             Same("正常 拒绝连接 运行异常 已断开 正在检查 ", found);
-            Same("未设置", Connections.Row(Connections.Link(JsonMap.Parse("{\"ok\":true,\"configured\":false}"))).StateText);
+            Same("未配置", Connections.Row(Connections.Link(JsonMap.Parse("{\"ok\":true,\"configured\":false}"))).StateText);
         }
     }
 }

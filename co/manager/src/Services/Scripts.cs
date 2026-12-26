@@ -14,11 +14,11 @@ namespace U8CoManager
             string shell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell\\v1.0\\powershell.exe");
             List<string> args = new List<string> { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", Find(script) };
             args.AddRange(CommandLine.ScriptParameters(parameters));
-            JsonMap map = CommandRunner.Json(shell, args, input, Seconds(script, parameters), "脚本没有返回结果。如果组策略禁止运行 PowerShell 脚本，请联系系统管理员");
+            JsonMap map = CommandRunner.Json(shell, args, input, Seconds(script, parameters), "脚本未返回结果。若组策略禁止运行 PowerShell 脚本，请联系系统管理员");
             if (!map.Flag("ok"))
             {
                 JsonMap error = map.Map("error");
-                throw error == null ? new ToolException("操作没有完成。") : new ToolException(error.Text("message"), error.Text("code"));
+                throw error == null ? new ToolException("操作未完成。") : new ToolException(error.Text("message"), error.Text("code"));
             }
             return map;
         }
@@ -43,7 +43,7 @@ namespace U8CoManager
                 }
                 directory = directory.Parent;
             }
-            throw new ToolException("找不到脚本 " + script + "。请重新运行安装程序修复安装。");
+            throw new ToolException("未找到脚本 " + script + "。请重新运行安装程序修复安装。");
         }
     }
 }

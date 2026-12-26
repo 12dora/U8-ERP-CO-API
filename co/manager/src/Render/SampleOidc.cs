@@ -74,7 +74,7 @@ namespace U8CoManager
             {
                 return new OidcResult { Text = "不能连接到提供方。请检查地址和网络。" };
             }
-            OidcResult result = new OidcResult { Good = true, Text = "可以连接，配置有效。" };
+            OidcResult result = new OidcResult { Good = true, Text = "连接正常，配置有效。" };
             result.Add("公钥", "2 个");
             result.Add("签名算法", "RS256、ES256");
             result.Add("令牌地址", "https://idp.example.com/realms/main/protocol/openid-connect/token");
@@ -84,7 +84,7 @@ namespace U8CoManager
         public OidcResult TestToken(string token)
         {
             Check();
-            OidcResult result = new OidcResult { Good = !Refuse, Text = Refuse ? "令牌会被拒绝：受众不一致。令牌中为 other-api，应为 u8co-api。" : "令牌可以使用。" };
+            OidcResult result = new OidcResult { Good = !Refuse, Text = Refuse ? "令牌会被拒绝：受众不一致。令牌中为 other-api，应为 u8co-api。" : "令牌有效。" };
             result.Add("提供方", "app-a");
             if (!Refuse)
             {

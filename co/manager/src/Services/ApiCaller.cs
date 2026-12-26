@@ -31,7 +31,7 @@ namespace U8CoManager
                         cancel.ThrowIfCancellationRequested();
                         if (stop.IsCancellationRequested)
                         {
-                            throw new ToolException("API 服务没有在 1 分钟内应答，请稍后重试。");
+                            throw new ToolException("API 服务在 1 分钟内未应答，请稍后重试。");
                         }
                         WebException web = ex as WebException;
                         if (web == null)
@@ -118,8 +118,8 @@ namespace U8CoManager
         static string Reason(WebException ex)
         {
             return ex.Status == WebExceptionStatus.TrustFailure
-                ? "本机不信任 API 服务的 HTTPS 证书，或证书上的名称与地址不同。请用证书上的域名作为地址，并确认本机信任它的颁发机构。"
-                : "不能连接 API 服务，请核对地址和端口，并确认 API 服务正在运行、允许本机访问。原因：" + ex.Message;
+                ? "本机不信任 API 服务的 HTTPS 证书，或证书名称与访问地址不匹配。请使用证书中的域名作为地址，并确认本机信任该证书颁发机构。"
+                : "无法连接 API 服务，请核对地址和端口，并确认 API 服务正在运行且允许本机访问。原因：" + ex.Message;
         }
     }
 }

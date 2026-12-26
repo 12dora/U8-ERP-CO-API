@@ -108,7 +108,7 @@ namespace U8CoManager
 
         public string Summary
         {
-            get { return Message ?? (Ok ? "登录成功，需要的权限齐全。" : "没有通过。"); }
+            get { return Message ?? (Ok ? "登录成功，所需权限齐全。" : "未通过。"); }
         }
 
         /// <summary>登录能用、只是权限或个别数据库有问题时可以仍然保存；与 --database set --force 一致。</summary>
@@ -177,7 +177,7 @@ namespace U8CoManager
     public static class DatabaseJson
     {
         public const string Conflict = "conflict";
-        const string NoResult = "U8 连接服务程序没有返回结果。";
+        const string NoResult = "U8 连接服务程序未返回结果。";
 
         public static string Input(DatabaseLogin login)
         {

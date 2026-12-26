@@ -21,7 +21,6 @@ namespace U8CoManager
         {
             _shell = shell;
             Title = Texts.Product;
-            Icon = (ImageSource)FindResource("AppIcon");
             // 远程桌面等小屏幕上不超出工作区。
             Width = Math.Min(InitialWidth, SystemParameters.WorkArea.Width);
             Height = Math.Min(InitialHeight, SystemParameters.WorkArea.Height);

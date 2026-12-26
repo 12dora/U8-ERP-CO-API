@@ -129,11 +129,11 @@ namespace U8CoManager
 
         static void DescribesGuideErrors()
         {
-            Same("缺少或无效的访问令牌（unauthorized）。请核对密钥是否完整，是否已停用、已过期，或只允许其他计算机使用。", GuideFailure(401, SampleGuide.Error("unauthorized", "缺少或无效的访问令牌")));
+            Same("缺少或无效的访问令牌（unauthorized）。请核对密钥是否完整、是否已停用或过期，以及是否仅限其他计算机使用。", GuideFailure(401, SampleGuide.Error("unauthorized", "缺少或无效的访问令牌")));
             Same("U8 许可点数已满（u8_license_full）。稍后重试", GuideFailure(503, SampleGuide.Error("u8_license_full", "U8 许可点数已满。")));
-            Same("这个地址返回的不是 API 服务的应答（HTTP 404），请核对地址。", GuideFailure(404, "<html></html>"));
-            Same("这个地址返回的不是 API 服务的应答（HTTP 200），请核对地址。", GuideFailure(200, "{}"));
-            Contains(GuideFailure(200, "{\"ok\":true,\"items\":[],\"order_applied\":true}"), "没有读到销售订单");
+            Same("该地址返回的不是 API 服务应答（HTTP 404），请核对地址。", GuideFailure(404, "<html></html>"));
+            Same("该地址返回的不是 API 服务应答（HTTP 200），请核对地址。", GuideFailure(200, "{}"));
+            Contains(GuideFailure(200, "{\"ok\":true,\"items\":[],\"order_applied\":true}"), "未读取到销售订单");
             Contains(GuideFailure(200, "{\"ok\":true,\"items\":[{\"id\":1}],\"order_applied\":false}"), "请先更新 U8 连接服务");
         }
 

@@ -10,16 +10,36 @@ namespace U8CoManager
     {
         readonly Action _changed;
         bool _readOnly;
+        string _name;
 
-        public AccountRow(AccountAccess item, Action changed, Action<AccountRow> remove)
+        public AccountRow(AccountAccess item, string name, Action changed, Action<AccountRow> remove)
         {
             Account = item.Account;
+            _name = name;
             _readOnly = item.ReadOnly;
             _changed = changed;
             Remove = new Command(delegate { remove(this); });
         }
 
         public string Account { get; private set; }
+
+        /// <summary>未知时为 null。</summary>
+        public string Name
+        {
+            get { return _name; }
+            set
+            {
+                Set(ref _name, value, "Name");
+                Changed("HasName");
+            }
+        }
+
+        public bool HasName
+        {
+            get { return Name != null; }
+        }
+
+
         public ICommand Remove { get; private set; }
 
         /// <summary>下拉框的序号：0 只读，1 可读写。</summary>
@@ -239,14 +259,25 @@ namespace U8CoManager
             Fill(settings);
             Status = null;
             Changed("Listen", "HasBridge", "HasApi");
+            Forget(LoadNames(ShowNames));
+        }
+
+        // 只更新名称，保留此时已做的改动。
+        void ShowNames()
+        {
+            foreach (AccountRow row in Accounts)
+            {
+                row.Name = Backend.AccountNames.Name(row.Account);
+            }
         }
 
         void Fill(AccessSettings settings)
         {
+            AccountNames names = Backend == null ? null : Backend.AccountNames;
             Accounts.Clear();
             foreach (AccountAccess item in settings.Accounts)
             {
-                Accounts.Add(new AccountRow(item, Touch, RemoveAccount));
+                Accounts.Add(new AccountRow(item, names == null ? null : names.Name(item.Account), Touch, RemoveAccount));
             }
             BridgeClients.Fill(settings.BridgeClients);
             ApiClients.Fill(settings.ApiClients);
@@ -265,7 +296,7 @@ namespace U8CoManager
                     throw new ToolException("账套 " + item.Account + " 已在清单中。");
                 }
             }
-            Accounts.Add(new AccountRow(item, Touch, RemoveAccount));
+            Accounts.Add(new AccountRow(item, Backend.AccountNames.Name(item.Account), Touch, RemoveAccount));
             Touch();
         }
 
@@ -316,17 +347,17 @@ namespace U8CoManager
         {
             IBridgeCommands bridge = Backend.Bridge;
             await Change("正在导出连接文件", delegate { bridge.ExportConnection(request); },
-                "连接文件已保存到 " + request.File + "。文件中有连接密钥，在另一台计算机上导入后请删除。");
+                "连接文件已保存至 " + request.File + "。文件包含连接密钥，在目标计算机上导入后请删除。");
             OfferFolder(request.File);
         }
 
         void AskSave()
         {
             AccessSettings now = Current();
-            Shell.Open(new ConfirmDialog(Shell, "保存账套与访问设置", "保存并重新启动", "接口服务会重新启动，期间调用会失败。改动：",
+            Shell.Open(new ConfirmDialog(Shell, "保存账套与访问设置", "保存并重新启动", "接口服务将重新启动，重启期间调用将失败。改动：",
                 delegate { Forget(Apply(now)); })
             {
-                Items = AccessDiff.Describe(_saved, now)
+                Items = AccessDiff.Describe(_saved, now, Backend.AccountNames)
             });
         }
 

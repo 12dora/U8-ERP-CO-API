@@ -61,7 +61,7 @@ namespace U8CoManager
             if (!decimal.TryParse(typed, NumberStyles.AllowThousands | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value)
                 || (whole && value != decimal.Truncate(value)))
             {
-                throw new ToolException(name + "请填写" + (whole ? "整数" : "数字") + "，不填表示不限。");
+                throw new ToolException(name + "请填写" + (whole ? "整数" : "数字") + "，留空表示不限制。");
             }
             // 去掉末尾的零，整数写成整数。
             return value == decimal.Truncate(value) ? decimal.Truncate(value) : value;

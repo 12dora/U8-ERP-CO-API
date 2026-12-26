@@ -33,8 +33,8 @@ namespace U8CoManager
 
         static readonly Dictionary<string, string> Hints = new Dictionary<string, string>
         {
-            { "unauthorized", "请核对密钥是否完整，是否已停用、已过期，或只允许其他计算机使用。" },
-            { "account_not_allowed", "请在「账套与访问」中开放这个账套，并确认密钥可以使用它。" },
+            { "unauthorized", "请核对密钥是否完整、是否已停用或过期，以及是否仅限其他计算机使用。" },
+            { "account_not_allowed", "请在「账套与访问」中开放该账套，并确认调用方密钥有权访问。" },
             { "unavailable", "请确认 U8 连接服务正在运行，API 服务的连接地址和连接密钥正确。" }
         };
 
@@ -49,11 +49,11 @@ namespace U8CoManager
             // 较早的 U8 连接服务不认识排序，返回的是最早的一张。
             if (!map.Flag("order_applied"))
             {
-                throw new ToolException("U8 连接服务的版本低于 API 服务，不能按日期查最近一张。请先更新 U8 连接服务。");
+                throw new ToolException("U8 连接服务版本低于 API 服务，无法按日期查询最近单据。请先更新 U8 连接服务。");
             }
             if (items.Count == 0)
             {
-                throw new ToolException("没有读到" + type.Name + "：账套中没有，或操作员没有查看这些单据的数据权限。请选择其他单据类型。");
+                throw new ToolException("未读取到" + type.Name + "：账套中无此类单据，或操作员无查看权限。请选择其他单据类型。");
             }
             long? id = items[0].Integer("id");
             if (id == null)
@@ -115,7 +115,7 @@ namespace U8CoManager
 
         static ToolException Foreign(ApiReply reply)
         {
-            return new ToolException("这个地址返回的不是 API 服务的应答（HTTP " + reply.Status.ToString(CultureInfo.InvariantCulture) + "），请核对地址。");
+            return new ToolException("该地址返回的不是 API 服务应答（HTTP " + reply.Status.ToString(CultureInfo.InvariantCulture) + "），请核对地址。");
         }
     }
 }

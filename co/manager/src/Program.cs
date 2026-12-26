@@ -6,7 +6,7 @@ namespace U8CoManager
     public static class Program
     {
         /// <summary>
-        /// 不带参数打开窗口。--installation 服务名：有多套安装时选择这一套。--guide [服务名]：同时打开「开始使用」。--render 目录：用示例数据画出全部页面和对话框；--selftest：检查纯逻辑。
+        /// 不带参数打开窗口。--installation 服务名：有多套安装时选择这一套。--guide [服务名]：同时打开「开始使用」。--render 目录 [名称开头,…]：用示例数据画出页面和对话框，缺省全部；--selftest：检查纯逻辑。
         /// 后两种不读取也不改动本机的服务和配置。
         /// </summary>
         [STAThread]
@@ -16,15 +16,15 @@ namespace U8CoManager
             {
                 return SelfTest.Run(Console.Out);
             }
-            if (args.Length == 2 && args[0] == "--render")
+            if ((args.Length == 2 || args.Length == 3) && args[0] == "--render")
             {
-                return Renderer.Run(LoadApplication(), args[1]);
+                return Renderer.Run(LoadApplication(), args[1], args.Length == 3 ? args[2].Split(',') : new string[] { "" });
             }
             bool guide;
             string service;
             if (!CommandLine.Window(args, out guide, out service))
             {
-                Console.Error.WriteLine("用法：u8co-manager.exe [--installation <服务名>] [--guide [服务名]] | [--render <目录> | --selftest]");
+                Console.Error.WriteLine("用法：u8co-manager.exe [--installation <服务名>] [--guide [服务名]] | [--render <目录> [名称开头,…] | --selftest]");
                 return 2;
             }
             Application app = LoadApplication();

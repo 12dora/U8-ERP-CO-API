@@ -23,7 +23,7 @@ namespace U8CoManager
             string note = (Note ?? "").Trim();
             if (note.Length > LongestNote)
             {
-                throw new ToolException("备注不能超过 " + LongestNote + " 个字。");
+                throw new ToolException("备注长度不可超过 " + LongestNote + " 个字符。");
             }
             Shell.CloseDialog();
             _done(note);
@@ -61,7 +61,7 @@ namespace U8CoManager
             }
             if (password != Again)
             {
-                throw new ToolException("两次输入的密码不同。");
+                throw new ToolException("两次输入的密码不一致。");
             }
             string name = "u8co-" + DateTime.Now.ToString("yyyyMMdd-HHmm", System.Globalization.CultureInfo.InvariantCulture) + ".u8co-backup";
             string file = Shell.Desktop.AskSave("保存备份", "配置备份|*.u8co-backup", name);

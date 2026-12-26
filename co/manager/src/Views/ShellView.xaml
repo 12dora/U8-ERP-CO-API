@@ -19,7 +19,7 @@
       <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <DockPanel Margin="12,20,12,16">
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Height="32" Margin="8,0,0,16">
-          <Image Source="{StaticResource AppIcon}" Width="24" Height="24"/>
+          <Image Source="{StaticResource AppIconSmall}" Width="24" Height="24"/>
           <TextBlock Style="{StaticResource Heading}" Text="U8 接口管理工具" Margin="12,0,0,0"/>
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom" Margin="8,0,0,0" Visibility="{Binding HasSeveral, Converter={StaticResource Show}}">

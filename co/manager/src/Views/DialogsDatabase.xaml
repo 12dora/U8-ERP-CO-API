@@ -13,7 +13,7 @@
     <StackPanel>
       <StackPanel x:Name="Inputs">
         <TextBlock Style="{StaticResource Para}" Margin="0,0,0,16" Text="使用 SQL Server 的登录名。账号和权限由数据库管理员按授权脚本建立。"/>
-        <local:Field Label="数据库服务器" Hint="端口不是 1433 时写成 地址,端口"><TextBox Text="{Binding Server, UpdateSourceTrigger=PropertyChanged}" Tag="留空时取自 U8 配置"/></local:Field>
+        <local:Field Label="数据库服务器" Hint="非 1433 端口请填写 地址,端口"><TextBox Text="{Binding Server, UpdateSourceTrigger=PropertyChanged}" Tag="留空时取自 U8 配置"/></local:Field>
         <local:Field Label="登录名"><TextBox Text="{Binding User, UpdateSourceTrigger=PropertyChanged}"/></local:Field>
         <local:Field Label="密码"><PasswordBox local:Secret.Text="{Binding Password}"/></local:Field>
       </StackPanel>
@@ -23,7 +23,7 @@
         <ItemsControl ItemsSource="{Binding Report.Databases}" ItemTemplate="{StaticResource DatabaseLine}" Focusable="False" Margin="0,8,0,0"/>
       </StackPanel>
       <StackPanel Margin="0,12,0,0" Visibility="{Binding CanForce, Converter={StaticResource Show}}">
-        <TextBlock Style="{StaticResource Para}" Text="缺少权限的读写会失败。可以先保存，请数据库管理员补齐权限。"/>
+        <TextBlock Style="{StaticResource Para}" Text="缺少权限的读写操作将失败。可先保存，再由数据库管理员补齐权限。"/>
         <Button Content="仍然保存" Command="{Binding Force}" HorizontalAlignment="Left" Margin="0,8,0,0"/>
       </StackPanel>
     </StackPanel>
@@ -35,14 +35,14 @@
 
   <DataTemplate DataType="{x:Type local:GrantScriptDialog}">
     <StackPanel>
-      <TextBlock Style="{StaticResource Para}" Margin="0,0,0,16" Text="脚本交给数据库管理员在 SQL Server 上执行；密码由管理员在脚本标出的位置自己填写。"/>
+      <TextBlock Style="{StaticResource Para}" Margin="0,0,0,16" Text="由数据库管理员在 SQL Server 上执行；密码由管理员在脚本标示位置填写。"/>
       <local:Field x:Name="Inputs" Label="登录名" Margin="0"><TextBox Text="{Binding User, UpdateSourceTrigger=PropertyChanged}" Tag="专用账号的登录名"/></local:Field>
       <StackPanel x:Name="Result" Margin="0,16,0,0">
         <TextBox Text="{Binding Script, Mode=OneWay}" IsReadOnly="True" FontFamily="{StaticResource CodeFont}" Height="240" Padding="8" VerticalContentAlignment="Stretch"
                  HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="授权脚本"/>
         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
           <Button Tag="Copy" Content="{Binding CopyText}" Command="{Binding Copy}" Margin="0,0,8,0"/>
-          <Button Tag="Save" Content="另存为…" Command="{Binding SaveAs}"/>
+          <Button Tag="Save" Content="另存为" Command="{Binding SaveAs}"/>
         </StackPanel>
         <TextBlock Style="{StaticResource Small}" Text="{Binding SavedTo}" TextWrapping="Wrap" Margin="0,8,0,0"/>
       </StackPanel>

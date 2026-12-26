@@ -8,7 +8,7 @@ namespace U8CoManager
     /// <summary>U8 变更检查、更换连接密钥、配置的备份与恢复。</summary>
     public sealed class MaintenanceCommands : IMaintenance
     {
-        const string NoResult = "U8 变更检查没有返回结果。";
+        const string NoResult = "U8 变更检查未返回结果。";
         const string RestoreScript = "api\\windows\\restore-config.ps1";
         readonly Installation _place;
 

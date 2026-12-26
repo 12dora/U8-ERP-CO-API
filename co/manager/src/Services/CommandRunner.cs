@@ -47,7 +47,7 @@ namespace U8CoManager
                 if (!process.WaitForExit(seconds == NoLimit ? Timeout.Infinite : seconds * 1000))
                 {
                     Kill(process);
-                    throw new ToolException("命令在 " + Texts.Elapsed(seconds) + "内没有完成，已停止等待。");
+                    throw new ToolException("命令在 " + Texts.Elapsed(seconds) + "内未完成，已停止等待。");
                 }
                 return new CommandResult { ExitCode = process.ExitCode, Output = output.Result, Error = error.Result };
             }

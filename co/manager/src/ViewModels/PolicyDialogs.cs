@@ -52,8 +52,8 @@ namespace U8CoManager
             _done = done;
             Reason = view.FreezeReason;
             Accounts = view.Accounts.ConvertAll(delegate(PolicyAccount x) { return new Option(x.Account, x.Account, x.Frozen, null); });
-            Effect = "暂停后，业务系统的新增、修改、审核等写入会被拒绝，查询和 U8 客户端不受影响。"
-                + (view.State == PolicyState.Off ? "首次使用时接口服务会重新启动一次。" : "");
+            Effect = "暂停后，业务系统的新增、修改、审核等写入将被拒绝，查询和 U8 客户端不受影响。"
+                + (view.State == PolicyState.Off ? "首次使用时接口服务将重新启动一次。" : "");
         }
 
         public string Effect { get; private set; }
@@ -123,7 +123,7 @@ namespace U8CoManager
             }
             if (string.CompareOrdinal(window.Start, window.End) >= 0)
             {
-                throw new ToolException("结束时间要晚于开始时间。跨夜的时段请分成两段。");
+                throw new ToolException("结束时间须晚于开始时间。跨夜时段请拆分为两段。");
             }
             return window;
         }

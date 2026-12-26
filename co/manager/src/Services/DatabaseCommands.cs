@@ -8,7 +8,7 @@ namespace U8CoManager
     /// <summary>数据库连接：u8co-bridge.exe --database。</summary>
     public sealed class DatabaseCommands : IDatabaseCommands
     {
-        const string NoResult = "U8 连接服务程序没有返回结果。";
+        const string NoResult = "U8 连接服务程序未返回结果。";
         readonly Installation _place;
 
         public DatabaseCommands(Installation place)
@@ -60,7 +60,7 @@ namespace U8CoManager
             }
             catch (UnauthorizedAccessException)
             {
-                throw new ToolException("没有权限写入 " + file + "。");
+                throw new ToolException("无权限写入 " + file + "。");
             }
         }
     }

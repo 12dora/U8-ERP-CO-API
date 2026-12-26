@@ -182,6 +182,7 @@ namespace U8CoManager
 
         readonly PolicyView _view;
         readonly PolicyAccount _account;
+        readonly string _label;
         readonly HashSet<Grant> _granted;
         readonly Func<string, string, Task> _review;
         GrantGroup _group;
@@ -190,13 +191,14 @@ namespace U8CoManager
         int _tab;
 
         public PolicyDialog(ShellViewModel shell, PolicyView view, PolicyAccount account, Func<string, string, Task> review)
-            : base(shell, "账套 " + account.Account + " 的写入规则", "继续")
+            : base(shell, "账套 " + shell.Backend.AccountNames.Label(account.Account) + " 的写入规则", "继续")
         {
             Width = TableWidth;
             Fill = true;
             EnterAccepts = false;
             _view = view;
             _account = account;
+            _label = shell.Backend.AccountNames.Label(account.Account);
             _review = review;
             _granted = new HashSet<Grant>(account.Allow);
             _mode = PolicyGrants.Everything(_granted) ? Everything : _granted.Count == 0 ? Nothing : Chosen;
@@ -266,7 +268,7 @@ namespace U8CoManager
         {
             get
             {
-                return _mode == Everything ? "允许全部单据的全部操作，以后新增的单据和操作也包括在内。" : "账套 " + _account.Account + " 不接受任何写入，查询不受影响。";
+                return _mode == Everything ? "允许全部单据的全部操作，后续新增的单据和操作也包含在内。" : "账套 " + _label + " 不接受任何写入，查询不受影响。";
             }
         }
 
@@ -371,7 +373,7 @@ namespace U8CoManager
                 }
             };
             after.Allow.AddRange(Allowed());
-            return _review("确认账套 " + _account.Account + " 的改动", PolicyDocument.Account(_view.Document, _account, after));
+            return _review("确认账套 " + _label + " 的改动", PolicyDocument.Account(_view.Document, _account, after));
         }
     }
 }

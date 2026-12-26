@@ -10,7 +10,7 @@ namespace U8CoManager
     /// <summary>u8co-api-service.exe：密钥命令、设置和检查。</summary>
     public sealed class ApiCommands : IKeyCommands, IApiInfo
     {
-        const string NoResult = "API 服务程序没有返回结果。";
+        const string NoResult = "API 服务程序未返回结果。";
         const int ExpiryWarningDays = 30;
         readonly Installation _place;
 
@@ -75,7 +75,12 @@ namespace U8CoManager
         public JsonMap Settings()
         {
             return CommandRunner.Json(_place.ApiExe, new string[] { "--get-settings", "--root", _place.ApiRoot }, null, CommandRunner.ShortSeconds,
-                "API 服务的配置文件不能使用，请在诊断页检查");
+                "API 服务配置文件不可用，请在「诊断」页检查");
+        }
+
+        public JsonMap Accounts()
+        {
+            return Call(new string[] { "accounts", "--json" }, null);
         }
 
         /// <summary>改动 api.env，values 为 JSON 对象，null 表示去掉。重新启动服务后生效。</summary>
@@ -86,7 +91,7 @@ namespace U8CoManager
             if (result.ExitCode != 0)
             {
                 string reason = result.Error.Trim();
-                throw new ToolException(reason.Length == 0 ? "设置没有保存成功。" : reason);
+                throw new ToolException(reason.Length == 0 ? "设置保存失败。" : reason);
             }
         }
 
@@ -140,7 +145,7 @@ namespace U8CoManager
             }
             else if (!AccessCommands.IsLocal(host))
             {
-                info.Certificate = "未配置，密钥会明文传输";
+                info.Certificate = "未配置，密钥将明文传输";
                 info.CertificateLevel = Level.Bad;
             }
             return info;
@@ -154,7 +159,7 @@ namespace U8CoManager
                 {
                     if (!certificate.HasPrivateKey)
                     {
-                        throw new ToolException("文件中没有私钥，请导出包含私钥的 PFX。");
+                        throw new ToolException("文件不含私钥，请导出包含私钥的 PFX 文件。");
                     }
                     return new CertificateInfo
                     {

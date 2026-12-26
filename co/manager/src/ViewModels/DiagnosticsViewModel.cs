@@ -85,7 +85,7 @@ namespace U8CoManager
             }
             catch (Exception ex)
             {
-                Items = new CheckItem[] { new CheckItem("检查没有完成", Level.Bad, PageViewModel.Message(ex)) };
+                Items = new CheckItem[] { new CheckItem("检查未完成", Level.Bad, PageViewModel.Message(ex)) };
             }
             Open = Texts.Worst(Items) > Level.Good;
             SetRunning(false);
@@ -172,13 +172,13 @@ namespace U8CoManager
             if (backend.Installation.HasBridge)
             {
                 rows.Add(new CheckRow(Shell, "Computer", "运行环境", "系统组件、U8 程序和服务器地址", backend.Bridge.CheckHost));
-                rows.Add(new CheckRow(Shell, "Settings", "U8 连接服务配置", "配置文件能否使用", backend.Bridge.CheckConfig));
+                rows.Add(new CheckRow(Shell, "Settings", "U8 连接服务配置", "配置文件是否有效", backend.Bridge.CheckConfig));
                 rows.Add(new CheckRow(Shell, "Blocks", "U8 组件", "本机 U8 组件与接口程序是否匹配", backend.Bridge.CheckComponents));
                 rows.Add(Changes(backend));
             }
             if (backend.Installation.HasApi)
             {
-                rows.Add(new CheckRow(Shell, "Globe", "API 服务配置", "配置文件能否使用", backend.Api.CheckConfig));
+                rows.Add(new CheckRow(Shell, "Globe", "API 服务配置", "配置文件是否有效", backend.Api.CheckConfig));
             }
             return rows;
         }
@@ -186,7 +186,7 @@ namespace U8CoManager
         CheckRow Changes(Backend backend)
         {
             CheckRow row = null;
-            row = new CheckRow(Shell, "Refresh", "U8 变更检查", "U8 打补丁或升级后，与上次接受的状态有哪些不同", backend.Maintenance.CheckChanges)
+            row = new CheckRow(Shell, "Refresh", "U8 变更检查", "U8 安装补丁或升级后，与上次接受状态的差异", backend.Maintenance.CheckChanges)
             {
                 ActionText = "接受当前状态",
                 Action = new Command(delegate { Shell.Open(new AcceptChangesDialog(Shell, delegate(string note) { Forget(Accept(row, note)); })); },
@@ -198,7 +198,7 @@ namespace U8CoManager
         public async Task Accept(CheckRow row, string note)
         {
             IMaintenance maintenance = Backend.Maintenance;
-            await Change("正在接受 U8 的当前状态", delegate { maintenance.AcceptChanges(note); }, "已接受 U8 的当前状态，以后的检查以它为准。");
+            await Change("正在接受 U8 的当前状态", delegate { maintenance.AcceptChanges(note); }, "已接受 U8 当前状态，作为后续比较的基准。");
             if (Notice.Level == Level.Good)
             {
                 await row.Execute();
@@ -210,8 +210,8 @@ namespace U8CoManager
             IMaintenance maintenance = Backend.Maintenance;
             bool both = Backend.Installation.HasApi;
             string restarted = "U8 连接服务" + (both ? "和 API 服务" : "") + (Backend.Installation.HasEvents ? "以及事件推送服务" : "");
-            string text = both ? "生成新的连接密钥，并重新启动" + restarted + "，期间调用会失败。调用方密钥不变。直接连接 U8 连接服务的其他程序要换用新密钥，否则不能再连接。"
-                : "生成新的连接密钥，并重新启动" + restarted + "。另一台计算机上的 API 服务和直接连接的其他程序，换用新密钥之前不能连接；更换后请在「账套与访问」重新导出连接文件。";
+            string text = both ? "生成新的连接密钥，并重新启动" + restarted + "，期间调用会失败。调用方密钥保持不变。直接连接 U8 连接服务的其他程序须更新为新密钥，否则无法连接。"
+                : "生成新的连接密钥，并重新启动" + restarted + "。其他计算机上的 API 服务及直接连接的其他程序，在更新为新密钥前无法连接；更换后请在「账套与访问」重新导出连接文件。";
             Shell.Open(new ConfirmDialog(Shell, "更换连接密钥", "更换并重新启动", text, delegate
             {
                 Forget(Change("正在更换连接密钥并重新启动服务", delegate { return maintenance.RotateSecret(); },
@@ -227,7 +227,7 @@ namespace U8CoManager
         public async Task BackupTo(string file, string password)
         {
             IMaintenance maintenance = Backend.Maintenance;
-            await Change("正在备份配置", delegate { maintenance.Backup(file, password); }, "备份已保存到 " + file + "。恢复时需要备份密码，请妥善保管。");
+            await Change("正在备份配置", delegate { maintenance.Backup(file, password); }, "备份已保存至 " + file + "。恢复时须输入备份密码，请妥善保管。");
             OfferFolder(file);
         }
 
@@ -275,7 +275,7 @@ namespace U8CoManager
         public async Task ExportTo(string file)
         {
             IBridgeCommands bridge = Backend.Bridge;
-            await Change("正在导出诊断包", delegate { bridge.Diagnose(file); }, "诊断包已保存到 " + file);
+            await Change("正在导出诊断包", delegate { bridge.Diagnose(file); }, "诊断包已保存至 " + file + "。");
             OfferFolder(file);
         }
 
@@ -292,7 +292,7 @@ namespace U8CoManager
         {
             Backend backend = Backend;
             await Change("正在生成兼容报告", delegate { backend.Bridge.CompatReport(file, ApiVersion(backend), ManagerVersion()); },
-                "兼容报告已保存到 " + file + "。报告不会自动发送，反馈时请把文件附在议题中。");
+                "兼容报告已保存至 " + file + "。报告不会自动发送，反馈时请将该文件附于议题中。");
             if (Notice.Level == Level.Good)
             {
                 Notice = new Notice(Level.Good, Notice.Text)

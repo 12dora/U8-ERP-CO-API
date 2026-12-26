@@ -79,7 +79,7 @@ namespace U8CoManager
                 if (status != "ok")
                 {
                     int routes = (feature.List("routes") ?? new string[0]).Length;
-                    string text = (status == "unknown" ? "没有查到组件信息" : "组件与接口程序不匹配") + "，涉及 " + routes + " 个接口";
+                    string text = (status == "unknown" ? "未找到组件信息" : "组件与接口程序不匹配") + "，涉及 " + routes + " 个接口";
                     items.Add(new CheckItem(feature.Text("title") ?? name, status == "unknown" ? Level.Warn : Level.Bad, text));
                 }
             }
@@ -88,7 +88,7 @@ namespace U8CoManager
                 return items;
             }
             bool good = map.Text("summary") == "ok";
-            items.Add(new CheckItem("组件接口", good ? Level.Good : Level.Warn, good ? "全部匹配" : "没有查到组件信息。请确认本机已安装 U8。"));
+            items.Add(new CheckItem("组件接口", good ? Level.Good : Level.Warn, good ? "全部匹配" : "未找到组件信息。请确认本机已安装 U8。"));
             return items;
         }
 

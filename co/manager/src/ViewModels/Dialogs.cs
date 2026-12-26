@@ -358,7 +358,7 @@ namespace U8CoManager
         public AddClientDialog(ShellViewModel shell, string service, Action<string> done)
             : base(shell, "添加计算机", "添加")
         {
-            Text = "允许这台计算机访问 " + service + "。";
+            Text = "允许该计算机访问 " + service + "。";
             _done = done;
         }
 

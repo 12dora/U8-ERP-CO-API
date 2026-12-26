@@ -17,9 +17,11 @@ namespace U8CoManager
         const double FrameWidth = 16;
         const double FrameHeight = 39;
         static readonly int[] Scales = new int[] { 100, 150, 200 };
+        const int SmallIconBelow = 32;
         static readonly int[] IconSizes = new int[] { 16, 20, 24, 32, 48, 256 };
 
-        public static int Run(Application app, string directory)
+        /// <summary>只画名称以 prefixes 之一开头的画面；空串表示全部。</summary>
+        public static int Run(Application app, string directory, string[] prefixes)
         {
             Directory.CreateDirectory(directory);
             Size wide = new Size(MainWindow.InitialWidth, MainWindow.InitialHeight);
@@ -27,6 +29,10 @@ namespace U8CoManager
             Size laptop = new Size(1366, 768);
             foreach (Scene scene in Scenes.All())
             {
+                if (!Array.Exists(prefixes, delegate(string prefix) { return scene.Name.StartsWith(prefix, StringComparison.Ordinal); }))
+                {
+                    continue;
+                }
                 foreach (int scale in Scales)
                 {
                     Draw(scene, wide, scale, directory);
@@ -34,7 +40,7 @@ namespace U8CoManager
                 Draw(scene, narrow, Scales[0], directory);
                 Draw(scene, laptop, Scales[0], directory);
             }
-            WriteIcon((ImageSource)app.FindResource("AppIcon"), Path.Combine(directory, "app.ico"));
+            WriteIcon((ImageSource)app.FindResource("AppIcon"), (ImageSource)app.FindResource("AppIconSmall"), Path.Combine(directory, "app.ico"));
             return 0;
         }
 
@@ -90,7 +96,7 @@ namespace U8CoManager
         }
 
         // ICO：文件头、每个尺寸一条目录、随后是各尺寸的 PNG。
-        static void WriteIcon(ImageSource source, string path)
+        static void WriteIcon(ImageSource source, ImageSource small, string path)
         {
             List<byte[]> images = new List<byte[]>();
             foreach (int size in IconSizes)
@@ -98,7 +104,7 @@ namespace U8CoManager
                 DrawingVisual visual = new DrawingVisual();
                 using (DrawingContext drawing = visual.RenderOpen())
                 {
-                    drawing.DrawImage(source, new Rect(0, 0, size, size));
+                    drawing.DrawImage(size < SmallIconBelow ? small : source, new Rect(0, 0, size, size));
                 }
                 RenderTargetBitmap bitmap = new RenderTargetBitmap(size, size, BaseDpi, BaseDpi, PixelFormats.Pbgra32);
                 bitmap.Render(visual);

@@ -9,7 +9,7 @@
           <local:SettingRow Icon="Link" Title="连接账号" Text="{Binding InUse}">
             <StackPanel Orientation="Horizontal">
               <Button Content="{Binding UseLoginText}" Command="{Binding UseLogin}"/>
-              <Button Content="恢复为 U8 连接…" Command="{Binding Restore}" Margin="8,0,0,0" Visibility="{Binding Dedicated, Converter={StaticResource Show}}"/>
+              <Button Content="恢复为 U8 连接" Command="{Binding Restore}" Margin="8,0,0,0" Visibility="{Binding Dedicated, Converter={StaticResource Show}}"/>
             </StackPanel>
           </local:SettingRow>
           <Border Style="{StaticResource RowLine}"/>
@@ -31,8 +31,8 @@
         </StackPanel>
       </local:Section>
       <local:Section Header="数据库权限" Margin="0">
-        <local:SettingRow Icon="Key" Title="授权脚本" Text="交给数据库管理员执行：建立专用账号的登录名并授予需要的权限">
-          <Button Content="生成授权脚本…" Command="{Binding Script}"/>
+        <local:SettingRow Icon="Key" Title="授权脚本" Text="由数据库管理员执行，创建专用账号登录名并授予所需权限">
+          <Button Content="生成授权脚本" Command="{Binding Script}"/>
         </local:SettingRow>
       </local:Section>
     </StackPanel>

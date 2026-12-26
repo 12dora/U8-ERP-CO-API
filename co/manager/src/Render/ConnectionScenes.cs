@@ -6,18 +6,16 @@ namespace U8CoManager
     /// <summary>概览页「连接」一段的各种情形。</summary>
     public static class ConnectionScenes
     {
-        const int Overview = 0;
-
         public static void Add(List<Scene> list)
         {
-            Scenes.Add(list, "connections-good", Overview, new Sample { Remote = "good" }, null);
-            Scenes.Add(list, "connections-mixed", Overview, new Sample { Remote = "mixed", Api = false }, null);
-            Scenes.AddBottom(list, "connections-mixed-bottom", Overview, new Sample { Remote = "mixed", Api = false, Empty = true });
-            Scenes.Add(list, "connections-none", Overview, new Sample { Remote = "none", Api = false, Empty = true }, null);
-            Scenes.Add(list, "connections-failed", Overview, new Sample { Remote = "failed" }, null);
+            Scenes.Add<OverviewViewModel>(list, "connections-good", new Sample { Remote = "good" }, null);
+            Scenes.Add<OverviewViewModel>(list, "connections-mixed", new Sample { Remote = "mixed", Api = false, Events = false }, null);
+            Scenes.AddBottom<OverviewViewModel>(list, "connections-mixed-bottom", new Sample { Remote = "mixed", Api = false, Events = false, Empty = true });
+            Scenes.Add<OverviewViewModel>(list, "connections-none", new Sample { Remote = "none", Api = false, Events = false, Empty = true }, null);
+            Scenes.Add<OverviewViewModel>(list, "connections-failed", new Sample { Remote = "failed" }, null);
             foreach (string state in new string[] { "refused", "unreachable", "stopped" })
             {
-                Scenes.Add(list, "connections-api-" + state, Overview, new Sample { Bridge = false, Link = state }, null);
+                Scenes.Add<OverviewViewModel>(list, "connections-api-" + state, new Sample { Bridge = false, Events = false, Link = state }, null);
             }
         }
     }
@@ -70,7 +68,7 @@ namespace U8CoManager
         static PeerInfo Peer(string address, int? seconds)
         {
             DateTime? time = seconds == null ? (DateTime?)null : Clock.AddSeconds(-seconds.Value);
-            return new PeerInfo { Address = address, Allowed = true, Contact = time, Accepted = time, Client = time == null ? null : "u8co-api/0.2.0" };
+            return new PeerInfo { Address = address, Allowed = true, Contact = time, Accepted = time, Client = time == null ? null : "u8co-api/" + Sample.Release };
         }
 
         static PeerInfo Refused(string address, string kind, int? skew)

@@ -148,7 +148,7 @@ namespace U8CoManager
             string ids = string.Join(",", confirmed);
             if (ids.Length > LongestConfirm)
             {
-                throw new ToolException("一次放宽的内容过多，请分几次保存。");
+                throw new ToolException("单次放宽项过多，请分批保存。");
             }
             if (ids.Length > 0)
             {

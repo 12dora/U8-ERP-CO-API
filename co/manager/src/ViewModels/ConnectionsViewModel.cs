@@ -78,7 +78,7 @@ namespace U8CoManager
             }
             catch (Exception ex)
             {
-                data = Only("没有读取到连接情况，稍后自动重试。原因：" + PageViewModel.Message(ex));
+                data = Only("未能读取连接状态，稍后将自动重试。原因：" + PageViewModel.Message(ex));
             }
             if (asked == _asked)
             {
@@ -106,17 +106,17 @@ namespace U8CoManager
                 ConnectionRow row = Connections.Row(backend.Api.BridgeLink());
                 if (row == null)
                 {
-                    return Only("API 服务没有应答。请确认服务正在运行；仍然没有应答时，在「诊断」中检查。");
+                    return Only("API 服务无应答。请确认服务正在运行；若仍无应答，请在「诊断」页检查。");
                 }
                 data.Rows.Add(row);
                 return data;
             }
             if (backend.Services.Status(ServiceKind.Bridge).State != RunState.Running)
             {
-                return Only("U8 连接服务没有运行，启动后显示各计算机的连接。");
+                return Only("U8 连接服务未运行，启动后将显示各计算机连接状态。");
             }
             data.Rows = Connections.Rows(backend.Bridge.Peers(), backend.Installation.HasApi);
-            return data.Rows.Count > 0 ? data : Only("还没有计算机连接。在「账套与访问」中添加允许访问的计算机，并导出连接文件。");
+            return data.Rows.Count > 0 ? data : Only("暂无计算机连接。请在「账套与访问」中添加允许访问的计算机，并导出连接文件。");
         }
     }
 }

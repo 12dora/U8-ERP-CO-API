@@ -29,10 +29,10 @@
       </local:Section>
       <local:Section Header="接收方">
         <StackPanel>
-          <local:SettingRow Icon="Send" Title="使用其他发布方式" Text="config.json 没有设为 HTTP 推送，推送地址和签名密钥用不到；发布目标在 config.json 中修改" Visibility="{Binding NotHttp, Converter={StaticResource Show}}"/>
+          <local:SettingRow Icon="Send" Title="使用其他发布方式" Text="config.json 未设为 HTTP 推送，无需配置推送地址和签名密钥；发布目标请在 config.json 中修改" Visibility="{Binding NotHttp, Converter={StaticResource Show}}"/>
           <StackPanel Visibility="{Binding Http, Converter={StaticResource Show}}">
             <local:SettingRow Icon="Globe" Title="推送地址" Text="{Binding Url}">
-              <Button Content="修改…" Command="{Binding EditUrl}"/>
+              <Button Content="修改" Command="{Binding EditUrl}"/>
             </local:SettingRow>
             <Border Style="{StaticResource RowLine}"/>
             <local:SettingRow Icon="Send" Title="测试事件" Text="{Binding TestText}">
@@ -42,21 +42,21 @@
               </StackPanel>
             </local:SettingRow>
             <Border Style="{StaticResource RowLine}"/>
-            <local:SettingRow Icon="Key" Title="签名密钥" Text="接收方用它核对事件的来源，两边必须相同">
+            <local:SettingRow Icon="Key" Title="签名密钥" Text="接收方使用该密钥核对事件来源，双方须使用相同的密钥">
               <StackPanel Orientation="Horizontal">
-                <Button Content="显示…" Command="{Binding ShowSecret}" Margin="0,0,8,0"/>
-                <Button Content="更换…" Command="{Binding NewSecret}"/>
+                <Button Content="显示" Command="{Binding ShowSecret}" Margin="0,0,8,0"/>
+                <Button Content="更换" Command="{Binding NewSecret}"/>
               </StackPanel>
             </local:SettingRow>
           </StackPanel>
         </StackPanel>
       </local:Section>
       <local:Section Header="账套">
-        <local:Section.Actions><Button Tag="Add" Content="添加账套…" Command="{Binding Add}"/></local:Section.Actions>
-        <local:PlainGrid ItemsSource="{Binding Accounts}" RowHeight="44">
+        <local:Section.Actions><Button Tag="Add" Content="添加账套" Command="{Binding Add}"/></local:Section.Actions>
+        <local:PlainGrid ItemsSource="{Binding Accounts}" RowHeight="60">
           <local:PlainGrid.Columns>
-            <DataGridTextColumn Header="账套" Width="72" Binding="{Binding Account}" ElementStyle="{StaticResource Cut}"/>
-            <DataGridTextColumn Header="操作员" Width="*" Binding="{Binding Operator}" ElementStyle="{StaticResource Cut}"/>
+            <DataGridTemplateColumn Header="账套" Width="*" CellTemplate="{StaticResource AccountCell}"/>
+            <DataGridTextColumn Header="操作员" Width="88" Binding="{Binding Operator}" ElementStyle="{StaticResource Cut}"/>
             <DataGridTextColumn Header="最近成功读取" Width="144" Binding="{Binding LastRead}" ElementStyle="{StaticResource Cut}"/>
             <DataGridTemplateColumn Header="状态" Width="88">
               <DataGridTemplateColumn.CellTemplate>
@@ -67,8 +67,8 @@
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate>
                   <StackPanel Orientation="Horizontal">
-                    <Button Style="{StaticResource LinkButton}" Content="更改密码…" Command="{Binding Password}"/>
-                    <Button Style="{StaticResource LinkButton}" Content="移除…" Command="{Binding Remove}"/>
+                    <Button Style="{StaticResource LinkButton}" Content="更改密码" Command="{Binding Password}"/>
+                    <Button Style="{StaticResource LinkButton}" Content="移除" Command="{Binding Remove}"/>
                   </StackPanel>
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>

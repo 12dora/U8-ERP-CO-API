@@ -294,7 +294,7 @@ namespace U8CoManager
         {
             if (!Shell.Desktop.Copy(Example))
             {
-                throw new ToolException("没有复制成功，请重试。");
+                throw new ToolException("复制失败，请重试。");
             }
             SetAcceptText("已复制");
             return Task.FromResult(true);
@@ -345,7 +345,7 @@ namespace U8CoManager
         {
             if (!Shell.Desktop.OpenPage(DocsPage))
             {
-                _docsText = "没有打开，请重试";
+                _docsText = "打开失败，请重试";
                 Changed("DocsText");
             }
         }
@@ -368,7 +368,7 @@ namespace U8CoManager
             }
             catch (Exception)
             {
-                _addressHint = "没有读取到本机 API 服务的地址，请填写。";
+                _addressHint = "未能读取本机 API 服务地址，请手动填写。";
                 Changed("AddressHint");
             }
         }

@@ -8,10 +8,11 @@ namespace U8CoManager
     /// <summary>事件推送服务的配置、状态和脚本参数，纯函数。</summary>
     public static class EventsJson
     {
-        public const string NoResult = "事件推送服务程序没有返回结果。";
+        public const string NoResult = "事件推送服务程序未返回结果。";
         const string HeadProblem = "出箱首条事件";
         const string FailedMark = " 次：";
-        const string Stale = "没有成功轮询";
+        // 0.4.0 及更早的服务写「没有成功轮询」，之后写「未成功轮询」。
+        const string Stale = "成功轮询";
         const int TypesShown = 2;
 
         // 状态里的问题以「账套/类型 」开头时，是某种单据的读取问题。
@@ -51,8 +52,8 @@ namespace U8CoManager
                 return Report(map);
             }
             string[] problems = map == null ? null : map.List("problems");
-            string reason = text.Length == 0 ? LastLine(error) ?? "服务在运行，但状态地址没有应答"
-                : problems != null && problems.Length > 0 ? problems[0] : "状态地址的应答不是事件推送服务的状态，端口可能被其他程序占用";
+            string reason = text.Length == 0 ? LastLine(error) ?? "服务正在运行，但状态地址无应答"
+                : problems != null && problems.Length > 0 ? problems[0] : "状态地址未返回事件推送服务的状态，端口可能被其他程序占用";
             return new EventReport { Failure = reason };
         }
 

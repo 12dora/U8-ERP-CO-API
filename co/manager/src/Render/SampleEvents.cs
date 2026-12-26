@@ -5,7 +5,7 @@ namespace U8CoManager
     {
         const string PushSecret = "whsec_MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 
-        public bool Events;
+        public bool Events = true;
         public bool EventsStopped;
         public bool EventsRedis;
 

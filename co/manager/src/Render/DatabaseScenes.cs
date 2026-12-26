@@ -18,7 +18,7 @@ namespace U8CoManager
 
         static void Scene(List<Scene> list, string name, Sample sample, Action<ShellViewModel, SampleJobs> then)
         {
-            Scenes.Add(list, name, Scenes.Database, sample, then);
+            Scenes.Add<DatabaseViewModel>(list, name, sample, then);
         }
 
         static void Pages(List<Scene> list)
@@ -33,7 +33,7 @@ namespace U8CoManager
                 Test(shell, jobs);
             });
             Scene(list, "database-error", new Sample { Fail = "sql.json 只能由 SYSTEM 和管理员读取，请先修正该文件的权限。" }, null);
-            Scenes.AddLoading(list, "database-loading", Scenes.Database);
+            Scenes.AddLoading<DatabaseViewModel>(list, "database-loading");
         }
 
         static void Test(ShellViewModel shell, SampleJobs jobs)

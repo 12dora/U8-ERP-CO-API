@@ -29,8 +29,8 @@
       <local:Field Label="有效期"><ComboBox ItemsSource="{Binding Lifetimes}" SelectedItem="{Binding Lifetime}"/></local:Field>
       <Expander Header="更多限制和权限" IsExpanded="{Binding More}">
         <StackPanel Margin="0,8,0,0">
-          <local:Field Label="限定操作员"><TextBox Text="{Binding Request.Operators, UpdateSourceTrigger=PropertyChanged}" Tag="不填为不限，多个用逗号分隔"/></local:Field>
-          <local:Field Label="限定计算机"><TextBox Text="{Binding Request.Clients, UpdateSourceTrigger=PropertyChanged}" Tag="IP 地址，不填为不限"/></local:Field>
+          <local:Field Label="限定操作员"><TextBox Text="{Binding Request.Operators, UpdateSourceTrigger=PropertyChanged}" Tag="留空表示不限制，多个用逗号分隔"/></local:Field>
+          <local:Field Label="限定计算机"><TextBox Text="{Binding Request.Clients, UpdateSourceTrigger=PropertyChanged}" Tag="IP 地址，留空表示不限制"/></local:Field>
           <local:Field Label="其他权限" Margin="0">
             <UniformGrid Columns="2">
               <CheckBox Content="查看调用统计" IsChecked="{Binding Request.Stats}"/>
@@ -54,7 +54,7 @@
 
   <DataTemplate DataType="{x:Type local:TokenDialog}">
     <StackPanel>
-      <TextBlock Style="{StaticResource Para}">「<Run Text="{Binding Name, Mode=OneWay}"/>」的密钥只显示这一次。请复制并保存到调用方的配置中；遗失后只能更换。</TextBlock>
+      <TextBlock Style="{StaticResource Para}">「<Run Text="{Binding Name, Mode=OneWay}"/>」的密钥仅显示一次。请复制并保存至调用方配置；遗失后仅可更换。</TextBlock>
       <TextBox Text="{Binding Token, Mode=OneWay}" IsReadOnly="True" FontFamily="{StaticResource CodeFont}" TextWrapping="Wrap" Height="Auto" Padding="8,8" Margin="0,16,0,0" AutomationProperties.Name="密钥"/>
       <Button Tag="Copy" Content="{Binding CopyText}" Command="{Binding Copy}" HorizontalAlignment="Left" Margin="0,8,0,0"/>
     </StackPanel>
@@ -106,7 +106,7 @@
         <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="4" Direction="270" Opacity="0.24"/></Border.Effect>
       </Border>
       <DockPanel>
-        <TextBlock DockPanel.Dock="Top" Style="{StaticResource Heading}" FontSize="{StaticResource Size.Dialog}" Text="{Binding Title}" Margin="24,20,24,16"/>
+        <TextBlock DockPanel.Dock="Top" Style="{StaticResource Heading}" FontSize="{StaticResource Size.Dialog}" Text="{Binding Title}" TextWrapping="Wrap" Margin="24,20,24,16"/>
         <Border DockPanel.Dock="Bottom" Background="{StaticResource Back}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" CornerRadius="0,0,6,6" Padding="24,16">
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
             <Button Style="{StaticResource Accept}" MinWidth="96" Content="{Binding AcceptLabel}" Command="{Binding AcceptCommand}" IsDefault="{Binding EnterAccepts}"/>

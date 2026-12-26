@@ -40,12 +40,12 @@ namespace U8CoManager
 
         public string UseLoginText
         {
-            get { return Dedicated ? "更换账号或密码…" : "改用专用账号…"; }
+            get { return Dedicated ? "更换账号或密码" : "改用专用账号"; }
         }
 
         public string Server
         {
-            get { return _connection == null || _connection.Server == null ? "没有读取到" : _connection.Server; }
+            get { return _connection == null || _connection.Server == null ? "未能读取" : _connection.Server; }
         }
 
         public string ServerSource
@@ -67,7 +67,7 @@ namespace U8CoManager
                 {
                     return "正在逐个连接数据库";
                 }
-                return Current == null ? "本次打开工具后没有测试过"
+                return Current == null ? "本次启动后尚未测试"
                     : Current.Time.ToString("HH:mm", CultureInfo.InvariantCulture) + " " + Current.Report.Summary;
             }
         }

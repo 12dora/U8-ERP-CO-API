@@ -11,7 +11,7 @@
       <ContentControl Style="{StaticResource Banner}" Content="{Binding ReadOnlyNote}"/>
       <local:Section Header="账套">
         <Grid>
-          <TextBlock Text="还没有开放账套。请先在「账套与访问」中添加。" Style="{StaticResource Body}" Foreground="{StaticResource Text2}" Margin="16,20" Visibility="{Binding NoRows, Converter={StaticResource Show}}"/>
+          <TextBlock Text="暂无开放账套。请先在「账套与访问」中添加。" Style="{StaticResource Body}" Foreground="{StaticResource Text2}" Margin="16,20" Visibility="{Binding NoRows, Converter={StaticResource Show}}"/>
           <local:PlainGrid ItemsSource="{Binding Rows}" RowHeight="60">
             <local:PlainGrid.Style>
               <Style TargetType="local:PlainGrid" BasedOn="{StaticResource {x:Type local:PlainGrid}}">
@@ -19,7 +19,7 @@
               </Style>
             </local:PlainGrid.Style>
             <local:PlainGrid.Columns>
-              <DataGridTextColumn Header="账套" Width="64" Binding="{Binding Account}" ElementStyle="{StaticResource Cut}"/>
+              <DataGridTemplateColumn Header="账套" Width="150" CellTemplate="{StaticResource AccountCell}"/>
               <DataGridTemplateColumn Header="允许写入和上限" Width="*">
                 <DataGridTemplateColumn.CellTemplate>
                   <DataTemplate>
@@ -45,7 +45,7 @@
         <StackPanel>
           <local:SettingRow Icon="Clock" Title="允许写入的时间" Text="{Binding TimesText}"><Button Content="修改" Command="{Binding EditTimes}"/></local:SettingRow>
           <Border Style="{StaticResource RowLine}"/>
-          <local:SettingRow Icon="Blocks" Title="没有单独设置的账套" Text="{Binding UnlistedText}"><Button Content="{Binding UnlistedAction}" Command="{Binding SwitchUnlisted}"/></local:SettingRow>
+          <local:SettingRow Icon="Blocks" Title="未单独设置的账套" Text="{Binding UnlistedText}"><Button Content="{Binding UnlistedAction}" Command="{Binding SwitchUnlisted}"/></local:SettingRow>
         </StackPanel>
       </local:Section>
     </StackPanel>

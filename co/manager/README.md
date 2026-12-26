@@ -1,6 +1,6 @@
 # U8 接口管理工具
 
-在装有 U8 连接服务（桥）、API 服务或事件推送服务的 Windows 上使用的管理程序 `u8co-manager.exe`。使用说明见 `docs/guide/manager.md`。
+在安装了 U8 连接服务（桥）、API 服务或事件推送服务的 Windows 计算机上使用的管理程序 `u8co-manager.exe`。使用说明见 `docs/guide/manager.md`。
 
 ## 编译
 
@@ -17,9 +17,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Version 0.2.0
 | 开关 | 作用 |
 | --- | --- |
 | 无 | 打开窗口，需要管理员身份 |
-| `--installation <服务名>` | 打开窗口，有多套安装时选择这一套（如 `u8co`）；没有这个名称时选择第一套 |
+| `--installation <服务名>` | 打开窗口，有多套安装时选择对应安装（如 `u8co`）；未找到该名称时选择第一套 |
 | `--guide [服务名]` | 打开窗口和「开始使用」；可以与 `--installation` 一起使用 |
-| `--render <目录>` | 用虚构数据把全部页面、对话框和状态画成 PNG，并写出图标 `app.ico`；不读取、不改动本机的服务和配置 |
+| `--render <目录> [名称开头,…]` | 使用虚构数据将页面、对话框和状态绘制为 PNG，并生成图标 `app.ico`；缺省绘制全部画面。不读取、不修改本机的服务和配置 |
 | `--selftest` | 检查纯逻辑，退出码 0 通过、1 有失败 |
 
 ## 结构

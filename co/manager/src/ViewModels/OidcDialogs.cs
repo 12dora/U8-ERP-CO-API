@@ -99,11 +99,11 @@ namespace U8CoManager
                 switch (Entry.Rights)
                 {
                     case RightsKind.Scope:
-                        return "填写令牌范围的名称，不填表示不给这项权限";
+                        return "填写令牌范围名称，留空表示不授予该权限";
                     case RightsKind.Role:
-                        return "填写角色的名称，不填表示不给这项权限";
+                        return "填写角色名称，留空表示不授予该权限";
                     default:
-                        return "填写声明的名称，令牌中该声明为 true 时有权限";
+                        return "填写声明名称，令牌中该声明为 true 时授予权限";
                 }
             }
         }

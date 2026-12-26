@@ -52,7 +52,7 @@ namespace U8CoManager
         }
 
         public EventAccountDialog(ShellViewModel shell, IEventsCommands events, EventAccount account, Action<EventChange, string> done)
-            : base(shell, "账套 " + account.Account + " 的操作员和密码", "保存并重新启动")
+            : base(shell, "账套 " + shell.Backend.AccountNames.Label(account.Account) + " 的操作员和密码", "保存并重新启动")
         {
             _events = events;
             _done = done;
@@ -70,8 +70,8 @@ namespace U8CoManager
         {
             get
             {
-                return Adding ? "服务用这个操作员读取 U8，只推送它有权限看到的单据。账套要先在 U8 连接服务中开放。"
-                    : "服务用这个操作员读取 U8。在 U8 中改了密码后，在这里填写新密码。";
+                return Adding ? "服务使用该操作员读取 U8，仅推送其有权限查看的单据。账套须先在 U8 连接服务中开放。"
+                    : "服务使用该操作员读取 U8。在 U8 中修改密码后，请在此填写新密码。";
             }
         }
 
@@ -83,8 +83,9 @@ namespace U8CoManager
         protected override async Task Accept()
         {
             string account = Checked();
+            string label = Shell.Backend.AccountNames.Label(account);
             EventLogin login = Login;
-            EventChange change = await Shell.Run("正在保存账套 " + account + " 并重新启动服务", delegate { return _events.SaveAccount(login); });
+            EventChange change = await Shell.Run("正在保存账套 " + label + " 并重新启动服务", delegate { return _events.SaveAccount(login); });
             Shell.CloseDialog();
             _done(change, account);
         }
@@ -99,7 +100,7 @@ namespace U8CoManager
             }
             if (Adding && _existing.Exists(delegate(EventAccount x) { return x.Account == account; }))
             {
-                throw new ToolException("账套 " + account + " 已经在推送。更改操作员或密码请用这个账套的「更改密码…」。");
+                throw new ToolException("账套 " + account + " 已在推送列表中。如需更改操作员或密码，请单击该账套的「更改密码」。");
             }
             if (string.IsNullOrWhiteSpace(Login.Operator) || string.IsNullOrEmpty(Login.Password))
             {

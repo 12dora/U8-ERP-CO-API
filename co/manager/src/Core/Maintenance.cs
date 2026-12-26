@@ -93,7 +93,7 @@ namespace U8CoManager
             string summary = map.Text("summary");
             if (summary == "no_baseline")
             {
-                items.Add(new CheckItem("比较依据", Level.Warn, "还没有接受过 U8 的状态。确认接口工作正常后，接受当前状态作为以后比较的依据。"));
+                items.Add(new CheckItem("比较基准", Level.Warn, "尚未接受 U8 状态。确认接口运行正常后，请接受当前状态作为后续比较的基准。"));
             }
             foreach (JsonMap change in map.Maps("changes"))
             {
@@ -103,17 +103,17 @@ namespace U8CoManager
             {
                 if (section.Text("error") != null)
                 {
-                    items.Add(new CheckItem(Scope(section.Text("name")), Level.Bad, "没有检查成功：" + section.Text("error")));
+                    items.Add(new CheckItem(Scope(section.Text("name")), Level.Bad, "检查失败：" + section.Text("error")));
                 }
             }
             if (map.Flag("changes_truncated"))
             {
-                items.Add(new CheckItem("其他", Level.Warn, "变化较多，只列出一部分。"));
+                items.Add(new CheckItem("其他", Level.Warn, "变更项较多，仅列出部分内容。"));
             }
             if (items.Count == 0)
             {
                 items.Add(summary == "ok" ? new CheckItem("U8 环境", Level.Good, "与" + Accepted(map.Map("baseline")) + "接受的状态一致")
-                    : new CheckItem("U8 环境", Level.Warn, "没有得到检查结果，请稍后重试。"));
+                    : new CheckItem("U8 环境", Level.Warn, "未能获取检查结果，请稍后重试。"));
             }
             return items;
         }

@@ -63,7 +63,7 @@ namespace U8CoManager
             PolicyView view = new PolicyView
             {
                 State = Policy, Document = PolicyDocument.Open, ReadOnly = LongNumbers, HasPrevious = Policy != PolicyState.Off, WindowOpen = true, FrozenAll = PausedAll,
-                Error = Policy == PolicyState.Invalid ? "write-policy.json 第 12 行：不认识的键 opss。" : null
+                Error = Policy == PolicyState.Invalid ? "write-policy.json 第 12 行：无法识别的键 opss。" : null
             };
             if (PausedAll || PausedSome)
             {

@@ -62,9 +62,9 @@
       <Expander Header="高级设置" IsExpanded="{Binding More}">
         <StackPanel Margin="0,8,0,0">
           <local:Field Label="角色所在声明" Visibility="{Binding ByRole, Converter={StaticResource Show}}"><TextBox Text="{Binding Entry.RolesClaim, UpdateSourceTrigger=PropertyChanged}" Tag="roles"/></local:Field>
-          <local:Field Label="公钥地址"><TextBox Text="{Binding Entry.KeysUrl, UpdateSourceTrigger=PropertyChanged}" Tag="不填时从提供方读取"/></local:Field>
+          <local:Field Label="公钥地址"><TextBox Text="{Binding Entry.KeysUrl, UpdateSourceTrigger=PropertyChanged}" Tag="留空时从提供方读取"/></local:Field>
           <local:Field Label="签名算法"><TextBox Text="{Binding Entry.Algorithms, UpdateSourceTrigger=PropertyChanged}" Tag="RS256"/></local:Field>
-          <local:Field Label="限定操作员"><TextBox Text="{Binding Entry.AllowOperators, UpdateSourceTrigger=PropertyChanged}" Tag="不填为不限，多个用逗号分隔"/></local:Field>
+          <local:Field Label="限定操作员"><TextBox Text="{Binding Entry.AllowOperators, UpdateSourceTrigger=PropertyChanged}" Tag="留空表示不限制，多个用逗号分隔"/></local:Field>
           <local:Field Label="专项权限" Margin="0">
             <UniformGrid Columns="2">
               <CheckBox Content="查看调用统计" IsChecked="{Binding Entry.Stats}"/>
@@ -80,7 +80,7 @@
 
   <DataTemplate DataType="{x:Type local:TestTokenDialog}">
     <StackPanel>
-      <TextBlock Style="{StaticResource Para}" Text="粘贴一个访问令牌，查看它能否使用本接口。令牌不会保存。" Margin="0,0,0,12"/>
+      <TextBlock Style="{StaticResource Para}" Text="粘贴访问令牌以验证是否可访问本接口。令牌不会保存。" Margin="0,0,0,12"/>
       <TextBox Text="{Binding Token, UpdateSourceTrigger=PropertyChanged}" FontFamily="{StaticResource CodeFont}" TextWrapping="Wrap" Height="104" Padding="8" VerticalContentAlignment="Top" UndoLimit="0" AutomationProperties.Name="令牌"/>
       <Border Margin="0,16,0,0"><Border.Style><Style TargetType="Border"><Style.Triggers><DataTrigger Binding="{Binding Result}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Border.Style><ContentPresenter Content="{Binding Result}"/></Border>
     </StackPanel>
@@ -100,7 +100,7 @@
           <Border Style="{StaticResource RowLine}" Margin="0,0,0,8"/>
           <local:Field Label="颁发给" Margin="0"><TextBlock Style="{StaticResource Cut}" Text="{Binding Info.Subject}"/></local:Field>
           <local:Field Label="有效期" Margin="0,0,0,8"><TextBlock Style="{StaticResource Cut}" Text="{Binding Info.Validity}"/></local:Field>
-          <TextBlock Style="{StaticResource Para}" Foreground="{StaticResource Text2}" Text="导入后替换现有证书，API 服务重新启动，期间调用会失败。"/>
+          <TextBlock Style="{StaticResource Para}" Foreground="{StaticResource Text2}" Text="导入后替换现有证书并重新启动 API 服务，重启期间调用将失败。"/>
         </StackPanel>
       </Border>
     </StackPanel>
@@ -108,10 +108,10 @@
 
   <DataTemplate DataType="{x:Type local:ConnectionDialog}">
     <StackPanel>
-      <TextBlock Style="{StaticResource Para}" Text="供另一台计算机上的 API 服务连接本机。导出时会允许该计算机访问，并重新启动 U8 连接服务。" Margin="0,0,0,16"/>
+      <TextBlock Style="{StaticResource Para}" Text="供其他计算机上的 API 服务连接本机。导出时将允许该计算机访问，并重新启动 U8 连接服务。" Margin="0,0,0,16"/>
       <local:Field Label="计算机地址"><TextBox Text="{Binding Request.Client, UpdateSourceTrigger=PropertyChanged}" Tag="例如 192.0.2.10"/></local:Field>
-      <local:Field Label="文件密码" Hint="可以不填。填写后，导入时要输入同一密码。"><PasswordBox local:Secret.Text="{Binding Request.Password}"/></local:Field>
-      <TextBlock Style="{StaticResource Para}" Foreground="{StaticResource Warn}" Text="文件中有连接密钥，导入后请删除。"/>
+      <local:Field Label="文件密码" Hint="可留空。填写后，导入时须输入相同密码。"><PasswordBox local:Secret.Text="{Binding Request.Password}"/></local:Field>
+      <TextBlock Style="{StaticResource Para}" Foreground="{StaticResource Warn}" Text="文件包含连接密钥，导入后请删除。"/>
     </StackPanel>
   </DataTemplate>
 </ResourceDictionary>

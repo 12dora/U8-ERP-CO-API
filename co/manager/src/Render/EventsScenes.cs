@@ -5,8 +5,6 @@ namespace U8CoManager
 {
     public static class EventsScenes
     {
-        // 装有事件推送服务时，本页在「调用记录」之后。
-        const int Page = 6;
         const string Refused = "PublishError: HTTP 推送失败：状态码 401";
 
         public static void Add(List<Scene> list)
@@ -14,15 +12,14 @@ namespace U8CoManager
             Pages(list);
             Tests(list);
             Dialogs(list);
-            Scenes.Add(list, "overview-events", 0, new Sample { Events = true }, null);
-            Scenes.Add(list, "overview-events-only", 0, new Sample { Events = true, Bridge = false, Api = false }, null);
-            Scenes.Add(list, "diagnostics-events-only", 2, new Sample { Events = true, Bridge = false, Api = false }, null);
+            Scenes.Add<OverviewViewModel>(list, "overview-events", new Sample(), null);
+            Scenes.Add<OverviewViewModel>(list, "overview-events-only", new Sample { Bridge = false, Api = false }, null);
+            Scenes.Add<DiagnosticsViewModel>(list, "diagnostics-events-only", new Sample { Bridge = false, Api = false }, null);
         }
 
         static void Scene(List<Scene> list, string name, Sample sample, Action<EventsViewModel, SampleJobs> then)
         {
-            sample.Events = true;
-            Scenes.Add(list, name, Page, sample, delegate(ShellViewModel shell, SampleJobs jobs)
+            Scenes.Add<EventsViewModel>(list, name, sample, delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 if (then != null)
                 {
@@ -37,11 +34,11 @@ namespace U8CoManager
             Scene(list, "events-waiting", new Sample { EventsWaiting = 3 }, null);
             Scene(list, "events-blocked", new Sample { EventsWaiting = 13, PushFails = Refused }, null);
             Scene(list, "events-read-error", new Sample { ReadFails = true }, null);
-            Scenes.AddBottom(list, "events-read-error-bottom", Page, new Sample { Events = true, ReadFails = true });
-            Scene(list, "events-silent", new Sample { EventsSilent = "服务在运行，但状态地址没有应答", EventsWaiting = 3 }, null);
+            Scenes.AddBottom<EventsViewModel>(list, "events-read-error-bottom", new Sample { ReadFails = true });
+            Scene(list, "events-silent", new Sample { EventsSilent = "服务正在运行，但状态地址无应答", EventsWaiting = 3 }, null);
             Scene(list, "events-stopped", new Sample { EventsStopped = true, EventsWaiting = 2 }, null);
             Scene(list, "events-redis", new Sample { EventsRedis = true }, null);
-            Scene(list, "events-error", new Sample { Fail = "没有读取到 C:\\ProgramData\\U8Co\\events\\config\\config.json。" }, null);
+            Scene(list, "events-error", new Sample { Fail = "未能读取 C:\\ProgramData\\U8Co\\events\\config\\config.json。" }, null);
         }
 
         static void Tests(List<Scene> list)

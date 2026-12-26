@@ -25,11 +25,11 @@ namespace U8CoManager
             }
             catch (IOException)
             {
-                throw new ToolException("没有读取到 " + file + "。");
+                throw new ToolException("未能读取 " + file + "。");
             }
             catch (UnauthorizedAccessException)
             {
-                throw new ToolException("没有权限读取 " + file + "。");
+                throw new ToolException("无权限读取 " + file + "。");
             }
         }
 
@@ -152,7 +152,7 @@ namespace U8CoManager
             string file = SecretFile(Config(Read(ConfigFile)));
             if (string.IsNullOrEmpty(file))
             {
-                throw new ToolException("config.json 中没有签名密钥文件的位置（push.secret_file）。");
+                throw new ToolException("config.json 中未配置签名密钥文件位置（push.secret_file）。");
             }
             return Read(file).Trim();
         }

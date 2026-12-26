@@ -8,7 +8,7 @@ namespace U8CoManager
     /// <summary>u8co-bridge.exe 的管理开关。</summary>
     public sealed class BridgeCommands : IBridgeCommands
     {
-        const string NoResult = "U8 连接服务程序没有返回结果。";
+        const string NoResult = "U8 连接服务程序未返回结果。";
         readonly Installation _place;
 
         public BridgeCommands(Installation place)
@@ -59,6 +59,11 @@ namespace U8CoManager
             return Good(Call("{}", CommandRunner.ShortSeconds, "--set-access", "--root", _place.BridgeRoot, "--json")).Map("new");
         }
 
+        public JsonMap Accounts()
+        {
+            return Call(null, CommandRunner.ShortSeconds, "--accounts", "--root", _place.BridgeRoot, "--json");
+        }
+
         public ErrorReport Errors(int count)
         {
             return Readers.Errors(Good(Call(null, CommandRunner.ShortSeconds, "--errors", "--root", _place.BridgeRoot, "--last",
@@ -102,10 +107,10 @@ namespace U8CoManager
             List<CheckItem> items = new List<CheckItem>();
             if (!map.Flag("ok"))
             {
-                items.Add(new CheckItem("配置文件", Level.Bad, map.Text("message") ?? "配置文件不能使用。"));
+                items.Add(new CheckItem("配置文件", Level.Bad, map.Text("message") ?? "配置文件不可用。"));
                 return items;
             }
-            items.Add(new CheckItem("配置文件", Level.Good, "可以使用"));
+            items.Add(new CheckItem("配置文件", Level.Good, "可用"));
             foreach (string warning in map.List("warnings") ?? new string[0])
             {
                 items.Add(new CheckItem("提醒", Level.Warn, warning));

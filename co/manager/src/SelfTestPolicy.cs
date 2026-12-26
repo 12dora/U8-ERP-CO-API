@@ -193,7 +193,7 @@ namespace U8CoManager
                 + "{\"scope\":\"components\",\"key\":\"A.B\",\"change\":\"changed\",\"before\":{\"file_version\":\"1\",\"size\":5},\"after\":{\"file_version\":\"2\",\"size\":6}},"
                 + "{\"scope\":\"patches\",\"key\":\"32|x\",\"change\":\"removed\",\"before\":{\"name\":\"补丁\",\"version\":\"3\"},\"after\":null},"
                 + "{\"scope\":\"signatures\",\"key\":\"s\",\"change\":\"changed\",\"before\":\"a\",\"after\":\"b\"}],\"sections\":[{\"name\":\"eai\",\"error\":\"读不了\"}]}"));
-            Same("A.B：文件版本由 1 变为 2|补丁：已不存在（版本 3）|s：内容已变化|没有检查成功：读不了",
+            Same("A.B：文件版本由 1 变为 2|补丁：已不存在（版本 3）|s：内容已变化|检查失败：读不了",
                 string.Join("|", items.ConvertAll(delegate(CheckItem x) { return x.Text; }).ToArray()));
             Same("Bad|Warn|Good", items[3].Level + "|" + MaintenanceJson.Changes(JsonMap.Parse("{\"summary\":\"no_baseline\"}"))[0].Level + "|"
                 + MaintenanceJson.Changes(JsonMap.Parse("{\"summary\":\"ok\"}"))[0].Level);

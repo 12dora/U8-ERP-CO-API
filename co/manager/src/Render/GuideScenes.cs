@@ -6,17 +6,15 @@ namespace U8CoManager
     /// <summary>「开始使用」的三步和各种情形。</summary>
     public static class GuideScenes
     {
-        const int Overview = 0;
-
         public static void Add(List<Scene> list)
         {
             Login(list, "guide-login", new Sample(), null);
-            Login(list, "guide-login-api-only", new Sample { Bridge = false }, null);
+            Login(list, "guide-login-api-only", new Sample { Bridge = false, Events = false }, null);
             Login(list, "guide-login-failed", new Sample { GuideLoginFails = true }, delegate(GuideDialog dialog) { Next(dialog); });
             Login(list, "guide-read", new Sample(), delegate(GuideDialog dialog) { Next(dialog); });
-            Login(list, "guide-read-bridge-only", new Sample { Api = false }, delegate(GuideDialog dialog) { Next(dialog); });
+            Login(list, "guide-read-bridge-only", new Sample { Api = false, Events = false }, delegate(GuideDialog dialog) { Next(dialog); });
             Login(list, "guide-read-done", new Sample(), delegate(GuideDialog dialog) { Read(dialog); });
-            Scenes.Add(list, "guide-read-running", Overview, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
+            Scenes.Add<OverviewViewModel>(list, "guide-read-running", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 GuideDialog dialog = Open(shell);
                 Next(dialog);
@@ -36,7 +34,7 @@ namespace U8CoManager
 
         static void Login(List<Scene> list, string name, Sample sample, Action<GuideDialog> then)
         {
-            Scenes.Add(list, name, Overview, sample, delegate(ShellViewModel shell, SampleJobs jobs)
+            Scenes.Add<OverviewViewModel>(list, name, sample, delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 GuideDialog dialog = Open(shell);
                 if (then != null)

@@ -96,7 +96,7 @@ namespace U8CoManager
             Backend backend = Backend;
             if (!backend.Installation.HasApi)
             {
-                Show(null, new PageStatus("Person", "本机没有安装 API 服务", "统一登录在安装 API 服务的计算机上设置。"));
+                Show(null, new PageStatus("Person", "本机未安装 API 服务", "统一登录在安装 API 服务的计算机上设置。"));
                 return;
             }
             if (_rows == null)
@@ -114,7 +114,7 @@ namespace U8CoManager
             {
                 rows.Add(new OidcRow(this, entry));
             }
-            Show(rows, rows.Count > 0 ? null : new PageStatus("Person", "还没有身份提供方", "已有统一登录系统时使用；没有时用调用方密钥即可。")
+            Show(rows, rows.Count > 0 ? null : new PageStatus("Person", "暂无身份提供方", "已有统一登录系统时配置；否则使用调用方密钥即可。")
             {
                 ActionText = "添加提供方", Action = Add, Primary = true
             });
@@ -163,7 +163,7 @@ namespace U8CoManager
                 Forget(Change("正在启用身份提供方", delegate { return commands.SetDisabled(name, false); }, "已启用「" + name + "」。"));
                 return;
             }
-            Shell.Open(new ConfirmDialog(Shell, "停用身份提供方", "停用", "停用后，使用「" + name + "」令牌的调用会被拒绝。需要时可以重新启用。",
+            Shell.Open(new ConfirmDialog(Shell, "停用身份提供方", "停用", "停用后，使用「" + name + "」令牌的调用将被拒绝。需要时可重新启用。",
                 delegate { Forget(Change("正在停用身份提供方", delegate { return commands.SetDisabled(name, true); }, "已停用「" + name + "」。")); }) { Danger = true });
         }
 
@@ -171,7 +171,7 @@ namespace U8CoManager
         {
             IOidcCommands commands = Backend.Oidc;
             string name = entry.Name;
-            Shell.Open(new ConfirmDialog(Shell, "删除身份提供方", "删除", "删除后，使用「" + name + "」令牌的调用会被拒绝。删除不能撤销。",
+            Shell.Open(new ConfirmDialog(Shell, "删除身份提供方", "删除", "删除后，使用「" + name + "」令牌的调用将被拒绝。此操作不可撤销。",
                 delegate { Forget(Change("正在删除身份提供方", delegate { return commands.Delete(name); }, "已删除「" + name + "」。")); }) { Danger = true });
         }
     }
