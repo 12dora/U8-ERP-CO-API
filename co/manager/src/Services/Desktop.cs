@@ -45,6 +45,21 @@ namespace U8CoManager
             Explore("/select,\"" + file + "\"");
         }
 
+        // .json 在服务器系统上常常没有关联程序，固定用记事本。
+        public bool OpenText(string file)
+        {
+            try
+            {
+                string notepad = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "notepad.exe");
+                Process.Start(new ProcessStartInfo(notepad, "\"" + file + "\"") { UseShellExecute = false });
+                return true;
+            }
+            catch (Win32Exception)
+            {
+                return false;
+            }
+        }
+
         public bool OpenDirectory(string path)
         {
             if (!Directory.Exists(path))

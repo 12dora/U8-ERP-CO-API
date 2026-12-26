@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows.Input;
 
@@ -99,6 +101,9 @@ namespace U8CoManager
 
     public sealed class DiagnosticsViewModel : PageViewModel
     {
+        // 公开仓库的兼容报告议题表单。
+        const string CompatIssuePage = "https://github.com/12dora/U8-ERP-CO-API/issues/new?template=compatibility_report.yml";
+
         List<CheckRow> _checks;
 
         public DiagnosticsViewModel(ShellViewModel shell)
@@ -108,6 +113,7 @@ namespace U8CoManager
             Login = new Command(delegate { Shell.Open(new LoginDialog(Shell, Backend.Bridge)); });
             Func<bool> idle = delegate { return !Shell.Busy; };
             Export = new Command(AskExport, idle);
+            Compat = new Command(AskCompat, idle);
             RotateSecret = new Command(AskRotate, idle);
             Backup = new Command(delegate { Shell.Open(new BackupDialog(Shell, StartBackup)); }, idle);
             Restore = new Command(delegate { Shell.Open(new RestoreDialog(Shell, Backend.Maintenance, StartRestore)); }, idle);
@@ -117,6 +123,7 @@ namespace U8CoManager
         public ICommand RunAll { get; private set; }
         public ICommand Login { get; private set; }
         public ICommand Export { get; private set; }
+        public ICommand Compat { get; private set; }
         public ICommand RotateSecret { get; private set; }
         public ICommand Backup { get; private set; }
         public ICommand Restore { get; private set; }
@@ -127,9 +134,19 @@ namespace U8CoManager
             get { return _checks; }
         }
 
+        public bool HasChecks
+        {
+            get { return _checks != null && _checks.Count > 0; }
+        }
+
         public bool HasBridge
         {
             get { return Backend != null && Backend.Installation.HasBridge; }
+        }
+
+        public override bool Offered(Installation installation)
+        {
+            return true;
         }
 
         public override void Reset()
@@ -145,7 +162,7 @@ namespace U8CoManager
                 _checks = Rows(Backend);
             }
             Status = null;
-            Changed("Checks", "HasBridge");
+            Changed("Checks", "HasChecks", "HasBridge");
             return Task.FromResult(true);
         }
 
@@ -192,12 +209,13 @@ namespace U8CoManager
         {
             IMaintenance maintenance = Backend.Maintenance;
             bool both = Backend.Installation.HasApi;
-            string text = both ? "生成新的连接密钥，并重新启动 U8 连接服务和 API 服务，期间调用会失败。调用方密钥不变。直接连接 U8 连接服务的其他程序要换用新密钥，否则不能再连接。"
-                : "生成新的连接密钥，并重新启动 U8 连接服务。另一台计算机上的 API 服务和直接连接的其他程序，换用新密钥之前不能连接；更换后请在「账套与访问」重新导出连接文件。";
+            string restarted = "U8 连接服务" + (both ? "和 API 服务" : "") + (Backend.Installation.HasEvents ? "以及事件推送服务" : "");
+            string text = both ? "生成新的连接密钥，并重新启动" + restarted + "，期间调用会失败。调用方密钥不变。直接连接 U8 连接服务的其他程序要换用新密钥，否则不能再连接。"
+                : "生成新的连接密钥，并重新启动" + restarted + "。另一台计算机上的 API 服务和直接连接的其他程序，换用新密钥之前不能连接；更换后请在「账套与访问」重新导出连接文件。";
             Shell.Open(new ConfirmDialog(Shell, "更换连接密钥", "更换并重新启动", text, delegate
             {
-                Forget(Change("正在更换连接密钥并重新启动服务", delegate { maintenance.RotateSecret(); },
-                    both ? "连接密钥已更换，两个服务已使用新密钥。" : "连接密钥已更换。请重新导出连接文件，并在运行 API 服务的计算机上导入。"));
+                Forget(Change("正在更换连接密钥并重新启动服务", delegate { return maintenance.RotateSecret(); },
+                    both ? "连接密钥已更换。" : "连接密钥已更换。请重新导出连接文件，并在运行 API 服务的计算机上导入。"));
             }) { Danger = true });
         }
 
@@ -216,7 +234,7 @@ namespace U8CoManager
         void StartRestore(RestoreRequest request)
         {
             IMaintenance maintenance = Backend.Maintenance;
-            Forget(Change("正在恢复配置并重新启动服务", delegate { maintenance.Restore(request); }, "配置已恢复，服务已重新启动。"));
+            Forget(Change("正在恢复配置并重新启动服务", delegate { return maintenance.Restore(request); }, "配置已恢复，服务已重新启动。"));
         }
 
         public async Task ShowLogs()
@@ -259,6 +277,73 @@ namespace U8CoManager
             IBridgeCommands bridge = Backend.Bridge;
             await Change("正在导出诊断包", delegate { bridge.Diagnose(file); }, "诊断包已保存到 " + file);
             OfferFolder(file);
+        }
+
+        void AskCompat()
+        {
+            string file = Shell.Desktop.AskSave("导出兼容报告", "JSON 文件|*.json", "u8co-compat-report-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".json");
+            if (file != null)
+            {
+                Forget(ExportCompat(file));
+            }
+        }
+
+        public async Task ExportCompat(string file)
+        {
+            Backend backend = Backend;
+            await Change("正在生成兼容报告", delegate { backend.Bridge.CompatReport(file, ApiVersion(backend), ManagerVersion()); },
+                "兼容报告已保存到 " + file + "。报告不会自动发送，反馈时请把文件附在议题中。");
+            if (Notice.Level == Level.Good)
+            {
+                Notice = new Notice(Level.Good, Notice.Text)
+                {
+                    ActionText = "打开文件", Action = new Command(delegate { OpenReport(file); }),
+                    MoreText = "在 GitHub 反馈", More = new Command(OpenIssue)
+                };
+            }
+        }
+
+        void OpenReport(string file)
+        {
+            if (!Shell.Desktop.OpenText(file))
+            {
+                Notice = new Notice(Level.Warn, "无法打开文件：" + file);
+            }
+        }
+
+        void OpenIssue()
+        {
+            if (!Shell.Desktop.OpenPage(CompatIssuePage))
+            {
+                Notice = new Notice(Level.Warn, "无法打开浏览器，请访问：" + CompatIssuePage);
+            }
+        }
+
+        // 版本文件读不出时报告里不写 API 服务版本，不因此中止导出。
+        static string ApiVersion(Backend backend)
+        {
+            if (!backend.Installation.HasApi)
+            {
+                return null;
+            }
+            try
+            {
+                return backend.Api.Version();
+            }
+            catch (IOException)
+            {
+                return null;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+
+        static string ManagerVersion()
+        {
+            object[] found = typeof(DiagnosticsViewModel).Assembly.GetCustomAttributes(typeof(AssemblyInformationalVersionAttribute), false);
+            return found.Length == 0 ? null : ((AssemblyInformationalVersionAttribute)found[0]).InformationalVersion;
         }
     }
 }

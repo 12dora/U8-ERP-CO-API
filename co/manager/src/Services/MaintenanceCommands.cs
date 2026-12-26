@@ -19,7 +19,7 @@ namespace U8CoManager
 
         public string LogFolder()
         {
-            return _place.HasBridge ? LogFolders.Bridge(_place.BridgeRoot, Config()) : LogFolders.Api(_place.ApiRoot);
+            return _place.HasBridge ? LogFolders.Bridge(_place.BridgeRoot, Config()) : LogFolders.Service(_place.HasApi ? _place.ApiRoot : _place.EventsRoot);
         }
 
         // 读不出 config.json 时按缺省目录打开，配置坏掉时也要能看日志。
@@ -68,9 +68,9 @@ namespace U8CoManager
             Compat("--compat-accept", "--note", note);
         }
 
-        public void RotateSecret()
+        public ScriptResult RotateSecret()
         {
-            Scripts.Run("api\\windows\\rotate-secret.ps1", Arguments.RotateSecret(_place), null);
+            return new ScriptResult(Scripts.Run("api\\windows\\rotate-secret.ps1", Arguments.RotateSecret(_place), null));
         }
 
         // 保存对话框已确认覆盖同名文件。
@@ -84,9 +84,9 @@ namespace U8CoManager
             return MaintenanceJson.Backup(Scripts.Run(RestoreScript, Arguments.Restore(_place, request, true), request.Password + "\n"));
         }
 
-        public void Restore(RestoreRequest request)
+        public ScriptResult Restore(RestoreRequest request)
         {
-            Scripts.Run(RestoreScript, Arguments.Restore(_place, request, false), request.Password + "\n");
+            return new ScriptResult(Scripts.Run(RestoreScript, Arguments.Restore(_place, request, false), request.Password + "\n"));
         }
     }
 }

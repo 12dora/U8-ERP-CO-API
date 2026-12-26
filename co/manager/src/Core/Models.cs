@@ -23,10 +23,11 @@ namespace U8CoManager
     public enum ServiceKind
     {
         Bridge,
-        Api
+        Api,
+        Events
     }
 
-    /// <summary>本机的一套安装：U8 连接服务和同组的 API 服务，两者可以只有一个。</summary>
+    /// <summary>本机的一套安装：U8 连接服务和同组的 API 服务、事件推送服务，至少有一个。</summary>
     public sealed class Installation
     {
         public string Name { get; set; }
@@ -36,6 +37,9 @@ namespace U8CoManager
         public string ApiService { get; set; }
         public string ApiExe { get; set; }
         public string ApiRoot { get; set; }
+        public string EventsService { get; set; }
+        public string EventsExe { get; set; }
+        public string EventsRoot { get; set; }
 
         public bool HasBridge
         {
@@ -45,6 +49,17 @@ namespace U8CoManager
         public bool HasApi
         {
             get { return ApiService != null; }
+        }
+
+        public bool HasEvents
+        {
+            get { return EventsService != null; }
+        }
+
+        /// <summary>有供业务系统调用的服务；只装了事件推送服务时为假，与调用有关的内容不显示。</summary>
+        public bool Callable
+        {
+            get { return HasBridge || HasApi; }
         }
 
         public override string ToString()

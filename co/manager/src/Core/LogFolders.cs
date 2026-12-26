@@ -13,7 +13,8 @@ namespace U8CoManager
             return !string.IsNullOrEmpty(set) && set.StartsWith(under, StringComparison.OrdinalIgnoreCase) ? set : under + "logs";
         }
 
-        public static string Api(string root)
+        /// <summary>API 服务和事件推送服务的日志文件夹。</summary>
+        public static string Service(string root)
         {
             return root.TrimEnd('\\') + "\\logs";
         }

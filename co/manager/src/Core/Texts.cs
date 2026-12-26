@@ -16,7 +16,15 @@ namespace U8CoManager
 
         public static string Service(ServiceKind kind)
         {
-            return kind == ServiceKind.Bridge ? "U8 连接服务" : "API 服务";
+            switch (kind)
+            {
+                case ServiceKind.Bridge:
+                    return "U8 连接服务";
+                case ServiceKind.Events:
+                    return "事件推送服务";
+                default:
+                    return "API 服务";
+            }
         }
 
         public static string CheckLevel(Level level)

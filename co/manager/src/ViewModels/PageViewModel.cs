@@ -17,6 +17,9 @@ namespace U8CoManager
         public string Text { get; private set; }
         public string ActionText { get; set; }
         public ICommand Action { get; set; }
+        /// <summary>第二个按钮，排在第一个之后。</summary>
+        public string MoreText { get; set; }
+        public ICommand More { get; set; }
         public ICommand Close { get; set; }
     }
 
@@ -91,10 +94,10 @@ namespace U8CoManager
             get { return Shell.Backend; }
         }
 
-        /// <summary>这套安装是否有本页；没有时导航里不显示。</summary>
+        /// <summary>这套安装是否有本页；没有时导航里不显示。缺省是只装了事件推送服务时不显示。</summary>
         public virtual bool Offered(Installation installation)
         {
-            return true;
+            return installation == null || installation.Callable;
         }
 
         /// <summary>切换到本页时调用。</summary>
@@ -118,7 +121,7 @@ namespace U8CoManager
         {
             if (Backend == null)
             {
-                Status = new PageStatus("Service", "本机没有安装接口服务", "请先运行安装程序，安装 U8 连接服务或 API 服务。");
+                Status = new PageStatus("Service", "本机没有安装接口服务", "请先运行安装程序，安装 U8 连接服务、API 服务或事件推送服务。");
                 return;
             }
             Backend asked = Backend;
@@ -153,17 +156,28 @@ namespace U8CoManager
             return Change(activity, delegate
             {
                 work();
-                return null;
-            }, done);
+                return Done(done, (string)null);
+            });
         }
 
         /// <summary>同上；work 返回需要告诉用户的提醒，没有为 null。</summary>
-        public async Task Change(string activity, Func<string> work, string done)
+        public Task Change(string activity, Func<string> work, string done)
+        {
+            return Change(activity, delegate { return Done(done, work()); });
+        }
+
+        /// <summary>同上；work 返回脚本的结果。</summary>
+        public Task Change(string activity, Func<ScriptResult> work, string done)
+        {
+            return Change(activity, delegate { return Done(done, work()); });
+        }
+
+        async Task Change(string activity, Func<Notice> work)
         {
             Notice result;
             try
             {
-                result = Done(done, await Shell.Run(activity, work));
+                result = await Shell.Run(activity, work);
             }
             catch (Exception ex)
             {
@@ -176,6 +190,11 @@ namespace U8CoManager
         protected static Notice Done(string done, string warning)
         {
             return new Notice(warning == null ? Level.Good : Level.Warn, done + warning);
+        }
+
+        protected static Notice Done(string done, ScriptResult result)
+        {
+            return new Notice(result.HasWarnings ? Level.Warn : Level.Good, result.Message(done));
         }
 
         /// <summary>成功保存文件后，提示条上带「打开文件夹」。</summary>

@@ -169,7 +169,7 @@ namespace U8CoManager
             Line("-Policy - -Confirm a,b -Expect none -BridgeRoot R -BridgeServiceName u8co -Root none -Json", Arguments.SetPolicy(place, new string[] { "-Policy", "-" }, "none", new string[] { "a", "b" }));
             Line("-Unfreeze -BridgeRoot R -BridgeServiceName u8co -Root none -Json", Arguments.SetPolicy(place, new string[] { "-Unfreeze" }, null, new string[0]));
             Refused(delegate { Arguments.SetPolicy(place, new string[] { "-Undo" }, null, new string[] { new string('x', 30000) }); });
-            Line("-Target Bridge -BridgeRoot R -BridgeServiceName u8co -Root none -Json", Arguments.RotateSecret(place));
+            Line("-Target Bridge -BridgeRoot R -BridgeServiceName u8co -Root none -EventsRoot none -Json", Arguments.RotateSecret(place));
         }
 
         static void ReadsUsage()
@@ -213,12 +213,17 @@ namespace U8CoManager
         {
             Installation place = new Installation { BridgeService = "u8co", BridgeRoot = "R" };
             RestoreRequest request = new RestoreRequest { File = "F", Password = "p", KeepMachineSettings = true, ConfirmWidening = true };
-            const string Common = "-In F -PasswordFile - -Json -BridgeRoot R -BridgeServiceName u8co -Root none ";
+            const string Common = "-In F -PasswordFile - -Json -BridgeRoot R -BridgeServiceName u8co -Root none -EventsRoot none ";
             Line(Common + "-Inspect -KeepMachineSettings", Arguments.Restore(place, request, true));
             Line(Common + "-KeepMachineSettings -ConfirmWidening", Arguments.Restore(place, request, false));
             request.KeepMachineSettings = false;
             request.ConfirmWidening = false;
             Line(Common.Trim(), Arguments.Restore(place, request, false));
+            // 只有查看备份是只读的，其余脚本调用不设时限。
+            const string Restore = "api\\windows\\restore-config.ps1";
+            Same("600|0|0", Scripts.Seconds(Restore, Arguments.Restore(place, request, true)) + "|"
+                + Scripts.Seconds(Restore, Arguments.Restore(place, request, false)) + "|"
+                + Scripts.Seconds("api\\windows\\rotate-secret.ps1", Arguments.RotateSecret(place)));
         }
     }
 }

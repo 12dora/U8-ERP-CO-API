@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace U8CoManager
@@ -20,6 +21,8 @@ namespace U8CoManager
     {
         public const int ShortSeconds = 60;
         public const int LongSeconds = 600;
+        /// <summary>一直等到命令结束。</summary>
+        public const int NoLimit = 0;
 
         public static CommandResult Run(string exe, IEnumerable<string> args, string input, int seconds)
         {
@@ -41,7 +44,7 @@ namespace U8CoManager
                 Task<string> output = process.StandardOutput.ReadToEndAsync();
                 Task<string> error = process.StandardError.ReadToEndAsync();
                 Send(process, input);
-                if (!process.WaitForExit(seconds * 1000))
+                if (!process.WaitForExit(seconds == NoLimit ? Timeout.Infinite : seconds * 1000))
                 {
                     Kill(process);
                     throw new ToolException("命令在 " + Texts.Elapsed(seconds) + "内没有完成，已停止等待。");

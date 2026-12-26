@@ -12,14 +12,17 @@ namespace U8CoManager
             Action[] tests = new Action[]
             {
                 QuotesArguments, SplitsImagePath, WritesScriptParameters, ReadsLastJsonLine, PairsInstallations, PairsSingleServices, BuildsKeyArguments,
-                BuildsRotateArguments, BuildsAccessArguments, DescribesAccessChanges, ReadsKeys, ReadsErrors, ReadsChecks, ReadsU8Checks, ProbesConfiguredHome,
+                BuildsRotateArguments, BuildsAccessArguments, DescribesAccessChanges, ReadsKeys, ReadsErrors, ReadsChecks, ReadsU8Checks, ProbesConfiguredHome, BuildsCompatReportArguments,
                 BuildsAddresses, SummarizesChecks, DescribesErrors, WritesOidc, ReadsOidcResults,
                 ReadsPolicy, GroupsPolicyTypes, KeepsWildcards, EditsPolicyDocument, EditsPolicyTimes, ReadsPolicyInput, GroupsWidening, KeepsPolicyLimits, KeepsUnwritablePolicyReadOnly, BuildsPolicyArguments,
                 ReadsUsage, DescribesU8Changes, ReadsBackup, BuildsRestoreArguments, ChecksKeyNames, ReadsPeers, DescribesPeers, PicksOwnRow, DescribesLink,
                 ReadsDatabase, ReadsDatabaseSave, BuildsDatabaseArguments, FindsBridgeWithoutRoot, FindsLogFolders,
                 BuildsGuideCalls, ChecksGuideAddress, WritesGuideExamples, ReadsGuideReplies, DescribesGuideErrors, RejectsMalformedGuideReplies,
                 LimitsGuideReplies, SuggestsGuideAddress, IgnoresLateGuideAnswers,
-                ReadsRootSwitchInAnyCase, KeepsTestForItsSettings, DropsOutdatedTestOnPage, DropsRestartForOtherInstallation
+                ReadsRootSwitchInAnyCase, KeepsTestForItsSettings, DropsOutdatedTestOnPage, DropsRestartForOtherInstallation,
+                PairsEvents, OffersEventsPage, BuildsEventsArguments, ReadsEventsSettings, DescribesEventsState, DescribesBlockedEvent, MergesEventErrors,
+                KeepsSecretWithItsInstallation, RejectsKnownEventAccount, ReadsWindowArguments, ChecksLiveReport, MarksStoredReport, ShowsOnlyOrigin, DescribesScriptResult,
+                ShowsSecretOnRequest, ShowsOnlyLatestEvents, DropsEventTestOfOtherSettings, ReadsListenerSwitch, ReadsTestExitCodes, PrefersStructuredHead, KeepsWaitingEventsOnRemove
             };
             int failed = 0;
             foreach (Action test in tests)

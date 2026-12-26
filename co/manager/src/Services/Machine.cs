@@ -48,14 +48,15 @@ namespace U8CoManager
         {
             BridgeCommands bridge = new BridgeCommands(place);
             ApiCommands api = new ApiCommands(place);
-            ServiceControl services = new ServiceControl(place, bridge, api);
+            EventsCommands events = new EventsCommands(place);
+            ServiceControl services = new ServiceControl(place, bridge, api, events);
             return new Backend
             {
                 Installation = place, Bridge = bridge, Keys = api, Api = api, Oidc = new OidcCommands(api),
                 Services = services, Access = new AccessCommands(place, bridge, api),
                 Policy = new PolicyCommands(place, api), Usage = new UsageCommands(place, api, services), Maintenance = new MaintenanceCommands(place),
                 Database = new DatabaseCommands(place),
-                Caller = new ApiCaller()
+                Caller = new ApiCaller(), Events = events
             };
         }
     }

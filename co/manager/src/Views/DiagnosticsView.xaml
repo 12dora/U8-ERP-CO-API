@@ -3,11 +3,11 @@
     <local:PageFrame.Actions>
       <StackPanel Orientation="Horizontal" Visibility="{Binding Ready, Converter={StaticResource Show}}">
         <Button Content="打开日志文件夹" Command="{Binding OpenLogs}" Margin="0,0,8,0"/>
-        <Button Style="{StaticResource Primary}" Content="全部检查" Command="{Binding RunAll}"/>
+        <Button Style="{StaticResource Primary}" Content="全部检查" Command="{Binding RunAll}" Visibility="{Binding HasChecks, Converter={StaticResource Show}}"/>
       </StackPanel>
     </local:PageFrame.Actions>
     <StackPanel>
-      <local:Section Header="检查">
+      <local:Section Header="检查" Visibility="{Binding HasChecks, Converter={StaticResource Show}}">
         <ItemsControl ItemsSource="{Binding Checks}" Focusable="False">
           <ItemsControl.ItemTemplate>
             <DataTemplate>
@@ -51,6 +51,10 @@
           <Border Style="{StaticResource RowLine}"/>
           <local:SettingRow Icon="Package" Title="诊断包" Text="打包检查结果和服务日志，用于反馈问题；不含密码、密钥和业务数据">
             <Button Content="导出" Command="{Binding Export}"/>
+          </local:SettingRow>
+          <Border Style="{StaticResource RowLine}"/>
+          <local:SettingRow Icon="Info" Title="兼容报告" Text="记录版本和 U8 组件检查结果，不含业务数据和名称，用于反馈兼容情况">
+            <Button Content="导出…" Command="{Binding Compat}"/>
           </local:SettingRow>
           <Border Style="{StaticResource RowLine}"/>
           <local:SettingRow Icon="Key" Title="连接密钥" Text="API 服务连接 U8 连接服务用的密钥，可能泄露时更换">

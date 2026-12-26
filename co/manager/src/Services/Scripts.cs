@@ -14,13 +14,20 @@ namespace U8CoManager
             string shell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell\\v1.0\\powershell.exe");
             List<string> args = new List<string> { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", Find(script) };
             args.AddRange(CommandLine.ScriptParameters(parameters));
-            JsonMap map = CommandRunner.Json(shell, args, input, CommandRunner.LongSeconds, "脚本没有返回结果。如果组策略禁止运行 PowerShell 脚本，请联系系统管理员");
+            JsonMap map = CommandRunner.Json(shell, args, input, Seconds(script, parameters), "脚本没有返回结果。如果组策略禁止运行 PowerShell 脚本，请联系系统管理员");
             if (!map.Flag("ok"))
             {
                 JsonMap error = map.Map("error");
                 throw error == null ? new ToolException("操作没有完成。") : new ToolException(error.Text("message"), error.Text("code"));
             }
             return map;
+        }
+
+        // 只读的调用有时限。其余脚本会改配置、停启服务，中途结束进程会停在改了一半的状态，所以一直等它结束。
+        internal static int Seconds(string script, IEnumerable<string> parameters)
+        {
+            bool inspect = script.EndsWith("restore-config.ps1", StringComparison.Ordinal) && new List<string>(parameters).Contains("-Inspect");
+            return inspect ? CommandRunner.LongSeconds : CommandRunner.NoLimit;
         }
 
         // 安装程序把脚本和本工具放在同一个目录树里，从程序所在目录逐级向上找。

@@ -6,27 +6,31 @@ using System.ServiceProcess;
 
 namespace U8CoManager
 {
-    /// <summary>经服务控制管理器查看和启停两个服务。</summary>
+    /// <summary>经服务控制管理器查看和启停各个服务。</summary>
     public sealed class ServiceControl : IServiceControl
     {
-        // API 服务停止前要等在途的写入完成。
-        static readonly TimeSpan Wait = TimeSpan.FromMinutes(5);
+        static readonly TimeSpan StartWait = TimeSpan.FromMinutes(5);
+
+        // 服务停止前等在途的调用完成。事件推送服务的调用时限最长可设 600 秒，另有收尾时间。
+        static readonly TimeSpan StopWait = TimeSpan.FromMinutes(12);
         const int HealthMilliseconds = 5000;
 
         readonly Installation _place;
         readonly BridgeCommands _bridge;
         readonly ApiCommands _api;
+        readonly EventsCommands _events;
 
-        public ServiceControl(Installation place, BridgeCommands bridge, ApiCommands api)
+        public ServiceControl(Installation place, BridgeCommands bridge, ApiCommands api, EventsCommands events)
         {
             _place = place;
             _bridge = bridge;
             _api = api;
+            _events = events;
         }
 
         string Name(ServiceKind kind)
         {
-            return kind == ServiceKind.Bridge ? _place.BridgeService : _place.ApiService;
+            return kind == ServiceKind.Bridge ? _place.BridgeService : kind == ServiceKind.Api ? _place.ApiService : _place.EventsService;
         }
 
         public ServiceStatus Status(ServiceKind kind)
@@ -34,7 +38,7 @@ namespace U8CoManager
             ServiceStatus status = new ServiceStatus { State = State(kind), Version = Version(kind) };
             if (status.State == RunState.Running)
             {
-                status.Healthy = kind == ServiceKind.Bridge ? BridgeHealthy() : _api.Healthy();
+                status.Healthy = kind == ServiceKind.Bridge ? BridgeHealthy() : kind == ServiceKind.Api ? _api.Healthy() : _events.Healthy();
             }
             return status;
         }
@@ -64,9 +68,9 @@ namespace U8CoManager
 
         string Version(ServiceKind kind)
         {
-            if (kind == ServiceKind.Api)
+            if (kind != ServiceKind.Bridge)
             {
-                return _api.Version();
+                return kind == ServiceKind.Api ? _api.Version() : ApiCommands.PackageVersion(_place.EventsRoot);
             }
             FileVersionInfo info = FileVersionInfo.GetVersionInfo(_place.BridgeExe);
             return info.FileMajorPart + info.FileMinorPart + info.FileBuildPart == 0
@@ -100,7 +104,7 @@ namespace U8CoManager
             Change(kind, delegate(ServiceController service)
             {
                 service.Start();
-                service.WaitForStatus(ServiceControllerStatus.Running, Wait);
+                service.WaitForStatus(ServiceControllerStatus.Running, StartWait);
             });
         }
 
@@ -115,14 +119,14 @@ namespace U8CoManager
             {
                 StopNow(service);
                 service.Start();
-                service.WaitForStatus(ServiceControllerStatus.Running, Wait);
+                service.WaitForStatus(ServiceControllerStatus.Running, StartWait);
             });
         }
 
         static void StopNow(ServiceController service)
         {
             service.Stop();
-            service.WaitForStatus(ServiceControllerStatus.Stopped, Wait);
+            service.WaitForStatus(ServiceControllerStatus.Stopped, StopWait);
         }
 
         void Change(ServiceKind kind, Action<ServiceController> work)
@@ -136,7 +140,7 @@ namespace U8CoManager
                 }
                 catch (System.ServiceProcess.TimeoutException)
                 {
-                    throw new ToolException(name + " 没有在 " + Texts.Elapsed((int)Wait.TotalSeconds) + "内完成启停，请稍后刷新查看状态。");
+                    throw new ToolException(name + " 没有在规定时间内完成启停，请稍后刷新查看状态。");
                 }
                 catch (InvalidOperationException ex)
                 {

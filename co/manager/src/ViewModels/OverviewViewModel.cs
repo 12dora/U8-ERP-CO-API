@@ -28,7 +28,7 @@ namespace U8CoManager
 
         public string Icon
         {
-            get { return Kind == ServiceKind.Bridge ? "Link" : "Globe"; }
+            get { return Kind == ServiceKind.Bridge ? "Link" : Kind == ServiceKind.Api ? "Globe" : "Send"; }
         }
 
         public string Name
@@ -38,7 +38,7 @@ namespace U8CoManager
 
         public string Text
         {
-            get { return Kind == ServiceKind.Bridge ? "登录 U8 并执行读写" : "接收业务系统的调用"; }
+            get { return Kind == ServiceKind.Bridge ? "登录 U8 并执行读写" : Kind == ServiceKind.Api ? "接收业务系统的调用" : "把 U8 单据的变化推送到接收地址"; }
         }
 
         public bool Stopped
@@ -150,6 +150,12 @@ namespace U8CoManager
             get { return _data.ErrorsFailed ?? "最近没有错误。"; }
         }
 
+        /// <summary>有供业务系统调用的服务，显示「开始使用」和连接情况。</summary>
+        public bool Callable
+        {
+            get { return Backend == null || Backend.Installation.Callable; }
+        }
+
         public bool ShowErrors
         {
             get { return Backend != null && Backend.Installation.HasBridge; }
@@ -193,7 +199,10 @@ namespace U8CoManager
             }
             Backend backend = Backend;
             // 单独读取，不耽误页面的其余内容。
-            Forget(Connections.Refresh());
+            if (backend.Installation.Callable)
+            {
+                Forget(Connections.Refresh());
+            }
             Snapshot data = await Shell.Jobs.Run(delegate { return Read(backend); });
             if (backend != Backend)
             {
@@ -201,7 +210,12 @@ namespace U8CoManager
             }
             _data = data;
             Status = null;
-            Changed("Services", "Errors", "HasErrors", "NoErrorsText", "StartError", "PauseNotice", "ShowErrors", "ApiAddress", "BridgeAddress", "Version");
+            Changed("Services", "Errors", "HasErrors", "NoErrorsText", "StartError", "PauseNotice", "Callable", "ShowErrors", "ApiAddress", "BridgeAddress", "Version");
+        }
+
+        public override bool Offered(Installation installation)
+        {
+            return true;
         }
 
         public override void Reset()
@@ -213,7 +227,10 @@ namespace U8CoManager
 
         public override void Tick()
         {
-            Connections.Tick();
+            if (Callable)
+            {
+                Connections.Tick();
+            }
         }
 
         Snapshot Read(Backend backend)
@@ -230,11 +247,19 @@ namespace U8CoManager
                 data.Rows.Add(new ServiceRow(this, ServiceKind.Api, backend.Services.Status(ServiceKind.Api)));
                 data.ApiAddress = backend.Api.Listen().Address;
             }
+            if (backend.Installation.HasEvents)
+            {
+                data.Rows.Add(new ServiceRow(this, ServiceKind.Events, backend.Services.Status(ServiceKind.Events)));
+            }
             foreach (ServiceRow row in data.Rows)
             {
-                data.Version = row.Status.Version ?? data.Version;
+                // 各服务分开更新，事件推送服务的版本只在没有其他服务时显示。
+                data.Version = row.Kind == ServiceKind.Events ? data.Version ?? row.Status.Version : row.Status.Version ?? data.Version;
             }
-            ReadPolicy(backend, data);
+            if (backend.Installation.Callable)
+            {
+                ReadPolicy(backend, data);
+            }
             return data;
         }
 
@@ -280,12 +305,16 @@ namespace U8CoManager
 
         public void AskRestart(ServiceRow row)
         {
-            Shell.Open(new ConfirmDialog(Shell, "重新启动 " + row.Name, "重新启动", Texts.RestartEffect,
+            Shell.Open(new ConfirmDialog(Shell, "重新启动 " + row.Name, "重新启动", row.Kind == ServiceKind.Events ? EventTexts.RestartEffect : Texts.RestartEffect,
                 delegate { Control(row, "正在重新启动", "已重新启动", delegate(IServiceControl c) { c.Restart(row.Kind); }); }));
         }
 
         static string Effect(ServiceKind kind)
         {
+            if (kind == ServiceKind.Events)
+            {
+                return "停止后不再推送事件；再次启动后，从停止的位置接着读取和推送。";
+            }
             return kind == ServiceKind.Bridge ? "停止后，业务系统不能再通过接口读写 U8；U8 客户端不受影响。" : "停止后，所有业务系统的调用都会失败。";
         }
     }

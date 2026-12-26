@@ -49,6 +49,11 @@ namespace U8CoManager
         {
         }
 
+        public bool OpenText(string file)
+        {
+            return true;
+        }
+
         public bool OpenDirectory(string path)
         {
             return true;
@@ -85,7 +90,7 @@ namespace U8CoManager
             {
                 return found;
             }
-            found.Add(new Installation { Name = "u8co", BridgeService = Bridge ? "u8co" : null, ApiService = Api ? "u8co-api" : null });
+            found.Add(new Installation { Name = "u8co", BridgeService = Bridge ? "u8co" : null, ApiService = Api ? "u8co-api" : null, EventsService = Events ? "u8co-events" : null });
             if (Several)
             {
                 found.Add(new Installation { Name = "u8co-test", BridgeService = "u8co-test" });
@@ -103,7 +108,7 @@ namespace U8CoManager
             return new Backend
             {
                 Installation = installation, Services = this, Keys = this, Bridge = this, Api = this, Access = this, Oidc = this, Policy = this,
-                Usage = this, Maintenance = this, Database = this, Caller = this
+                Usage = this, Maintenance = this, Database = this, Caller = this, Events = this
             };
         }
 
@@ -121,6 +126,10 @@ namespace U8CoManager
             if (kind == ServiceKind.Bridge && BridgeStopped)
             {
                 return new ServiceStatus { State = RunState.Stopped, Version = "0.2.0" };
+            }
+            if (kind == ServiceKind.Events && EventsStopped)
+            {
+                return new ServiceStatus { State = RunState.Stopped, Version = "0.3.0" };
             }
             return new ServiceStatus { State = RunState.Running, Healthy = !(kind == ServiceKind.Bridge && BridgeSick), Version = "0.2.0" };
         }
@@ -210,6 +219,11 @@ namespace U8CoManager
         public void Delete(string id)
         {
             Check();
+        }
+
+        public string Version()
+        {
+            return "0.3.0";
         }
 
         public ListenInfo Listen()
@@ -303,6 +317,11 @@ namespace U8CoManager
         }
 
         public void Diagnose(string file)
+        {
+            Check();
+        }
+
+        public void CompatReport(string file, string apiVersion, string managerVersion)
         {
             Check();
         }

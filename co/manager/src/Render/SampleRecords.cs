@@ -11,6 +11,9 @@ namespace U8CoManager
         public bool SameBackup;
         public bool WiderBackup;
 
+        /// <summary>更换连接密钥时没有换事件推送服务。</summary>
+        public bool SkipsEvents;
+
         IList<CallerUsage> IUsageCommands.Callers(int days)
         {
             Check();
@@ -81,9 +84,11 @@ namespace U8CoManager
             NoBaseline = false;
         }
 
-        public void RotateSecret()
+        public ScriptResult RotateSecret()
         {
             Check();
+            return new ScriptResult(JsonMap.Parse(SkipsEvents ? "{\"changed\":[\"bridge\",\"api\"],\"warnings\":[\"事件推送服务用的是另一个共享密钥，没有更换\"]}"
+                : "{\"changed\":[\"bridge\",\"api\"],\"warnings\":[]}"));
         }
 
         public void Backup(string file, string password)
@@ -100,9 +105,10 @@ namespace U8CoManager
                 + (WiderBackup ? "\"账套 803 加入可访问名单（只读）\",\"调用方密钥 app-b（0123456789abcdef）换回备份里的值，换发前的旧密钥重新可用\",\"API 服务的防火墙放行地址增加：192.0.2.20\"" : "") + "]}"));
         }
 
-        public void Restore(RestoreRequest request)
+        public ScriptResult Restore(RestoreRequest request)
         {
             Check();
+            return new ScriptResult(JsonMap.Parse("{\"restored\":[\"bridge\",\"api\"],\"warnings\":[]}"));
         }
     }
 }

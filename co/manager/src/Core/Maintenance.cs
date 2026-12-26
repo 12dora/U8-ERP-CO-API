@@ -47,7 +47,7 @@ namespace U8CoManager
 
     public interface IMaintenance
     {
-        /// <summary>服务日志的文件夹：有 U8 连接服务时为它的，否则为 API 服务的。</summary>
+        /// <summary>服务日志的文件夹：依次取 U8 连接服务、API 服务、事件推送服务中第一个装有的。</summary>
         string LogFolder();
 
         IList<CheckItem> CheckChanges();
@@ -55,13 +55,13 @@ namespace U8CoManager
         /// <summary>把 U8 现在的状态作为以后比较的依据。</summary>
         void AcceptChanges(string note);
 
-        void RotateSecret();
+        ScriptResult RotateSecret();
         void Backup(string file, string password);
 
         /// <summary>备份的内容，以及按这个请求恢复时会放宽的限制。</summary>
         BackupInfo Inspect(RestoreRequest request);
 
-        void Restore(RestoreRequest request);
+        ScriptResult Restore(RestoreRequest request);
     }
 
     /// <summary>变更检查和备份内容的说明文字，纯函数。</summary>
@@ -76,7 +76,8 @@ namespace U8CoManager
         static readonly Dictionary<string, string> Settings = new Dictionary<string, string>
         {
             { "u8Server", "U8 应用服务器" }, { "u8Home", "U8 安装目录" }, { "listenPrefix", "U8 连接服务地址" },
-            { "U8CO_API_HOST", "API 服务监听地址" }, { "U8CO_API_PORT", "API 服务端口" }, { "U8CO_BRIDGE_URL", "API 服务连接的地址" }
+            { "U8CO_API_HOST", "API 服务监听地址" }, { "U8CO_API_PORT", "API 服务端口" }, { "U8CO_BRIDGE_URL", "API 服务连接的地址" },
+            { "bridge.base_url", "事件推送服务连接的地址" }, { "health.listen", "事件推送服务状态地址" }
         };
 
         // 按这个顺序取第一处不同来说明。
@@ -187,13 +188,18 @@ namespace U8CoManager
             foreach (JsonMap part in backup.Maps("parts"))
             {
                 string version = part.Text("version");
-                parts.Add(Texts.Service(part.Text("name") == "api" ? ServiceKind.Api : ServiceKind.Bridge) + (version == null ? "" : " " + version));
+                parts.Add(Texts.Service(Part(part.Text("name"))) + (version == null ? "" : " " + version));
                 files += (part.List("files") ?? new string[0]).Length;
             }
             Line(info, "内容", string.Join(Texts.Separator, parts.ToArray()) + "，共 " + files + " 个配置文件");
             info.Differences = map.Maps("differences").ConvertAll<string>(Difference).ToArray();
             info.Widening = map.List("widening") ?? info.Widening;
             return info;
+        }
+
+        static ServiceKind Part(string name)
+        {
+            return name == "api" ? ServiceKind.Api : name == "events" ? ServiceKind.Events : ServiceKind.Bridge;
         }
 
         static void Line(BackupInfo info, string name, string value)

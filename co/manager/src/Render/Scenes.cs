@@ -40,6 +40,7 @@ namespace U8CoManager
             MaintenanceScenes.Add(list);
             DatabaseScenes.Add(list);
             GuideScenes.Add(list);
+            EventsScenes.Add(list);
             return list;
         }
 
@@ -256,6 +257,10 @@ namespace U8CoManager
             Add(list, "diagnostics-exported", Diagnostics, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
             {
                 PageViewModel.Forget(((DiagnosticsViewModel)shell.Page).ExportTo("C:\\Temp\\u8co-diagnose-20260115-1045.zip"));
+            });
+            Add(list, "diagnostics-compat-report", Diagnostics, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
+            {
+                PageViewModel.Forget(((DiagnosticsViewModel)shell.Page).ExportCompat("C:\\Temp\\u8co-compat-report-20260115-1045.json"));
             });
             Add(list, "dialog-login", Diagnostics, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Login(shell); });
             Add(list, "dialog-login-ok", Diagnostics, new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { Login(shell).AcceptCommand.Execute(null); });

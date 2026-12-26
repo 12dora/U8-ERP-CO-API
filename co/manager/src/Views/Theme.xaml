@@ -70,6 +70,7 @@
   <Geometry x:Key="Icon.Chart">M2.5,2.5 V13.5 H13.5 M5.5,11 V8 M8.5,11 V4.5 M11.5,11 V6.5</Geometry>
   <Geometry x:Key="Icon.Save">M8,2.5 V9.5 M5,6.8 L8,9.8 L11,6.8 M2.5,10.5 V13.5 H13.5 V10.5</Geometry>
   <Geometry x:Key="Icon.Restore">M8,9.8 V2.8 M5,5.5 L8,2.5 L11,5.5 M2.5,10.5 V13.5 H13.5 V10.5</Geometry>
+  <Geometry x:Key="Icon.Send">M2,7.5 L14,2.5 L10.5,13.5 L7.5,9 Z M7.5,9 L14,2.5</Geometry>
   <Geometry x:Key="Icon.Down">M4,6 L8,10 L12,6</Geometry>
 
   <!-- 程序图标：接口插头与插座，32×32 -->
@@ -585,6 +586,7 @@
       <DockPanel>
         <local:Icon x:Name="I" Kind="Info" Width="16" Height="16" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,6,10,0" Foreground="{StaticResource Text2}"/>
         <Button x:Name="X" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Tag="Close" Command="{Binding Close}" ToolTip="关闭" AutomationProperties.Name="关闭提示" VerticalAlignment="Top" Margin="4,0,0,0"/>
+        <Button x:Name="M" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="{Binding MoreText}" Command="{Binding More}" VerticalAlignment="Top" Margin="8,0,0,0"/>
         <Button x:Name="A" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="{Binding ActionText}" Command="{Binding Action}" VerticalAlignment="Top" Margin="8,0,0,0"/>
         <TextBlock Style="{StaticResource Para}" Text="{Binding Text}" Margin="0,3" VerticalAlignment="Center"/>
       </DockPanel>
@@ -594,6 +596,7 @@
       <DataTrigger Binding="{Binding Level}" Value="Warn"><Setter TargetName="B" Property="Background" Value="{StaticResource WarnSoft}"/><Setter TargetName="I" Property="Kind" Value="Warn"/><Setter TargetName="I" Property="Foreground" Value="{StaticResource Warn}"/></DataTrigger>
       <DataTrigger Binding="{Binding Level}" Value="Bad"><Setter TargetName="B" Property="Background" Value="{StaticResource BadSoft}"/><Setter TargetName="I" Property="Kind" Value="Error"/><Setter TargetName="I" Property="Foreground" Value="{StaticResource Bad}"/></DataTrigger>
       <DataTrigger Binding="{Binding ActionText}" Value="{x:Null}"><Setter TargetName="A" Property="Visibility" Value="Collapsed"/></DataTrigger>
+      <DataTrigger Binding="{Binding MoreText}" Value="{x:Null}"><Setter TargetName="M" Property="Visibility" Value="Collapsed"/></DataTrigger>
       <DataTrigger Binding="{Binding Close}" Value="{x:Null}"><Setter TargetName="X" Property="Visibility" Value="Collapsed"/></DataTrigger>
     </DataTemplate.Triggers>
   </DataTemplate>

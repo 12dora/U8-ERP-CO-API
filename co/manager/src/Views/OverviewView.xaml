@@ -2,7 +2,7 @@
   <local:PageFrame>
     <local:PageFrame.Actions>
       <StackPanel Orientation="Horizontal">
-        <Button Content="开始使用" Command="{Binding Guide}" Margin="0,0,8,0"/>
+        <Button Content="开始使用" Command="{Binding Guide}" Visibility="{Binding Callable, Converter={StaticResource Show}}" Margin="0,0,8,0"/>
         <Button Content="刷新" Tag="Refresh" Command="{Binding Refresh}"/>
       </StackPanel>
     </local:PageFrame.Actions>
@@ -30,7 +30,7 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
       </local:Section>
-      <local:Section Header="{Binding Connections.Title}">
+      <local:Section Header="{Binding Connections.Title}" Visibility="{Binding Callable, Converter={StaticResource Show}}">
         <Grid>
           <TextBlock Text="{Binding Connections.Text}" Style="{StaticResource Body}" Foreground="{StaticResource Text2}" Margin="16,20" TextWrapping="Wrap"
                      Visibility="{Binding Connections.HasText, Converter={StaticResource Show}}"/>

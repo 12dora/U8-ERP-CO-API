@@ -9,7 +9,7 @@
 
   <DataTemplate DataType="{x:Type local:BackupDialog}">
     <StackPanel>
-      <TextBlock Style="{StaticResource Para}" Text="备份包括两个服务的配置、密钥、证书和写入规则，不包括日志、调用记录和程序文件。文件用密码加密，忘记密码后不能恢复。" Margin="0,0,0,12"/>
+      <TextBlock Style="{StaticResource Para}" Text="备份包括本机 U8 连接服务、API 服务和事件推送服务的配置、密钥、证书和写入规则，不包括日志、调用记录、事件推送的状态库和程序文件。文件用密码加密，忘记密码后不能恢复。" Margin="0,0,0,12"/>
       <local:Field Label="备份密码" Hint="至少 10 个字符"><PasswordBox local:Secret.Text="{Binding Password}"/></local:Field>
       <local:Field Label="再次输入" Margin="0"><PasswordBox local:Secret.Text="{Binding Again}"/></local:Field>
     </StackPanel>

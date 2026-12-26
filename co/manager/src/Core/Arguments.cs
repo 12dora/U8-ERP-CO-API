@@ -16,6 +16,24 @@ namespace U8CoManager
             return string.IsNullOrEmpty(home) ? new[] { "--probe-host", "--json" } : new[] { "--probe-host", "--u8-home", home, "--json" };
         }
 
+        /// <summary>桥的 --compat-report；没有的版本号不带开关。</summary>
+        public static string[] CompatReport(string root, string file, string apiVersion, string managerVersion)
+        {
+            List<string> args = new List<string> { "--compat-report", "--root", root, "--out", file };
+            if (!string.IsNullOrEmpty(apiVersion))
+            {
+                args.Add("--api-version");
+                args.Add(apiVersion);
+            }
+            if (!string.IsNullOrEmpty(managerVersion))
+            {
+                args.Add("--manager-version");
+                args.Add(managerVersion);
+            }
+            args.Add("--json");
+            return args.ToArray();
+        }
+
         public static List<string> CreateKey(KeyRequest request)
         {
             List<string> args = new List<string> { "keys", "create", "--json", "--name=" + (request.Name ?? "").Trim() };
@@ -86,11 +104,19 @@ namespace U8CoManager
             return args;
         }
 
-        /// <summary>更换连接密钥：两个服务都在本机时一次换好。</summary>
+        /// <summary>更换密钥、备份和恢复另外涉及事件推送服务。</summary>
+        static List<string> AllPlaces(Installation place)
+        {
+            List<string> args = Places(place);
+            args.AddRange(place.HasEvents ? new string[] { "-EventsRoot", place.EventsRoot, "-EventsServiceName", place.EventsService } : new string[] { "-EventsRoot", "none" });
+            return args;
+        }
+
+        /// <summary>更换连接密钥：本机的各个服务一次换好，事件推送服务由脚本判断是否一起换。</summary>
         public static List<string> RotateSecret(Installation place)
         {
             List<string> args = new List<string> { "-Target", place.HasApi ? "Both" : "Bridge" };
-            args.AddRange(Places(place));
+            args.AddRange(AllPlaces(place));
             args.Add("-Json");
             return args;
         }
@@ -99,7 +125,7 @@ namespace U8CoManager
         public static List<string> WithPassword(Installation place, params string[] first)
         {
             List<string> args = new List<string>(first) { "-PasswordFile", "-", "-Json" };
-            args.AddRange(Places(place));
+            args.AddRange(AllPlaces(place));
             return args;
         }
 

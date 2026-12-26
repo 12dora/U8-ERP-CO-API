@@ -43,6 +43,11 @@ namespace U8CoManager
             {
                 Page(shell).RotateSecret.Execute(null);
             });
+            Scenes.Add(list, "diagnostics-rotated-warning", Scenes.Diagnostics, new Sample { SkipsEvents = true }, delegate(ShellViewModel shell, SampleJobs jobs)
+            {
+                Page(shell).RotateSecret.Execute(null);
+                shell.Dialog.AcceptCommand.Execute(null);
+            });
             Scenes.AddBottom(list, "diagnostics-bottom", Scenes.Diagnostics, new Sample());
             Backups(list);
         }

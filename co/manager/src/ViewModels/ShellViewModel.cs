@@ -25,7 +25,7 @@ namespace U8CoManager
             _all = new PageViewModel[]
             {
                 new OverviewViewModel(this), new KeysViewModel(this), new OidcViewModel(this),
-                new AccessViewModel(this), new PolicyViewModel(this), new UsageViewModel(this), new DiagnosticsViewModel(this),
+                new AccessViewModel(this), new PolicyViewModel(this), new UsageViewModel(this), new EventsViewModel(this), new DiagnosticsViewModel(this),
                 new DatabaseViewModel(this)
             };
             Requirement = MissingNotice(source.Missing());
@@ -75,12 +75,17 @@ namespace U8CoManager
             }
         }
 
-        /// <summary>按名称选择安装；没有这个名称时保持不变。</summary>
+        /// <summary>按安装名或其中一个服务的名称选择安装；没有这个名称时保持不变。</summary>
         public void Select(string name)
         {
+            string[] names = new string[] { name, name + "-api", name + "-events" };
             Installation = Installations.Find(delegate(Installation x)
             {
-                return string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase) || string.Equals(x.ApiService, name + "-api", StringComparison.OrdinalIgnoreCase);
+                return Array.Exists(names, delegate(string n)
+                {
+                    return Array.Exists(new string[] { x.BridgeService, x.ApiService, x.EventsService },
+                        delegate(string service) { return string.Equals(service, n, StringComparison.OrdinalIgnoreCase); });
+                });
             });
         }
 

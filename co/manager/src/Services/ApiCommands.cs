@@ -107,7 +107,13 @@ namespace U8CoManager
 
         public string Version()
         {
-            string file = Path.Combine(_place.ApiRoot, "app", "version.json");
+            return PackageVersion(_place.ApiRoot);
+        }
+
+        /// <summary>运行目录里离线包的版本，API 服务和事件推送服务相同。</summary>
+        public static string PackageVersion(string root)
+        {
+            string file = Path.Combine(root, "app", "version.json");
             JsonMap map = File.Exists(file) ? JsonMap.Parse(File.ReadAllText(file, Encoding.UTF8)) : null;
             return map == null ? null : map.Text("version");
         }

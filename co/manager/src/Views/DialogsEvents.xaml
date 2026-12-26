@@ -1,0 +1,26 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:U8CoManager">
+  <DataTemplate DataType="{x:Type local:PushAddressDialog}">
+    <StackPanel>
+      <TextBlock Style="{StaticResource Para}" Margin="0,0,0,16" Text="每个事件用一次 POST 请求发到这个地址。保存后服务重新启动，等待中的事件也发到新地址。"/>
+      <local:Field Label="推送地址" Hint="http 或 https 地址，可以带端口、路径和查询串；跨计算机时建议用 https" Margin="0"><TextBox Text="{Binding Url, UpdateSourceTrigger=PropertyChanged}" Tag="例如 https://receiver.example.com/u8co-events"/></local:Field>
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type local:EventAccountDialog}">
+    <StackPanel>
+      <TextBlock Style="{StaticResource Para}" Margin="0,0,0,16" Text="{Binding Text}"/>
+      <local:Field Label="账套号" Visibility="{Binding Adding, Converter={StaticResource Show}}"><TextBox Text="{Binding Login.Account, UpdateSourceTrigger=PropertyChanged}" Tag="例如 801"/></local:Field>
+      <local:Field Label="操作员编码"><TextBox Text="{Binding Login.Operator, UpdateSourceTrigger=PropertyChanged}"/></local:Field>
+      <local:Field Label="密码"><PasswordBox local:Secret.Text="{Binding Login.Password}"/></local:Field>
+      <local:Field Label="年度" Hint="一般不填，按当年登录，跨年不用修改" Margin="0" Visibility="{Binding Adding, Converter={StaticResource Show}}"><TextBox Text="{Binding Login.Year, UpdateSourceTrigger=PropertyChanged}"/></local:Field>
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type local:PushSecretDialog}">
+    <StackPanel>
+      <TextBlock Style="{StaticResource Para}" Text="接收方用它核对事件的来源。只交给负责接收方的人员。"/>
+      <TextBox Text="{Binding Secret, Mode=OneWay}" IsReadOnly="True" FontFamily="{StaticResource CodeFont}" TextWrapping="Wrap" Height="Auto" Padding="8,8" Margin="0,16,0,0" AutomationProperties.Name="签名密钥"/>
+      <Button Tag="Copy" Content="{Binding CopyText}" Command="{Binding Copy}" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+    </StackPanel>
+  </DataTemplate>
+</ResourceDictionary>

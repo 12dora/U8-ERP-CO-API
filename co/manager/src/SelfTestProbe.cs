@@ -14,6 +14,15 @@ namespace U8CoManager
             Same("销售单据", parts[0].Name);
         }
 
+        // 兼容报告：读不到的版本号不传。
+        static void BuildsCompatReportArguments()
+        {
+            Same("--compat-report --root D:\\u8co --out C:\\r.json --api-version 0.3.0 --manager-version 0.3.1 --json",
+                string.Join(" ", Arguments.CompatReport("D:\\u8co", "C:\\r.json", "0.3.0", "0.3.1")));
+            Same("--compat-report --root D:\\u8co --out C:\\r.json --json",
+                string.Join(" ", Arguments.CompatReport("D:\\u8co", "C:\\r.json", null, "")));
+        }
+
         // 诊断页的探测按已安装桥的 u8Home。
         static void ProbesConfiguredHome()
         {

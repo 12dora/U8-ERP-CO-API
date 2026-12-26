@@ -4,16 +4,19 @@ using System.IO;
 
 namespace U8CoManager
 {
-    /// <summary>从服务清单找出本机的安装，并把同组的两个服务配成一套，纯函数。</summary>
+    /// <summary>从服务清单找出本机的安装，并把同组的服务配成一套，纯函数。</summary>
     public sealed class InstallationList
     {
         const string BridgeFile = "u8co-bridge.exe";
         const string ApiFile = "u8co-api-service.exe";
+        const string EventsFile = "u8co-events-service.exe";
         const string DefaultName = "u8co";
         const string ApiSuffix = "-api";
+        const string EventsSuffix = "-events";
 
         readonly List<Installation> _bridges = new List<Installation>();
         readonly List<Installation> _apis = new List<Installation>();
+        readonly List<Installation> _events = new List<Installation>();
 
         /// <summary>服务命令行没有 --root 时 u8co-bridge.exe 使用的运行目录。</summary>
         public static string DefaultBridgeRoot()
@@ -43,6 +46,10 @@ namespace U8CoManager
             {
                 _apis.Add(new Installation { Name = service, ApiService = service, ApiExe = args[0], ApiRoot = root });
             }
+            else if (root != null && IsFile(args[0], EventsFile))
+            {
+                _events.Add(new Installation { Name = service, EventsService = service, EventsExe = args[0], EventsRoot = root });
+            }
         }
 
         static bool IsFile(string path, string name)
@@ -50,7 +57,7 @@ namespace U8CoManager
             return path.EndsWith("\\" + name, StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>名称为「连接服务名-api」的 API 服务与该连接服务配对；各只剩一个时也配成一套。默认名称排在最前。</summary>
+        /// <summary>三种服务先按名称「安装名」「安装名-api」「安装名-events」配对；之后没有 API 服务的连接服务和没有同名服务的 API 服务各只剩一个时，也配成一套。事件推送服务只按名称加入，否则自成一套。默认名称排在最前。</summary>
         public List<Installation> Pair()
         {
             List<Installation> alone = new List<Installation>(_apis);
@@ -64,15 +71,19 @@ namespace U8CoManager
                 }
                 else
                 {
-                    Join(bridge, api, alone);
+                    Join(bridge, api);
+                    alone.Remove(api);
                 }
-            }
-            if (single.Count == 1 && alone.Count == 1)
-            {
-                Join(single[0], alone[0], alone);
             }
             List<Installation> all = new List<Installation>(_bridges);
             all.AddRange(alone);
+            PairEvents(all);
+            alone.RemoveAll(delegate(Installation x) { return x.HasEvents; });
+            if (single.Count == 1 && alone.Count == 1)
+            {
+                Join(single[0], alone[0]);
+                all.Remove(alone[0]);
+            }
             all.Sort(delegate(Installation a, Installation b)
             {
                 int first = Rank(a).CompareTo(Rank(b));
@@ -81,17 +92,43 @@ namespace U8CoManager
             return all;
         }
 
-        static void Join(Installation bridge, Installation api, List<Installation> alone)
+        void PairEvents(List<Installation> all)
+        {
+            foreach (Installation events in _events)
+            {
+                Installation place = all.Find(delegate(Installation x) { return Belongs(x, events.EventsService); });
+                if (place == null)
+                {
+                    all.Add(events);
+                    continue;
+                }
+                place.EventsService = events.EventsService;
+                place.EventsExe = events.EventsExe;
+                place.EventsRoot = events.EventsRoot;
+            }
+        }
+
+        // 名称为「安装名-events」；安装名是连接服务的名称，没有连接服务时 API 服务的名称为「安装名-api」。
+        static bool Belongs(Installation place, string events)
+        {
+            if (!events.EndsWith(EventsSuffix, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            string name = events.Substring(0, events.Length - EventsSuffix.Length);
+            return place.HasBridge ? Same(place.BridgeService, name) : Same(place.ApiService, name + ApiSuffix);
+        }
+
+        static void Join(Installation bridge, Installation api)
         {
             bridge.ApiService = api.ApiService;
             bridge.ApiExe = api.ApiExe;
             bridge.ApiRoot = api.ApiRoot;
-            alone.Remove(api);
         }
 
         static int Rank(Installation item)
         {
-            return Same(item.Name, DefaultName) || Same(item.Name, DefaultName + ApiSuffix) ? 0 : 1;
+            return Same(item.Name, DefaultName) || Same(item.Name, DefaultName + ApiSuffix) || Same(item.Name, DefaultName + EventsSuffix) ? 0 : 1;
         }
 
         static bool Same(string a, string b)

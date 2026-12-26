@@ -116,7 +116,7 @@ namespace U8CoManager
         {
             Same("C:\\r\\logs|C:\\r\\logs|C:\\r\\audit|C:\\r\\logs", LogFolders.Bridge("C:\\r", null) + "|" + LogFolders.Bridge("C:\\r\\", Parsed("{}")) + "|"
                 + LogFolders.Bridge("C:\\r", Parsed("{'auditLog':'C:\\\\r\\\\audit'}")) + "|" + LogFolders.Bridge("C:\\r", Parsed("{'auditLog':'D:\\\\other'}")));
-            Same("C:\\a\\logs", LogFolders.Api("C:\\a"));
+            Same("C:\\a\\logs", LogFolders.Service("C:\\a"));
         }
     }
 }

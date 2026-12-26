@@ -103,6 +103,16 @@ namespace U8CoManager
             return args.ToArray();
         }
 
+        /// <summary>打开窗口的参数：--guide 打开「开始使用」，--installation 选择一套安装；服务名至多一个，写在任何一个后面。不是这种写法时返回 false。</summary>
+        public static bool Window(string[] args, out bool guide, out string service)
+        {
+            List<string> rest = new List<string>(args);
+            guide = rest.Remove("--guide");
+            bool named = rest.Remove("--installation");
+            service = rest.Count == 1 && !rest[0].StartsWith("--", StringComparison.Ordinal) ? rest[0] : null;
+            return service == null ? rest.Count == 0 && !named : guide || named;
+        }
+
         /// <summary>取 name 后面的值，没有返回 null。开关名不分大小写，与服务程序一致。</summary>
         public static string Option(string[] args, string name)
         {

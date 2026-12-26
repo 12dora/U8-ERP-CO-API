@@ -33,6 +33,9 @@ namespace U8CoManager
         IList<CheckItem> CheckComponents();
         string LoginCheck(LoginRequest request);
         void Diagnose(string file);
+
+        /// <summary>生成可公开提交的兼容报告；版本号没有时传 null。</summary>
+        void CompatReport(string file, string apiVersion, string managerVersion);
         void ExportConnection(ConnectionRequest request);
     }
 
@@ -46,6 +49,9 @@ namespace U8CoManager
     public interface IApiInfo
     {
         ListenInfo Listen();
+
+        /// <summary>API 服务程序的版本号；读不到时为 null。</summary>
+        string Version();
 
         /// <summary>API 服务与 U8 连接服务的连接。</summary>
         BridgeLink BridgeLink();
@@ -80,6 +86,7 @@ namespace U8CoManager
         public IMaintenance Maintenance { get; set; }
         public IDatabaseCommands Database { get; set; }
         public IApiCaller Caller { get; set; }
+        public IEventsCommands Events { get; set; }
     }
 
     public interface IBackendSource
@@ -107,6 +114,9 @@ namespace U8CoManager
 
         string AskOpen(string title, string filter);
         void OpenFolder(string file);
+
+        /// <summary>用记事本打开文本文件；打不开时返回 false。</summary>
+        bool OpenText(string file);
 
         /// <summary>打开一个文件夹；不存在时返回 false。</summary>
         bool OpenDirectory(string path);

@@ -150,5 +150,10 @@ namespace U8CoManager
         {
             Good(Call(null, CommandRunner.LongSeconds, "--diagnose", "--root", _place.BridgeRoot, "--out", file, "--json"));
         }
+
+        public void CompatReport(string file, string apiVersion, string managerVersion)
+        {
+            Good(Call(null, CommandRunner.LongSeconds, Arguments.CompatReport(_place.BridgeRoot, file, apiVersion, managerVersion)));
+        }
     }
 }
