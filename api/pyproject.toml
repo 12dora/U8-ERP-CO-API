@@ -1,6 +1,6 @@
 [project]
 name = "u8co-api"
-version = "0.2.0"
+version = "0.3.0"
 description = "用友 U8+ CO 桥的独立 HTTP 服务（/v1/co）"
 license = "Apache-2.0"
 requires-python = ">=3.12"

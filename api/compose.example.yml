@@ -10,7 +10,7 @@ services:
   u8co-api:
     # 已发布的镜像，U8CO_IMAGE_OWNER 是发布仓库的 GitHub 所有者（小写），写在本目录的 .env 或环境变量里。
     # 从源码构建时删掉这一行，改用下面两行（docker compose up -d --build）。
-    image: ghcr.io/${U8CO_IMAGE_OWNER:?未设置 U8CO_IMAGE_OWNER}/u8-erp-co-api:0.2.0
+    image: ghcr.io/${U8CO_IMAGE_OWNER:?未设置 U8CO_IMAGE_OWNER}/u8-erp-co-api:0.3.0
     # build: .
     # image: u8co-api:local
     restart: unless-stopped

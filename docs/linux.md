@@ -129,7 +129,7 @@ docker compose exec u8co-events u8co-events status
 
 事件服务可以把每个事件直接 POST 到一个地址，请求格式和接收方的写法见 [单据事件](events.md)。
 
-需要高于 0.2.0 的镜像，旧版事件服务不认这项配置。已有部署先按[升级](#8-升级与备份)换到新版本：`setup` 不改 `.env` 里已有的 `U8CO_VERSION`。
+需要 0.3.0 或更高版本的镜像，0.2.0 的事件服务不认这项配置。已有部署先按[升级](#8-升级与备份)换到新版本：`setup` 不改 `.env` 里已有的 `U8CO_VERSION`。
 
 ```bash
 docker run --rm -it --user 0 -v "$PWD/u8co:/setup" ghcr.io/<所有者>/u8-erp-co-api:<版本> setup \
