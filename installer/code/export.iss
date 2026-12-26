@@ -38,7 +38,7 @@ begin
   try
     Form.Caption := '设置连接文件口令';
     Top := ScaleY(16);
-    First := AddFormEdit(Form, Top, '口令（在另一台计算机上导入时使用）');
+    First := AddFormEdit(Form, Top, '口令（在其他计算机导入时使用）');
     Second := AddFormEdit(Form, Top, '再次输入口令');
     AddFormButton(Form, 1, mrOk, '确定').Default := True;
     AddFormButton(Form, 0, mrCancel, '取消').Cancel := True;
@@ -48,7 +48,7 @@ begin
       if Form.ShowModal <> mrOk then Exit;
       if First.Text <> Second.Text then ErrorBox('两次输入的口令不一致。')
       else if First.Text <> '' then Result := True
-      else Result := MsgBox('没有口令时，任何取得此文件的人都能访问本服务。仍要继续吗？', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+      else Result := MsgBox('未设置口令时，任何取得此文件的人员均可访问本服务。是否继续？', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
     end;
     Password := First.Text;
   finally
@@ -81,7 +81,7 @@ begin
     TNewButton(Sender).Enabled := True;
   end;
   if R.Ok then
-    MsgBox('已保存连接文件：' + #13#10 + FileName + #13#10#13#10 + '请用安全的方式传送，导入后删除。口令须另行告知。', mbInformation, MB_OK)
+    MsgBox('已保存连接文件：' + #13#10 + FileName + #13#10#13#10 + '请使用安全方式传送，导入后删除。口令须另行告知。', mbInformation, MB_OK)
   else
-    ErrorBox('没有导出连接文件：' + R.Text);
+    ErrorBox('连接文件导出失败：' + R.Text);
 end;

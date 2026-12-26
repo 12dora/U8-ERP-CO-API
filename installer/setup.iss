@@ -3,10 +3,10 @@
 ; 编译参数：AppVersion（x.y.z）、KitDir（程序文件目录）、IconFile（管理工具的图标）、OutputDir。
 ; Preview：只用于生成界面图片，见 tests\preview.iss；这样编译出来的程序不调用任何脚本。
 #ifndef AppVersion
-  #error 缺少 AppVersion，请用 build.ps1 编译
+  #error 缺少 AppVersion，请使用 build.ps1 编译
 #endif
 #ifndef KitDir
-  #error 缺少 KitDir，请用 build.ps1 编译
+  #error 缺少 KitDir，请使用 build.ps1 编译
 #endif
 #ifndef OutputDir
   #define OutputDir "out"
@@ -67,14 +67,14 @@ WelcomeFontName=Microsoft YaHei UI
 WinVersionTooLowError=不支持本机的 Windows 版本。%n%n需要 64 位的 Windows Server 2012 R2、Windows 8.1 或更高版本。
 OnlyOnTheseArchitectures=不支持 32 位 Windows。%n%n需要 64 位的 Windows Server 2012 R2、Windows 8.1 或更高版本。
 WelcomeLabel1=安装 [name]
-WelcomeLabel2=版本 {#AppVersion}%n%n用友 U8+ 的开放接口服务。安装内容包括 U8 连接服务、API 服务、事件推送服务和管理工具。%n%n安装包不含用友软件；U8 及其授权由您自备。
+WelcomeLabel2=版本 {#AppVersion}%n%n用友 U8+ 开放接口服务。安装内容包括 U8 连接服务、API 服务、事件推送服务和管理工具。%n%n安装包不含用友软件；U8 及其授权须另行准备。
 WizardSelectComponents=选择组件
 SelectComponentsDesc=选择要安装在本机的组件。
-SelectComponentsLabel2=U8 连接服务须安装在 U8 应用服务器上。API 服务和事件推送服务可以安装在同一台计算机，也可以安装在另一台计算机。
+SelectComponentsLabel2=U8 连接服务须安装于 U8 应用服务器。API 服务与事件推送服务可安装于同一台计算机，也可安装于其他计算机。
 WizardReady=确认安装
 ReadyLabel1=请核对下列设置。
-ReadyLabel2a=点击“安装”开始；如需修改，点击“上一步”。
-ReadyLabel2b=点击“安装”开始。
+ReadyLabel2a=单击「安装」开始；如需修改，单击「上一步」。
+ReadyLabel2b=单击「安装」开始。
 InstallingLabel=正在安装 [name]，请稍候。
 ConfirmUninstall=即将卸载 %1。是否继续？
 

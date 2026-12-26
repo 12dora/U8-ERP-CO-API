@@ -52,20 +52,22 @@ begin
   if StepsFailed then
     Result := '已复制的程序文件和已写入的设置会保留。处理上述问题后重新运行安装程序即可继续。' + #10 + '安装日志：' + ExpandConstant('{log}')
   else if BridgeSelected and not LocalClients then
-    Result := '下一步：导出连接文件，在另一台计算机上安装 API 服务或事件推送服务时使用。文件含有连接密钥，请用安全的方式传送，导入后删除。'
+    Result := '下一步：导出连接文件，用于在其他计算机上安装 API 服务或事件推送服务。文件包含连接密钥，请使用安全方式传送，导入后删除。'
   else if ApiIsNew then begin
-    Result := '下一步：打开管理工具，按“开始使用”测试登录、读取一张单据并复制调用示例。';
-    if KeyToken <> '' then Result := Result + '其中要填写上面的调用方密钥。';
+    Result := '下一步：打开管理工具，单击「开始使用」测试登录、读取一张单据并复制调用示例。';
+    if KeyToken <> '' then Result := Result + '其中须填写上述调用方密钥。';
   end
   else if EventsIsNew then
-    Result := '下一步：把签名密钥配置到接收方，然后在管理工具中发送测试事件。';
+    Result := '下一步：将签名密钥配置到接收方，然后在管理工具中发送测试事件。';
 end;
 
 function ResultText: String;
 begin
   Result := OutcomeRow('U8 连接服务', BridgeOutcome) + OutcomeRow('API 服务', ApiOutcome) + OutcomeRow('事件推送服务', EventsOutcome);
-  if KeyProblem <> '' then
-    Result := Result + RtfRow(2, '注意', '没有创建调用方密钥：' + KeyProblem + #10 + '可以在管理工具中创建。');
+  if (KeyProblem <> '') and (KeyToken = '') then
+    Result := Result + RtfRow(2, '注意', '调用方密钥创建失败：' + KeyProblem + #10 + '可在管理工具中创建。')
+  else if KeyProblem <> '' then
+    Result := Result + RtfRow(2, '注意', KeyProblem);
   if Notes <> '' then Result := Result + RtfRow(2, '注意', Copy(Notes, 1, Length(Notes) - 1));
   if NextStepText <> '' then Result := Result + RtfLine(NextStepText);
 end;
@@ -105,7 +107,7 @@ begin
   Hint.AutoSize := False;
   Hint.WordWrap := True;
   Hint.SetBounds(Left, Top - ScaleY(GapField - GapSmall), Width, Hint.Height);
-  Hint.Caption := '接收方用它验证收到的事件确实由本服务发出。以后由管理员在管理工具中查看。';
+  Hint.Caption := '接收方使用该密钥验证事件来源。后续可由管理员在管理工具中查看。';
   Hint.AdjustHeight;
   Top := Hint.Top + Hint.Height + ScaleY(GapField);
 end;
@@ -139,14 +141,14 @@ begin
   Top := ScaleY(64);
   Bottom := Page.Height - ScaleY(16);
   if KeyToken <> '' then
-    AddSecretBox(Page, '调用方密钥“' + Opt.KeyName + '”只显示这一次，请立即保存：', KeyToken, Left, Width, Top, KeyEdit, KeyButton);
+    AddSecretBox(Page, '调用方密钥「' + Opt.KeyName + '」仅显示一次，请立即保存：', KeyToken, Left, Width, Top, KeyEdit, KeyButton);
   if PushSecret <> '' then AddPushSecret(Page, Left, Width, Top);
   if WizardIsComponentSelected('manager') then begin
     AddPageButton(Page, Left, Bottom - ScaleY(24), '打开管理工具', @OpenManager);
     Left := Left + ScaleX(128);
   end;
   if BridgeOutcome.Done and not ApiSelected and not HasApi then begin
-    AddPageButton(Page, Left, Bottom - ScaleY(24), '导出连接文件…', @ExportConnection);
+    AddPageButton(Page, Left, Bottom - ScaleY(24), '导出连接文件', @ExportConnection);
     Left := Left + ScaleX(128);
   end;
   if Left > ScaleX(24) then Bottom := Bottom - ScaleY(36);

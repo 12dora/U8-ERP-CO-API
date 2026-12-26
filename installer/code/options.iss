@@ -42,7 +42,7 @@ begin
   AnswersLoaded := True;
   Path := ExpandConstant('{param:ANSWERS}');
   if (Path <> '') and not LoadStringsFromFile(Path, Answers) then
-    RaiseException('读不了应答文件：' + Path);
+    RaiseException('无法读取应答文件：' + Path);
 end;
 
 { 应答文件的一行。空行和 # 开头的行为注释，Name 返回空串。 }
@@ -97,7 +97,7 @@ begin
     C := Name[I];
     if ((C >= 'a') and (C <= 'z')) or ((C >= 'A') and (C <= 'Z')) or ((C >= '0') and (C <= '9')) then Continue;
     if (I > 1) and ((C = '_') or (C = '-')) then Continue;
-    RaiseException('SERVICE 只能含字母、数字、下划线和连字符，以字母或数字开头：' + Name);
+    RaiseException('SERVICE 仅可包含字母、数字、下划线和连字符，且须以字母或数字开头：' + Name);
   end;
   if Length(Name) > 40 then RaiseException('SERVICE 最长 40 个字符：' + Name);
 end;

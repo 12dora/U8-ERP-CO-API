@@ -77,7 +77,7 @@ begin
   Link.Left := WizardForm.WelcomeLabel2.Left;
   Link.Top := WizardForm.WelcomePage.Height - ScaleY(40);
   Link.Caption := '开源许可：Apache License 2.0';
-  Link.Font.Color := $B45F0F;
+  Link.Font.Color := $98522A;
   Link.Font.Style := [fsUnderline];
   Link.Cursor := crHand;
   Link.OnClick := @ShowLicense;
@@ -104,7 +104,7 @@ var
   Folder: String;
 begin
   Folder := U8HomeEdit.Text;
-  if BrowseForFolder('选择 U8 安装目录（其中有 EAI 文件夹）', Folder, False) then U8HomeEdit.Text := Folder;
+  if BrowseForFolder('选择 U8 安装目录（须包含 EAI 文件夹）', Folder, False) then U8HomeEdit.Text := Folder;
 end;
 
 { 目录改过以后，原来的检查结果不再算数。 }
@@ -121,7 +121,7 @@ var
 begin
   Folder := TrimText(U8HomeEdit.Text);
   if (Folder = '') or BadValue(Folder) then begin
-    ErrorBox('请填写或选择 U8 安装目录。路径不能含引号，也不能以连字符开头。');
+    ErrorBox('请填写或选择 U8 安装目录。路径不能包含引号，且不能以连字符开头。');
     Exit;
   end;
   PreviousProbe := Probe;
@@ -172,7 +172,7 @@ begin
     List.Width - 2 * ScaleX(75 + 8), U8HomeEdit.Height);
   U8HomeEdit.OnChange := @U8HomeChanged;
   U8HomeLabel.FocusControl := U8HomeEdit;
-  U8HomeBrowse := ComponentButton('浏览…', Right - ScaleX(75 + 8 + 75), @BrowseU8Home);
+  U8HomeBrowse := ComponentButton('浏览', Right - ScaleX(75 + 8 + 75), @BrowseU8Home);
   U8HomeButton := ComponentButton('检查', Right - ScaleX(75), @CheckU8Home);
   U8HomeStatus := ComponentText(U8HomeEdit.Top + U8HomeEdit.Height + ScaleY(GapSmall), ScaleY(34));
 end;
@@ -210,7 +210,7 @@ begin
   if not U8HomeShown then Exit;
   U8HomeStatus.Font.Color := clWindowText;
   if U8HomeField <> U8HomeCheckedText then begin
-    U8HomeStatus.Caption := '安装目录已修改，请点击“检查”。';
+    U8HomeStatus.Caption := '安装目录已修改，请单击「检查」。';
     Exit;
   end;
   if U8Available then begin
@@ -224,7 +224,7 @@ begin
   if Reason <> '' then
     U8HomeStatus.Font.Color := $1D2BC0
   else begin
-    Reason := '本机没有找到 U8，不能安装 U8 连接服务。请在 U8 应用服务器上安装；U8 装在本机时，指定安装目录后点击“检查”。';
+    Reason := '本机未找到 U8，无法安装 U8 连接服务。请在 U8 应用服务器上安装；若 U8 安装于本机，请指定安装目录后单击「检查」。';
   end;
   U8HomeStatus.Caption := Reason;
 end;
@@ -274,7 +274,7 @@ begin
   RefreshU8Home;
   Note := '';
   if not HasApi and not ApiAvailable then
-    Note := '本机的 Windows 版本不能运行 API 服务和事件推送服务。请把它们安装在另一台 Windows 计算机上，或使用 Docker。';
+    Note := '当前 Windows 版本不支持运行 API 服务和事件推送服务。请安装于其他 Windows 计算机，或使用 Docker。';
   ComponentNote.Caption := Note;
   PlaceComponentNote;
 end;
@@ -286,7 +286,7 @@ var
 begin
   Body := '';
   if PolicyBlocksScripts then
-    Body := RtfRow(3, '未通过', '计算机策略禁止运行 PowerShell 脚本。请联系管理员调整组策略“启用脚本执行”。');
+    Body := RtfRow(3, '未通过', '计算机策略禁止运行 PowerShell 脚本。请联系管理员调整组策略「启用脚本执行」。');
   I := 0;
   while True do begin
     Item := JsonRaw(Probe, 'checks.' + IntToStr(I));
@@ -306,7 +306,7 @@ begin
     end;
     Text := JsonText(Item, 'text');
     if (Id = 'signatures') and (ProblemCount(Probe) > 0) then
-      Text := IntToStr(ProblemCount(Probe)) + ' 个功能的 U8 组件与接口程序不匹配，相关接口可能不可用。点击“查看”列出。';
+      Text := IntToStr(ProblemCount(Probe)) + ' 个功能的 U8 组件与接口程序不匹配，相关接口可能不可用。单击「查看」列出详情。';
     Body := Body + RtfRow(Color, Name, Text);
   end;
   CheckView.RTFText := RtfDocument(Body);
@@ -318,7 +318,7 @@ function ProbeWithProgress: Boolean;
 var
   Problem: String;
 begin
-  ProgressPage.SetText('正在检查本机环境…', '');
+  ProgressPage.SetText('正在检查本机环境', '');
   ProgressPage.Show;
   try
     Problem := RunProbe;
@@ -338,7 +338,7 @@ procedure BuildCheckPage;
 var
   Button: TNewButton;
 begin
-  CheckPage := CreateCustomPage(wpSelectComponents, '环境检查', '未通过的项目须先处理；标为“注意”的项目不影响安装。');
+  CheckPage := CreateCustomPage(wpSelectComponents, '环境检查', '未通过的项目须先处理；标为「注意」的项目不影响安装。');
   Button := TNewButton.Create(CheckPage);
   Button.Parent := CheckPage.Surface;
   Button.Caption := '重新检查';
@@ -398,7 +398,7 @@ procedure BuildRemotePage;
 var
   Top: Integer;
 begin
-  RemotePage := CreateCustomPage(CheckPage.ID, '连接 U8 连接服务', '本机的服务需要连接另一台计算机上的 U8 连接服务。');
+  RemotePage := CreateCustomPage(CheckPage.ID, '连接 U8 连接服务', '本机服务须连接其他计算机上的 U8 连接服务。');
   Top := 0;
   ConnectRadio := AddRadio(RemotePage, Top, '使用连接文件（在 U8 连接服务所在的计算机上导出）', Opt.BridgeUrl = '');
   ConnectRadio.OnClick := @RemoteClick;
@@ -474,12 +474,12 @@ begin
   Top := 0;
   if not NewApi then begin
     Text := 'API 服务或事件推送服务所在计算机的 IP 地址（多个用逗号分隔）';
-    if LocalClients then Text := '还要访问 U8 连接服务的其他计算机的 IP 地址（多个用逗号分隔，没有时留空）';
+    if LocalClients then Text := '其他需访问 U8 连接服务的计算机 IP 地址（多个用逗号分隔，无则留空）';
     BridgeClientsEdit := AddEdit(AccessPage, 0, Top, Text, False);
     BridgeClientsEdit.Text := Opt.BridgeClients;
     Exit;
   end;
-  LocalRadio := AddRadio(AccessPage, Top, '只允许本机访问', Opt.ApiClients = '');
+  LocalRadio := AddRadio(AccessPage, Top, '仅允许本机访问', Opt.ApiClients = '');
   NetworkRadio := AddRadio(AccessPage, Top, '允许指定的计算机访问', Opt.ApiClients <> '');
   LocalRadio.OnClick := @NetworkClick;
   NetworkRadio.OnClick := @NetworkClick;
@@ -534,7 +534,7 @@ begin
   BuildCheckPage;
   BuildRemotePage;
   U8Page := CreateCustomPage(RemotePage.ID, 'U8 与账套', '指定要连接的 U8 和允许访问的账套。');
-  AccessPage := CreateCustomPage(U8Page.ID, '访问范围', '指定哪些计算机可以访问本机的服务。');
+  AccessPage := CreateCustomPage(U8Page.ID, '访问范围', '指定允许访问本机服务的计算机。');
   BuildKeyPage;
   BuildEventsPage(KeyPage.ID);
 end;
@@ -610,7 +610,7 @@ var
   Text: String;
 begin
   Result := not ChecksFailed(Text);
-  if not Result then ErrorBox('请先处理未通过的项目，然后点击“重新检查”。');
+  if not Result then ErrorBox('请先处理未通过的项目，然后单击「重新检查」。');
 end;
 
 { ---- 确认页 ---- }
@@ -651,7 +651,7 @@ begin
   if NewApi or NewBridge then begin
     Result := Result + NewLine + '允许访问的计算机' + NewLine + Space;
     if NewApi and (Opt.ApiClients <> '') then Result := Result + Opt.ApiClients + '（HTTPS）' + NewLine
-    else if NewApi or (Opt.BridgeClients = '') then Result := Result + '只允许本机' + NewLine
+    else if NewApi or (Opt.BridgeClients = '') then Result := Result + '仅允许本机' + NewLine
     else Result := Result + Opt.BridgeClients + NewLine;
   end;
   if NewApi and (Opt.KeyName <> '') then

@@ -8,7 +8,7 @@ begin
     CheckAnswerNames;
     CheckServiceName(Param('SERVICE', DefaultService));
     if WizardSilent and (Param('KEYNAME', '') <> '') and (Param('KEYOUTFILE', '') = '') then
-      RaiseException('无人值守安装创建密钥时，须用 KEYOUTFILE 指定保存密钥的文件。');
+      RaiseException('无人值守安装创建密钥时，须使用 KEYOUTFILE 指定保存密钥的文件。');
     if FileExists(Param('KEYOUTFILE', '')) then
       RaiseException('KEYOUTFILE 指定的文件已存在：' + Param('KEYOUTFILE', ''));
     Result := True;
@@ -112,7 +112,7 @@ begin
   if Result = '' then Result := CheckEventsOptions;
   if Result = '' then Result := SettingsProblem(UptoEvents);
   if (Result = '') and LocalClientMissing and not Opt.AllowLocal then
-    Result := 'U8 连接服务不允许本机访问。加上 ALLOWLOCAL=1 表示同意把本机加入允许访问的计算机，并重新启动 U8 连接服务。';
+    Result := 'U8 连接服务不允许本机访问。指定 ALLOWLOCAL=1 表示同意将本机加入允许访问的计算机，并重新启动 U8 连接服务。';
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

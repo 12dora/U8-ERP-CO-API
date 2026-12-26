@@ -57,7 +57,7 @@ begin
   ExtractScript('InstallCommon.ps1');
   R := RunWithPushSettings(ExpandConstant('{tmp}\check-logins.ps1'), Arg('BridgeRoot', Opt.BridgeRoot));
   LoginsTested := True;
-  if not R.Ok then LoginFailures := '测试没有完成：' + R.Text + #10;
+  if not R.Ok then LoginFailures := '测试未完成：' + R.Text + #10;
   I := 0;
   while True do begin
     Item := JsonRaw(R.Json, 'failed.' + IntToStr(I));

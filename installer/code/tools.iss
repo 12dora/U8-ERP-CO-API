@@ -65,7 +65,7 @@ var
 begin
   Result := '';
   if Value = '' then Exit;
-  if BadValue(Value) then RaiseException('设置中含有不能使用的字符：' + Value);
+  if BadValue(Value) then RaiseException('设置中包含无效字符：' + Value);
   Text := Value;
   if Text[Length(Text)] = '\' then Text := Text + '\';
   Result := ' -' + Name + ' "' + Text + '"';
@@ -110,9 +110,9 @@ begin
   if R.Json <> '' then
     R.Text := Format('结果为未通过（退出码 %d）。', [R.ExitCode])
   else if PolicyBlocksScripts then
-    R.Text := '计算机策略禁止运行 PowerShell 脚本。请联系管理员调整组策略“启用脚本执行”后重试。'
+    R.Text := '计算机策略禁止运行 PowerShell 脚本。请联系管理员调整组策略「启用脚本执行」后重试。'
   else
-    R.Text := Format('命令没有返回结果（退出码 %d），详情见安装日志。', [R.ExitCode]);
+    R.Text := Format('命令未返回结果（退出码 %d），详情见安装日志。', [R.ExitCode]);
 end;
 
 { Name 只用于日志和界面图片的示例数据。参数里不得有口令和密钥。 }

@@ -62,14 +62,14 @@ begin
   { U8HOME 或刚检查的目录优先；否则已安装的桥按它的设置检查。 }
   Folder := Opt.U8Home;
   if Folder = '' then Folder := InstalledU8Home;
-  if BadValue(Folder) then RaiseException('U8HOME 含有不能使用的字符');
+  if BadValue(Folder) then RaiseException('U8HOME 包含无效字符');
   if Folder <> '' then Params := '--probe-host --u8-home "' + RemoveBackslash(Folder) + '" --json';
   R := RunTool('probe-host', ExpandConstant('{tmp}\u8co-bridge.exe'), Params);
   Probe := R.Json;
   if JsonRaw(Probe, 'checks') <> '' then Exit;
   { 指定的目录不是带盘符的完整路径时，检查程序以退出码 1 结束，没有结果。 }
   if (Folder <> '') and (R.ExitCode = 1) then
-    Result := '不能使用这个 U8 安装目录。请填写带盘符的完整路径，例如 C:\U8SOFT。'
+    Result := '无法使用该 U8 安装目录。请填写带盘符的完整路径，例如 C:\U8SOFT。'
   else
     Result := MissingRuntime;
 end;
@@ -321,11 +321,11 @@ begin
   if not BridgeSelected and not HasBridge and not LocalClients then
     Result := '请至少选择一个服务。'
   else if ApiSelected and not ApiAvailable then
-    Result := '本机的 Windows 版本不能运行 API 服务。请把它安装在另一台 Windows 计算机上，或使用 Docker。'
+    Result := '当前 Windows 版本不支持运行 API 服务。请安装于其他 Windows 计算机，或使用 Docker。'
   else if EventsSelected and not ApiAvailable then
-    Result := '本机的 Windows 版本不能运行事件推送服务。请把它安装在另一台 Windows 计算机上，或使用 Docker。'
+    Result := '当前 Windows 版本不支持运行事件推送服务。请安装于其他 Windows 计算机，或使用 Docker。'
   else if BridgeSelected and not U8Available then
-    Result := '本机没有找到 U8。U8 连接服务须安装在 U8 应用服务器上。';
+    Result := '本机未找到 U8。U8 连接服务须安装于 U8 应用服务器。';
 end;
 
 function CheckU8Options: String;
@@ -343,7 +343,7 @@ function CheckRemoteOptions: String;
 begin
   Result := '';
   if not RemoteBridge then Exit;
-  if (Opt.ConnectFile <> '') and not FileExists(Opt.ConnectFile) then Result := '找不到连接文件：' + Opt.ConnectFile
+  if (Opt.ConnectFile <> '') and not FileExists(Opt.ConnectFile) then Result := '未找到连接文件：' + Opt.ConnectFile
   else if Opt.ConnectFile <> '' then Result := ReadConnection
   else if Opt.BridgeUrl = '' then Result := '请填写 U8 连接服务的地址。'
   else if not FileExists(Opt.BridgeKeyFile) then Result := '请选择连接密钥文件。';
@@ -359,9 +359,9 @@ begin
   else if NewApi and (Opt.ApiClients <> '') and (Opt.Pfx = '') then
     Result := '允许其他计算机访问时，请选择 HTTPS 证书。'
   else if NewApi and (Opt.Pfx <> '') and not FileExists(Opt.Pfx) then
-    Result := '找不到证书文件：' + Opt.Pfx
+    Result := '未找到证书文件：' + Opt.Pfx
   else if (Opt.PfxPasswordFile <> '') and not FileExists(Opt.PfxPasswordFile) then
-    Result := '找不到证书口令文件：' + Opt.PfxPasswordFile;
+    Result := '未找到证书口令文件：' + Opt.PfxPasswordFile;
 end;
 
 { 与 install-api.ps1 的 Assert-KeyParams 相同。 }
@@ -384,7 +384,7 @@ begin
   Opt.KeyAccounts := CommaList(Opt.KeyAccounts);
   if Opt.KeyAccounts = '' then Opt.KeyAccounts := 'all';
   if (Opt.KeyName <> '') and not KeyNameOk(Opt.KeyName) then
-    Result := '密钥名称必须以字母开头，只含字母、数字、下划线、连字符，最多 63 个字符。';
+    Result := '密钥名称须以字母开头，仅含字母、数字、下划线、连字符，最多 63 个字符。';
 end;
 
 { 推送地址的格式由脚本校验。 }
@@ -400,8 +400,8 @@ begin
   Accounts := BridgeAccounts(Known);
   if (Opt.EventsPort <> '') and ((Port < 1) or (Port > 65535)) then Result := '状态检查的端口须为 1 到 65535。'
   else if WizardSilent then begin
-    if Opt.EventsSettingsFile = '' then Result := '安装事件推送服务须用 EVENTSSETTINGSFILE 指定推送设置文件。'
-    else if not FileExists(Opt.EventsSettingsFile) then Result := '找不到推送设置文件：' + Opt.EventsSettingsFile
+    if Opt.EventsSettingsFile = '' then Result := '安装事件推送服务须使用 EVENTSSETTINGSFILE 指定推送设置文件。'
+    else if not FileExists(Opt.EventsSettingsFile) then Result := '未找到推送设置文件：' + Opt.EventsSettingsFile
     else begin
       Doc := LoadJson(Opt.EventsSettingsFile);
       Accounts := ListWithout(SettingsAccounts(Doc), Accounts);
@@ -419,5 +419,5 @@ begin
   if BadValue(Opt.U8Server) or BadValue(Opt.BridgeUrl) or BadValue(Opt.BridgeKeyFile) or BadValue(Opt.ConnectFile) or BadValue(Opt.Accounts)
     or BadValue(Opt.WritableAccounts) or BadValue(Opt.BridgeClients) or BadValue(Opt.ApiClients) or BadValue(Opt.Pfx)
     or BadValue(Opt.KeyName) or BadValue(Opt.KeyAccounts) then
-    Result := '填写的内容不能含引号，也不能以连字符开头。';
+    Result := '所填内容不能包含引号，且不能以连字符开头。';
 end;

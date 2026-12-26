@@ -48,7 +48,7 @@ function Complete-Failure($ErrorRecord, [bool]$Json) {
     if ([string]::IsNullOrEmpty($code)) { $code = "failed" }
     $failed = [ordered]@{ ok = $false; action = $script:Result["action"]; service = $script:Result["service"] }
     $message = [string]$ErrorRecord.Exception.Message
-    if ($script:Unrecovered.Count -gt 0) { $message += "。放回原来的设置时还有没成功的：" + ($script:Unrecovered -join "；") }
+    if ($script:Unrecovered.Count -gt 0) { $message += "。恢复原设置时仍有失败项：" + ($script:Unrecovered -join "；") }
     $failed["error"] = [ordered]@{ code = $code; message = $message }
     if ($script:Result.Contains("log")) { $failed["log"] = $script:Result["log"] }
     # 写入策略脚本要把没确认的差异带给调用方。
@@ -96,7 +96,7 @@ function Invoke-LoggedScript([string]$ServiceName, [string]$LogPrefix, [scriptbl
 
 function Assert-PowerShell64 {
     if ([Environment]::Is64BitProcess) { return }
-    Stop-Script "needs_64bit" "请用 64 位的 Windows PowerShell 或 PowerShell 7"
+    Stop-Script "needs_64bit" "请使用 64 位 Windows PowerShell 或 PowerShell 7"
 }
 
 function Test-Elevated {
@@ -107,7 +107,7 @@ function Test-Elevated {
 
 function Assert-ServiceName([string]$Name) {
     if ($Name -cmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z') { return }
-    Stop-Script "invalid" "-ServiceName 只能含字母、数字、点、下划线、连字符，字母或数字开头，最长 64"
+    Stop-Script "invalid" "-ServiceName 仅可包含字母、数字、点、下划线、连字符，须以字母或数字开头，最长 64"
 }
 
 # 逗号或空白分隔都认：用 -File 调用时数组参数会整个变成一个字符串。
@@ -221,7 +221,7 @@ function Invoke-Captured([string]$Exe, [string[]]$Arguments, [string]$InputText 
 # 最后一行非空输出按 JSON 读。
 function ConvertFrom-LastLine([string]$Text) {
     $lines = @($Text -split "\r?\n" | Where-Object { $_.Trim().Length -gt 0 })
-    if ($lines.Count -eq 0) { throw "程序没有输出结果" }
+    if ($lines.Count -eq 0) { throw "程序未输出结果" }
     return ($lines[$lines.Count - 1] | ConvertFrom-Json)
 }
 
@@ -267,7 +267,7 @@ function Stop-ServiceIfRunning([string]$Name, [int]$Seconds) {
     Stop-Service -Name $Name -Force
     (Get-Service -Name $Name).WaitForStatus("Stopped", (New-TimeSpan -Seconds $Seconds))
     # 服务报告停止后进程还要收尾（桥要退出 U8），这时程序文件仍被占用。
-    if ($null -ne $process -and -not $process.WaitForExit($Seconds * 1000)) { throw ("服务 " + $Name + " 已停止，但进程 " + $process.Id + " 没有退出") }
+    if ($null -ne $process -and -not $process.WaitForExit($Seconds * 1000)) { throw ("服务 " + $Name + " 已停止，但进程 " + $process.Id + " 未退出") }
     return $true
 }
 
@@ -300,7 +300,7 @@ function Get-ListenPrefix($Cfg) {
 
 function Get-PortFromPrefix([string]$Prefix) {
     $match = [regex]::Match($Prefix, ":([0-9]+)/")
-    if (-not $match.Success) { throw "listenPrefix 里没有端口" }
+    if (-not $match.Success) { throw "listenPrefix 中未包含端口" }
     return $match.Groups[1].Value
 }
 
@@ -415,7 +415,7 @@ function Find-OwnRule([string]$Name, [bool]$OwnService) {
     if ([string]::IsNullOrEmpty($rule[0].Group) -and $OwnService) { return $rule[0] }
     if ([string]::IsNullOrEmpty($rule[0].Group)) {
         # 例如服务被手工删过：没法确认这条旧规则是自己的。此时文件和配置已写好，只差服务注册。
-        throw ("防火墙规则 " + $Name + " 没有分组，而同名服务不存在，无法确认是旧版本本桥建的。确认后手工删除：Remove-NetFirewallRule -Name '" + $Name + "'，再重跑本脚本")
+        throw ("防火墙规则 " + $Name + " 无分组，且同名服务不存在，无法确认是否为旧版本桥创建。确认后请手工删除：Remove-NetFirewallRule -Name '" + $Name + "'，然后重新运行本脚本")
     }
     throw ("防火墙规则 " + $Name + " 已存在但分组不是 " + $script:FirewallGroup + "，不是本脚本建的，拒绝修改")
 }
@@ -425,7 +425,7 @@ function Get-OwnRule([string]$Name, [bool]$OwnService) {
     $rule = Find-OwnRule $Name $OwnService
     if ($null -eq $rule -or $rule.Group -eq $script:FirewallGroup) { return $rule }
     $rule | Remove-NetFirewallRule
-    Write-Host ("已删除旧版本建的防火墙规则 " + $Name + "（没有分组）")
+    Write-Host ("已删除旧版本创建的防火墙规则 " + $Name + "（无分组）")
     return $null
 }
 
@@ -482,7 +482,7 @@ function Sync-Firewall([string]$Name, [string]$Port, [string[]]$Clients, [bool]$
     $remote = Select-RemoteClient $Clients
     if ($remote.Count -eq 0) {
         Remove-NamedFirewall $Name $OwnService
-        if (@($Clients).Count -gt 0) { Write-Host "只允许本机调用，未开放防火墙端口" }
+        if (@($Clients).Count -gt 0) { Write-Host "仅允许本机调用，未开放防火墙端口" }
         else { Write-Warn "allowedClients 为空，未开放防火墙端口；桥会拒绝所有来源" }
         return
     }

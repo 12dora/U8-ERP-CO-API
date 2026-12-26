@@ -51,7 +51,7 @@ function Assert-Connection($Document) {
     $accounts = @($Document.accounts)
     $readOnly = @($Document.read_only_accounts | Where-Object { $null -ne $_ })
     Assert-AccountCodes ($accounts + $readOnly) "连接文件中的账套"
-    foreach ($item in $readOnly) { if ($accounts -notcontains $item) { Stop-Script "invalid" ("连接文件中的只读账套 " + $item + " 不在允许的账套里") } }
+    foreach ($item in $readOnly) { if ($accounts -notcontains $item) { Stop-Script "invalid" ("连接文件中的只读账套 " + $item + " 不在允许的账套中") } }
 }
 
 function Read-Connection {
@@ -62,7 +62,7 @@ function Read-Connection {
         $document = Read-Document (Unprotect-ConnectionText $document (Read-Password))
     } elseif ($PasswordFile -ne "" -and (Read-Password) -ne "") {
         # 没有保护的文件谁都能改：可能在传递中被换成了别人的地址和密钥。
-        Stop-Script "invalid" "填写了口令，但连接文件没有口令保护：可能被换过，不予使用"
+        Stop-Script "invalid" "已填写口令，但连接文件未受口令保护：文件可能已被替换，拒绝使用"
     }
     Assert-Connection $document
     [System.IO.File]::WriteAllText($SecretFile, [string]$document.secret + "`r`n", (New-Object System.Text.UTF8Encoding $false))

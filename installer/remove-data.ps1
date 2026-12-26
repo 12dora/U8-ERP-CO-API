@@ -24,7 +24,7 @@ $common = Join-Path (Split-Path -Parent $here) "co"
 
 $ConfigNames = @{
     Bridge = @("config.json", "secret.hex", "sql.json", "account-ops.hex", "write-quota.json",
-        "sql.json.lock", "write-policy.json", "write-policy.json.prev", "write-policy.json.lock", "idem", "account-jobs", "compat", "bin", "backup")
+        "sql.json.lock", "account-names.json", "account-names.json.lock", "write-policy.json", "write-policy.json.prev", "write-policy.json.lock", "idem", "account-jobs", "compat", "bin", "backup")
     Api    = @("config", "keys", "backup")
     # data 里是推送进度，不是日志：随设置一起删。
     Events = @("config", "data", "backup")
@@ -46,7 +46,7 @@ function Get-ConfiguredU8Home {
 
 function Assert-ServiceGone {
     if ($null -eq (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)) { return }
-    Stop-Script "invalid" ("服务 " + $ServiceName + " 仍然存在，没有删除任何文件")
+    Stop-Script "invalid" ("服务 " + $ServiceName + " 仍然存在，未删除任何文件")
 }
 
 function Assert-NoLinks([string]$Dir) {
@@ -71,11 +71,13 @@ function Remove-Entry([string]$Name) {
     Write-Host ("已删除 " + $Name)
 }
 
-# 写 sql.json 中途进程被终止时留下的临时文件（含密码），名字与桥的 AdminFile 一致。
-function Get-SqlLeftover([string]$Dir) {
-    foreach ($file in [System.IO.Directory]::GetFiles($Dir, "sql.json.*.tmp")) {
-        $name = [System.IO.Path]::GetFileName($file)
-        if ($name -match '^sql\.json\.[0-9a-f]{32}\.tmp$') { $name }
+# 写这两个文件的中途进程被终止时留下的临时文件（sql.json 的含密码），名字与桥的 AdminFile 一致。
+function Get-WriteLeftover([string]$Dir) {
+    foreach ($base in "sql.json", "account-names.json") {
+        foreach ($file in [System.IO.Directory]::GetFiles($Dir, "$base.*.tmp")) {
+            $name = [System.IO.Path]::GetFileName($file)
+            if ($name -match ('^' + [regex]::Escape($base) + '\.[0-9a-f]{32}\.tmp$')) { $name }
+        }
     }
 }
 
@@ -90,7 +92,7 @@ function Remove-Data {
         Assert-NoReparse $script:RuntimeRoot
         foreach ($name in $names) { Remove-Entry $name }
         if ($Config -and $Kind -eq "Bridge") {
-            foreach ($name in @(Get-SqlLeftover $script:RuntimeRoot)) { Remove-Entry $name }
+            foreach ($name in @(Get-WriteLeftover $script:RuntimeRoot)) { Remove-Entry $name }
         }
         $left = @([System.IO.Directory]::GetFileSystemEntries($script:RuntimeRoot))
         if ($left.Count -eq 0) { [System.IO.Directory]::Delete($script:RuntimeRoot) }

@@ -142,7 +142,7 @@ var
 begin
   Result := PageOk;
   if not Result then Exit;
-  ValidatePage.SetText('正在核对设置…', '');
+  ValidatePage.SetText('正在核对设置', '');
   ValidatePage.Show;
   try
     Problem := SettingsProblem(Upto);
@@ -156,7 +156,7 @@ end;
 function ConfirmLocalClient: Boolean;
 begin
   if LocalClientMissing and not Opt.AllowLocal then
-    Opt.AllowLocal := MsgBox('U8 连接服务目前不允许本机访问。安装时将把本机加入允许访问的计算机，并重新启动 U8 连接服务。是否继续？',
+    Opt.AllowLocal := MsgBox('U8 连接服务当前不允许本机访问。安装时将本机加入允许访问的计算机，并重新启动 U8 连接服务。是否继续？',
       mbConfirmation, MB_YESNO) = IDYES;
   Result := Opt.AllowLocal or not LocalClientMissing;
 end;
@@ -164,7 +164,7 @@ end;
 { 测试登录，有账套没有成功时确认是否继续。返回 False 时留在本页。 }
 function ConfirmLogins: Boolean;
 begin
-  ValidatePage.SetText('正在用填写的操作员测试登录…', '');
+  ValidatePage.SetText('正在使用所填操作员测试登录', '');
   ValidatePage.Show;
   try
     TestLogins;
@@ -173,5 +173,5 @@ begin
   end;
   Result := LoginFailures = '';
   if not Result then
-    Result := MsgBox('下列账套没有登录成功：' + #13#10#13#10 + LoginFailures + #13#10 + '仍要继续吗？', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+    Result := MsgBox('下列账套登录失败：' + #13#10#13#10 + LoginFailures + #13#10 + '是否继续？', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
 end;

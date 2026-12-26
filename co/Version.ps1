@@ -38,7 +38,7 @@ function Get-DisplayVersion([string]$Version) {
 function New-VersionSource([string]$Path) {
     $version = Get-ProductVersion
     if ($version -eq "") {
-        Write-Warning "找不到 VERSION，程序不带版本号"
+        Write-Warning "未找到 VERSION，程序不带版本号"
         return
     }
     $lines = @(

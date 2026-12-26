@@ -164,9 +164,9 @@ begin
   SyncPushRows('801,803');
   Equal('名单改变后保留填过的行', PushRows[0].Acc + PushRows[0].Password + PushRows[1].Acc + PushRows[2].Acc, '802x801803');
   SetPushRow(1, '802', 'op002', 'y');
-  Equal('账套重复', PushRowsProblem('', False), '账套 802 填写了两次。');
+  Equal('账套重复', PushRowsProblem('', False), '账套 802 重复填写。');
   SetPushRow(1, '', 'op002', 'y');
-  Equal('缺账套', PushRowsProblem('', False), '第 2 行没有填写账套。');
+  Equal('缺账套', PushRowsProblem('', False), '第 2 行未填写账套。');
 end;
 
 procedure TestPushSettings;

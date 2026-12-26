@@ -72,7 +72,7 @@ function AddBrowse(Page: TWizardPage; Edit: TPasswordEdit; Click: TNotifyEvent):
 begin
   Result := TNewButton.Create(Page);
   Result.Parent := Page.Surface;
-  Result.Caption := '浏览…';
+  Result.Caption := '浏览';
   Result.Width := ScaleX(75);
   Result.Height := Edit.Height;
   Result.Left := Page.SurfaceWidth - Result.Width;

@@ -129,7 +129,7 @@ begin
   PushUrlEdit.Text := Opt.PushUrl;
   Top := Top + AddLabel(EventsPage, 0, Top, '读取各账套所用的 U8 操作员。操作员和口令留空的账套不推送。').Height + ScaleY(GapSmall);
   BuildPushTable(Top);
-  EventsPortCheck := AddCheck(EventsPage, Top, '高级：指定状态检查的端口（只监听本机，缺省 8090）', Opt.EventsPort <> '');
+  EventsPortCheck := AddCheck(EventsPage, Top, '高级：指定状态检查端口（仅监听本机，缺省 8090）', Opt.EventsPort <> '');
   EventsPortCheck.OnClick := @EventsPortClick;
   EventsPortEdit := TPasswordEdit.Create(EventsPage);
   EventsPortEdit.Parent := EventsPage.Surface;

@@ -30,7 +30,7 @@ function Test-Backup($Maintenance) {
     try { [void]$Maintenance.Inspect($request) } catch { $refused = $_.Exception.GetBaseException().Message }
     Write-Host ("口令错误时的说明：" + $refused)
     # 脚本没有运行时也会报错，所以要核对说明本身。
-    Assert-True ($refused.Contains("口令不对")) "管理工具：拒绝错误的备份密码"
+    Assert-True ($refused.Contains("口令不正确")) "管理工具：拒绝错误的备份密码"
 }
 
 function Test-Policy($Policy) {

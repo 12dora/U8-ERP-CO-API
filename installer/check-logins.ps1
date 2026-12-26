@@ -14,7 +14,7 @@ $ProgressPreference = "SilentlyContinue"
 
 # 解析错误的原文可能带出口令，不转述。
 function Read-Accounts {
-    try { $document = [System.IO.File]::ReadAllText($SettingsFile) | ConvertFrom-Json } catch { Stop-Script "invalid" "推送设置文件读不了或不是 JSON" }
+    try { $document = [System.IO.File]::ReadAllText($SettingsFile) | ConvertFrom-Json } catch { Stop-Script "invalid" "无法读取推送设置文件，或文件不是有效的 JSON" }
     return @($document.accounts | Where-Object { $null -ne $_ })
 }
 
@@ -31,7 +31,7 @@ function Test-Login($Account) {
     $arguments = @("--login-check", "--root", $BridgeRoot, "--acc", [string]$Account.acc, "--year", $period[0],
         "--operator", [string]$Account.operator, "--date", $period[1], "--json")
     $run = Invoke-Captured (Join-Path $BridgeRoot "bin\u8co-bridge.exe") $arguments ([string]$Account.password + "`n")
-    try { $answer = ConvertFrom-LastLine $run.Out } catch { return ("没有返回结果，退出码 " + $run.Code) }
+    try { $answer = ConvertFrom-LastLine $run.Out } catch { return ("未返回结果，退出码 " + $run.Code) }
     if ($answer.ok) { return "" }
     return [string]$answer.message
 }

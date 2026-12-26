@@ -90,7 +90,7 @@ var
 begin
   Fresh := NewBridge;
   BridgeOutcome.Planned := True;
-  ShowStep('正在安装 U8 连接服务…');
+  ShowStep('正在安装 U8 连接服务');
   R := RunScript('co\bridge\install.ps1', BridgeParams(UptoKey));
   if R.Ok then begin
     BridgeOutcome.Address := JsonText(R.Json, 'listen_prefix');
@@ -102,12 +102,12 @@ begin
     if not Fresh then AddWarnings(R.Json);
   end;
   if R.Ok and Fresh and (Opt.Accounts <> '') then begin
-    ShowStep('正在设置账套…');
+    ShowStep('正在设置账套');
     Params := ReadOnlyAccounts;
     if Params = '' then Params := 'none';
     R := SetAccess(Arg('Accounts', Opt.Accounts) + Arg('ReadOnlyAccounts', Params));
     if R.Ok then AddWarnings(R.Json)
-    else R.Text := '服务已安装，但账套没有设置成功：' + R.Text;
+    else R.Text := '服务已安装，但账套设置失败：' + R.Text;
   end;
   Finish(BridgeOutcome, R);
 end;
@@ -122,7 +122,7 @@ begin
   Clients := BridgeConfigList('allowedClients');
   if Clients <> '' then Clients := ',' + Clients;
   Clients := LocalClient + Clients;
-  ShowStep('正在允许本机访问 U8 连接服务…');
+  ShowStep('正在允许本机访问 U8 连接服务');
   Result := SetAccess(Arg('BridgeClients', Clients));
 end;
 
@@ -183,7 +183,7 @@ begin
   try
     WriteProtected(Opt.KeyOutFile, KeyToken);
   except
-    KeyProblem := '密钥已创建，但没有写入文件。请在管理工具中重新生成。' + GetExceptionMessage;
+    KeyProblem := '密钥已创建，但未能写入文件。请在管理工具中重新生成。' + GetExceptionMessage;
   end;
 end;
 
@@ -199,7 +199,7 @@ begin
   end;
   R := AllowLocalApi;
   if R.Ok then begin
-    ShowStep('正在安装 API 服务，可能需要几分钟…');
+    ShowStep('正在安装 API 服务，可能需要几分钟');
     R := RunInstallApi(ApiParams(UptoKey));
     ApiOutcome.Address := JsonText(R.Json, 'url');
     if R.Ok then begin
@@ -215,12 +215,12 @@ procedure NoteLoginProblems;
 begin
   if not EventsIsNew then Exit;
   if not LoginsTested then begin
-    ShowStep('正在用填写的操作员测试登录…');
+    ShowStep('正在使用所填操作员测试登录');
     TestLogins;
   end;
   if LoginFailures = '' then Exit;
-  Log('事件推送的操作员没有登录成功：' + LoginFailures);
-  Notes := Notes + '事件推送的操作员没有登录成功，请在管理工具中修改：' + #10 + LoginFailures;
+  Log('事件推送操作员登录失败：' + LoginFailures);
+  Notes := Notes + '事件推送操作员登录失败，请在管理工具中修改：' + #10 + LoginFailures;
 end;
 
 procedure InstallEvents;
@@ -235,7 +235,7 @@ begin
     Exit;
   end;
   NoteLoginProblems;
-  ShowStep('正在安装事件推送服务，可能需要几分钟…');
+  ShowStep('正在安装事件推送服务，可能需要几分钟');
   Extra := '';
   if Opt.AllowLocal then Extra := ' -AllowLocalClient';
   R := RunInstallEvents(ExpandConstant('{app}\api\windows\install-events.ps1'), Extra);

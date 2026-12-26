@@ -72,8 +72,8 @@ begin
   for I := 0 to GetArrayLength(PushRows) - 1 do begin
     if not RowPushed(I) then Continue;
     Acc := PushRows[I].Acc;
-    if Acc = '' then Result := Format('第 %d 行没有填写账套。', [I + 1])
-    else if InList(Acc, Seen) then Result := '账套 ' + Acc + ' 填写了两次。'
+    if Acc = '' then Result := Format('第 %d 行未填写账套。', [I + 1])
+    else if InList(Acc, Seen) then Result := '账套 ' + Acc + ' 重复填写。'
     else if Known and not InList(Acc, Accounts) then Result := '账套 ' + Acc + ' 不在 U8 连接服务允许访问的账套中。'
     else if PushRows[I].Operator = '' then Result := '请填写账套 ' + Acc + ' 的操作员。'
     else if PushRows[I].Password = '' then Result := '请填写账套 ' + Acc + ' 的口令。';

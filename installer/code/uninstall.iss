@@ -73,12 +73,12 @@ var
   Params: String;
 begin
   if not Owned(Kind) or not FileExists(ExpandConstant('{app}\') + Script) then Exit;
-  UninstallProgressForm.StatusLabel.Caption := '正在删除' + Name + '…';
+  UninstallProgressForm.StatusLabel.Caption := '正在删除' + Name;
   Params := Arg('Root', GetPreviousData(Kind + 'Root', '')) + Arg('ServiceName', Service);
   if Kind <> 'Bridge' then Params := Params + Arg('BridgeRoot', GetPreviousData('BridgeRoot', ''));
   R := RunScript(Script, Params);
   if R.Ok then Exit;
-  SuppressibleMsgBox('没有删除' + Name + '，卸载已停止。' + #13#10#13#10 + R.Text, mbError, MB_OK, IDOK);
+  SuppressibleMsgBox('未能删除' + Name + '，卸载已停止。' + #13#10#13#10 + R.Text, mbError, MB_OK, IDOK);
   Abort;
 end;
 
@@ -95,7 +95,7 @@ begin
   if RemoveLogs then Params := Params + ' -Logs';
   R := RunScript('installer\remove-data.ps1', Params);
   if not R.Ok then
-    SuppressibleMsgBox('没有删除 ' + Root + ' 中的文件，请手工处理。' + #13#10#13#10 + R.Text, mbError, MB_OK, IDOK);
+    SuppressibleMsgBox('未能删除 ' + Root + ' 中的文件，请手工处理。' + #13#10#13#10 + R.Text, mbError, MB_OK, IDOK);
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);

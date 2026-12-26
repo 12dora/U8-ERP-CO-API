@@ -36,7 +36,7 @@
   {
    "id": "u8_home",
    "state": "fail",
-   "text": "\u6ca1\u6709\u627e\u5230 U8 \u5b89\u88c5\u76ee\u5f55"
+   "text": "\u672a\u627e\u5230 U8 \u5b89\u88c5\u76ee\u5f55"
   },
   {
    "id": "u8_server",
@@ -66,7 +66,7 @@
   {
    "id": "existing",
    "state": "ok",
-   "text": "\u6ca1\u6709\u5df2\u5b89\u88c5\u7684\u670d\u52a1"
+   "text": "\u5c1a\u672a\u5b89\u88c5\u6865\u670d\u52a1"
   }
  ]
 }

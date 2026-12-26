@@ -38,7 +38,7 @@
   {
    "id": "u8_home",
    "state": "fail",
-   "text": "D:\\Backup\\U8SOFT \u4e0b\u6ca1\u6709 EAI\\XML\\RsXml\uff0c\u4e0d\u662f U8 \u5b89\u88c5\u76ee\u5f55"
+   "text": "D:\\Backup\\U8SOFT \u4e0b\u7f3a\u5c11 EAI\\XML\\RsXml\uff0c\u4e0d\u662f U8 \u5b89\u88c5\u76ee\u5f55"
   },
   {
    "id": "u8_server",
@@ -48,7 +48,7 @@
   {
    "id": "license_server",
    "state": "warn",
-   "text": "\u5e94\u7528\u670d\u52a1\u5668\u914d\u7f6e\u91cc\u6ca1\u6709\u8bfb\u5230\u52a0\u5bc6\u670d\u52a1\u5668"
+   "text": "\u5e94\u7528\u670d\u52a1\u5668\u914d\u7f6e\u4e2d\u672a\u80fd\u8bfb\u53d6\u52a0\u5bc6\u670d\u52a1\u5668"
   },
   {
    "id": "u8_products",
@@ -68,7 +68,7 @@
   {
    "id": "existing",
    "state": "ok",
-   "text": "\u6ca1\u6709\u5df2\u5b89\u88c5\u7684\u670d\u52a1"
+   "text": "\u5c1a\u672a\u5b89\u88c5\u6865\u670d\u52a1"
   }
  ]
 }

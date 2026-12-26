@@ -109,7 +109,7 @@ function Assert-OneOwner([string]$Path, [string[]]$ExtraSids = @()) {
     if ($sid -eq "S-1-5-32-544") { return }
     if ($ExtraSids -contains $sid) { return }
     # 常见于别的管理员账号手工放进来的文件。核对内容无误后把整棵树的所有者改回 Administrators 再重跑。
-    throw ("拒绝继续：所有者不是 SYSTEM 或 Administrators " + $Path + " " + $sid + "。核对这些文件确实是自己放的之后，以管理员身份执行 icacls.exe `"" + $script:RuntimeRoot + "`" /setowner *S-1-5-32-544 /T /C 再重跑")
+    throw ("拒绝继续：所有者不是 SYSTEM 或 Administrators " + $Path + " " + $sid + "。核对文件来源无误后，以管理员身份执行 icacls.exe `"" + $script:RuntimeRoot + "`" /setowner *S-1-5-32-544 /T /C 后重新运行")
 }
 
 function Assert-TreeItem([string]$Path, [string[]]$ExtraSids = @()) {
@@ -206,7 +206,7 @@ function Lock-NewLevel([string]$Dir) {
     $owner = Get-OwnerSid $Dir
     $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     if ($script:TrustedSids -notcontains $owner -and $owner -ne $me) {
-        throw ("拒绝继续：刚建的目录所有者是 " + $owner + "，可能被别人抢先建出 " + $Dir)
+        throw ("拒绝继续：新建目录的所有者为 " + $owner + "，可能已被其他进程抢先创建 " + $Dir)
     }
     & icacls.exe $Dir /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"
     if ($LASTEXITCODE -ne 0) { throw ("icacls 授权失败 " + $Dir) }
@@ -350,7 +350,7 @@ function New-PrivateDir([string]$Path) {
     Assert-NoReparse $Path
     $owner = Get-OwnerSid $Path
     if ($script:TrustedSids -notcontains $owner -and $owner -ne [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value) {
-        throw ("拒绝继续：暂存目录的所有者是 " + $owner + "，可能被别人抢先建出 " + $Path)
+        throw ("拒绝继续：暂存目录的所有者为 " + $owner + "，可能已被其他进程抢先创建 " + $Path)
     }
 }
 
@@ -380,7 +380,7 @@ function Remove-Stage([string]$Stage, [string]$Path) {
     try {
         foreach ($name in $names) { [System.IO.File]::Delete((Join-Path $Stage $name)) }
         [System.IO.Directory]::Delete($Stage)
-    } catch { Write-Warning ("临时目录没能删掉，请手工核对后删除：" + $Stage) }
+    } catch { Write-Warning ("未能删除临时目录，请手工核对后删除：" + $Stage) }
 }
 
 # $Private：只给 SYSTEM、Administrators、当前账户；否则已有文件沿用它的访问权限，新文件继承目录的。
@@ -446,5 +446,5 @@ function Restore-FileState($States) {
     $failed = @(foreach ($state in @($States)) {
             try { Restore-OneFile $state } catch { $state.Path + "（" + $_.Exception.Message + "）" }
         })
-    if ($failed.Count -gt 0) { throw ("这些文件没能写回：" + ($failed -join "、")) }
+    if ($failed.Count -gt 0) { throw ("以下文件未能写回：" + ($failed -join "、")) }
 }
