@@ -49,6 +49,23 @@ jobs:
           SITE_URL: ${{ steps.pages.outputs.base_url }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: bash scripts/docs/build-api-site.sh dist/api-site
+      # 可选：搜索引擎的站点验证文件。值取自仓库变量，不写在代码里；没有设置时跳过，fork 不受影响。
+      #   GOOGLE_SITE_FILE  Google Search Console「HTML 文件」验证方式给出的文件名（google….html）
+      #   INDEXNOW_KEY      IndexNow 密钥（8 至 128 位字母、数字或连字符），部署后用它提交页面地址
+      - name: 写入站点验证文件
+        if: ${{ vars.GOOGLE_SITE_FILE != '' || vars.INDEXNOW_KEY != '' }}
+        env:
+          GOOGLE_SITE_FILE: ${{ vars.GOOGLE_SITE_FILE }}
+          INDEXNOW_KEY: ${{ vars.INDEXNOW_KEY }}
+        run: |
+          if [ -n "$GOOGLE_SITE_FILE" ]; then
+            [[ "$GOOGLE_SITE_FILE" =~ ^google[0-9a-z]+\.html$ ]] || { echo "GOOGLE_SITE_FILE 的格式不对" >&2; exit 1; }
+            printf 'google-site-verification: %s' "$GOOGLE_SITE_FILE" > "dist/api-site/$GOOGLE_SITE_FILE"
+          fi
+          if [ -n "$INDEXNOW_KEY" ]; then
+            [[ "$INDEXNOW_KEY" =~ ^[0-9A-Za-z-]{8,128}$ ]] || { echo "INDEXNOW_KEY 的格式不对" >&2; exit 1; }
+            printf '%s' "$INDEXNOW_KEY" > "dist/api-site/$INDEXNOW_KEY.txt"
+          fi
       - name: 上传制品 api-reference
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -84,3 +101,21 @@ jobs:
       - name: 部署
         id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+      # 把站点地图里的地址提交给支持 IndexNow 的搜索引擎（Bing 等）。提交失败不影响已完成的部署。
+      - name: 提交页面地址（IndexNow）
+        if: ${{ vars.INDEXNOW_KEY != '' }}
+        continue-on-error: true
+        env:
+          INDEXNOW_KEY: ${{ vars.INDEXNOW_KEY }}
+          PAGE_URL: ${{ steps.deploy.outputs.page_url }}
+        run: |
+          base="${PAGE_URL%/}"
+          host="${base#https://}"
+          curl -fsS --retry 5 --retry-all-errors --retry-delay 10 -o /dev/null "$base/$INDEXNOW_KEY.txt"
+          curl -fsS --retry 5 --retry-all-errors --retry-delay 10 "$base/sitemap.xml" \
+            | grep -o '<loc>[^<]*' | sed 's/<loc>//' \
+            | jq -Rn --arg host "${host%%/*}" --arg key "$INDEXNOW_KEY" --arg loc "$base/$INDEXNOW_KEY.txt" \
+                '{host: $host, key: $key, keyLocation: $loc, urlList: [inputs]}' > body.json
+          echo "地址数：$(jq '.urlList | length' body.json)"
+          curl -sS --fail-with-body --retry 3 --retry-delay 20 -w 'HTTP %{http_code}\n' \
+            -H 'Content-Type: application/json; charset=utf-8' --data @body.json https://api.indexnow.org/indexnow
