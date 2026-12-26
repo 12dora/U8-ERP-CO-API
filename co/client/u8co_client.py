@@ -73,7 +73,7 @@ from co.client.u8co_kinds import (
 )
 from co.client.u8co_idem import key_fields, with_key  # 幂等键
 from co.client.u8co_qm import qm_head  # 检验单表头的 items
-from co.client.u8co_sale_out_joint import code_fields, joint_fields  # 销售出库单修改的 dispatch、reverify、unverify
+from co.client.u8co_sale_out_joint import code_fields, joint_fields, over_fields  # 销售出库单修改的 dispatch、reverify、unverify
 from co.client.u8co_gl_arc import U8CoGlArcMixin
 from co.client.u8co_stock import U8CoStockMixin  # 货位流水
 from co.client.u8co_arc_cus import U8CoArcCusMixin  # 客户主数据专用写入：专管业务员、字段、收货地址（改、增、删）
@@ -152,13 +152,17 @@ class VoucherEdit:
 @dataclass(frozen=True)
 class VoucherGen:
     """参照生单。kind 是目标单据，来源 id 在 U8Call.doc_id。
-    code_to_head：只用于销售出库单，接收最终单号的表头扩展自定义项（chdefineN）。"""
+    code_to_head：只用于销售出库单，接收最终单号的表头扩展自定义项（chdefineN）。
+    split_by：只用于材料出库单参照限额领料单，除仓库外的分单字段名列表。
+    allow_over_dispatch：只用于参照发货单的销售出库单，true 时数量上限按库存选项和存货的超额上限计算。"""
 
     kind: str
     head: Any
     lines: Any
     source_type: str = ""
     code_to_head: Any = None
+    split_by: Any = None
+    allow_over_dispatch: Any = None
 
 
 def _base(call: U8Call) -> dict[str, Any]:
@@ -309,6 +313,9 @@ class U8CoClient(
         if lines is not None:
             fields["lines"] = lines
         fields.update(code_fields(draft.kind, draft.code_to_head))
+        fields.update(over_fields(draft.kind, draft.allow_over_dispatch))
+        if draft.split_by is not None:
+            fields["split_by"] = list(draft.split_by)
         return self.call("/v1/vouchers/generate", with_key(fields, idempotency_key))
 
     def workflow_state(self, call: U8Call, kind: str) -> dict[str, Any]:

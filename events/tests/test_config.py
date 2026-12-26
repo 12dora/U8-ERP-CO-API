@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from datetime import timedelta
 
 import pytest
@@ -113,6 +114,7 @@ def test_load_reads_file(tmp_path, monkeypatch) -> None:
         load(path)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="用权限位造放宽的文件；Windows 见 test_private_file")
 def test_secret_file_permissions(tmp_path) -> None:
     path = tmp_path / "secret"
     path.write_text("ab\n", encoding="utf-8")

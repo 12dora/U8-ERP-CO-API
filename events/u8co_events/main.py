@@ -30,6 +30,7 @@ from u8co_events.publisher import Publisher, RedisStreamsPublisher, RedisUnavail
 from u8co_events.readonly import ReadOnlyState
 from u8co_events.source import SOURCE_MODULES, default_factory
 from u8co_events.state import Store
+from u8co_events.winhost import utf8_stdio
 
 log = logging.getLogger("u8co_events")
 
@@ -144,6 +145,9 @@ def cmd_run(cfg: Config, args: argparse.Namespace) -> int:
 
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)
+    # Windows 上外部只能用 Ctrl+Break 通知停止（服务主机用它）。
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, _on_signal)
     runner.start()
     server = None
     if cfg.health.listen:
@@ -192,7 +196,7 @@ COMMANDS: dict[str, Callable[[Config, argparse.Namespace], int]] = {
 
 def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="u8co-events", description="U8 单据事件服务")
-    parser.add_argument("--config", help="配置文件（缺省取 U8CO_EVENTS_CONFIG 或 /etc/u8co-events/config.json）")
+    parser.add_argument("--config", help=f"配置文件（缺省取 U8CO_EVENTS_CONFIG 或 {config.DEFAULT_CONFIG}）".replace("%", "%%"))
     parser.add_argument("-v", "--verbose", action="store_true", help="输出调试日志")
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run", help="启动轮询和发布")
@@ -223,6 +227,7 @@ def _dispatch(args: argparse.Namespace) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    utf8_stdio()
     args = parse_args(argv)
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,

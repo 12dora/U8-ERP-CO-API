@@ -1,0 +1,55 @@
+{
+  "accounts": {"801": "模拟账套一", "802": "模拟账套二"},
+  "operators": {"op001": "张三", "op002": "李四"},
+  "password": "demo",
+  "archives": {
+    "customer": {
+      "C900001": {"ufts": 101, "fields": {"code": "C900001", "name": "示例客户甲", "abbrname": "客户甲"}, "class_code": "01"},
+      "C900002": {"ufts": 102, "fields": {"code": "C900002", "name": "示例客户乙", "abbrname": "客户乙"}, "class_code": "01"}
+    },
+    "vendor": {
+      "S900001": {"ufts": 103, "fields": {"code": "S900001", "name": "示例供应商甲", "abbrname": "供应商甲"}, "class_code": "01"},
+      "S900002": {"ufts": 104, "fields": {"code": "S900002", "name": "示例供应商乙", "abbrname": "供应商乙"}, "class_code": "01"}
+    },
+    "inventory": {
+      "I0001": {"ufts": 105, "fields": {"code": "I0001", "name": "示例存货一", "specs": "规格A", "main_measure": "01"}, "class_code": "01"},
+      "I0002": {"ufts": 106, "fields": {"code": "I0002", "name": "示例存货二", "specs": "规格B", "main_measure": "01"}, "class_code": "01"},
+      "I0003": {"ufts": 107, "fields": {"code": "I0003", "name": "示例材料三", "main_measure": "01"}, "class_code": "02"}
+    },
+    "warehouse": {
+      "01": {"ufts": 108, "fields": {"code": "01", "name": "示例仓库一"}},
+      "02": {"ufts": 109, "fields": {"code": "02", "name": "示例仓库二"}}
+    },
+    "department": {
+      "D901": {"ufts": 110, "fields": {"code": "D901", "name": "示例部门一", "rank": "1", "endflag": "1"}},
+      "D902": {"ufts": 111, "fields": {"code": "D902", "name": "示例部门二", "rank": "1", "endflag": "1"}}
+    },
+    "person": {
+      "P900001": {"ufts": 112, "fields": {"code": "P900001", "name": "张三"}, "class_code": "D901"},
+      "P900002": {"ufts": 113, "fields": {"code": "P900002", "name": "李四"}, "class_code": "D902"}
+    },
+    "account": {
+      "1001": {"ufts": 114, "fields": {"code": "1001", "name": "库存现金"}},
+      "1002": {"ufts": 115, "fields": {"code": "1002", "name": "银行存款"}},
+      "1122": {"ufts": 116, "fields": {"code": "1122", "name": "应收账款"}},
+      "2202": {"ufts": 117, "fields": {"code": "2202", "name": "应付账款"}},
+      "6001": {"ufts": 118, "fields": {"code": "6001", "name": "主营业务收入"}},
+      "6601": {"ufts": 119, "fields": {"code": "6601", "name": "销售费用"}},
+      "6602": {"ufts": 120, "fields": {"code": "6602", "name": "管理费用"}}
+    },
+    "voucher_sign": {
+      "收": {"ufts": 121, "fields": {"code": "收", "name": "收款凭证"}},
+      "付": {"ufts": 122, "fields": {"code": "付", "name": "付款凭证"}},
+      "转": {"ufts": 123, "fields": {"code": "转", "name": "转账凭证"}}
+    }
+  },
+  "documents": [
+    {"acc": "801", "route": "vouchers/create", "body": {"type": "sale_order", "head": {"ccuscode": "C900001", "cdepcode": "D901"}, "lines": [{"cinvcode": "I0001", "iquantity": 100, "itaxunitprice": 113}, {"cinvcode": "I0002", "iquantity": 50, "itaxunitprice": 56.5}]}},
+    {"acc": "801", "route": "vouchers/verify", "body": {"type": "sale_order", "id": 1000001, "action": "verify"}},
+    {"acc": "801", "route": "vouchers/create", "body": {"type": "sale_order", "head": {"ccuscode": "C900002"}, "lines": [{"cinvcode": "I0002", "iquantity": 20, "itaxunitprice": 60}]}},
+    {"acc": "801", "route": "vouchers/generate", "body": {"type": "dispatch", "id": 1000001, "head": {"cwhcode": "01"}, "lines": [{"source_line_id": 1000002, "quantity": 40}]}},
+    {"acc": "801", "route": "vouchers/create", "body": {"type": "purchase_order", "head": {"cvencode": "S900001"}, "lines": [{"cinvcode": "I0003", "iquantity": 200, "itaxprice": 11.3}]}},
+    {"acc": "801", "route": "vouchers/verify", "body": {"type": "purchase_order", "id": 1000008, "action": "verify"}},
+    {"acc": "801", "route": "gl/vouchers/create", "body": {"head": {"sign": "付"}, "lines": [{"account": "6602", "digest": "示例费用", "debit": 100}, {"account": "1002", "digest": "示例费用", "credit": 100}]}}
+  ]
+}

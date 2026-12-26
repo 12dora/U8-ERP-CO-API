@@ -35,7 +35,7 @@ from co.client.u8co_idem import add_key_arg, key_kwargs  # 幂等键
 from co.client.u8co_kinds import SOURCE_TYPES, whole_generate
 from co.client.u8co_invoice import MULTI_SOURCES, InvoiceSources
 from co.client.u8co_qm_merge import cli_merged
-from co.client.u8co_sale_out_joint import JOINT_KEYS  # 销售出库单修改的 dispatch、reverify、unverify
+from co.client.u8co_sale_out_joint import GEN_KEYS, JOINT_KEYS  # 销售出库单修改的 dispatch、reverify、unverify
 from co.client.u8co_settings import load_config, resolve_base_url, resolve_secret
 
 _ACC = re.compile(r"^\d{3}\Z")
@@ -290,13 +290,16 @@ def _edit_draft(parsed: argparse.Namespace) -> VoucherEdit:
 
 
 def _gen_draft(parsed: argparse.Namespace) -> VoucherGen:
-    data = _head_lines(parsed.file, ("code_to_head",) if parsed.type == "sale_out" else ())
     source = getattr(parsed, "source_type", "") or ""
+    more = {("sale_out", source): GEN_KEYS, ("material_out", "limit_issue"): ("split_by",)}
+    data = _head_lines(parsed.file, more.get((parsed.type, source), ()))
     if whole_generate(parsed.type, source):
-        return VoucherGen(parsed.type, data.get("head"), data.get("lines"), source, data.get("code_to_head"))
+        if data.get("allow_over_dispatch", False) is None:
+            raise SystemExit("allow_over_dispatch 必须是布尔值")
+        return VoucherGen(parsed.type, data.get("head"), data.get("lines"), source, **{key: data.get(key) for key in GEN_KEYS})
     if "lines" not in data:
         raise SystemExit("generate 需要 lines")
-    return VoucherGen(parsed.type, data.get("head"), data["lines"], source)
+    return VoucherGen(parsed.type, data.get("head"), data["lines"], source, split_by=data.get("split_by"))
 
 
 def _decimal_id(part: str) -> bool:

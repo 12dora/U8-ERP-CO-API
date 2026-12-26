@@ -258,7 +258,7 @@ VERIFIABLE_KINDS = tuple(name for name in KIND_NAMES if name in VERIFIABLE_KINDS
 GENERATE_SOURCES["arrival_reject"] = ("arrival",)
 # 领料申请单（库存卡片 0413，MaterialAppVouch）可读、列表、新增、修改、删除、审核 / 弃审（审核不生单）、整单 / 按行关闭与打开。
 # 可参照已审核的生产订单生单（id 是 MoId，source_line_id 是子件 AllocateId）；材料出库单另可参照已审核的领料申请单
-# （id 是申请单 ID，source_line_id 是申请单行 AutoID）。
+# （id 是申请单 ID，source_line_id 是申请单行 AutoID）或限额领料单（id 是限额领料单 ID，source_line_id 是行 AutoID，数量为负是退料）。
 MATERIAL_APP_KINDS = ("material_app",)
 KIND_NAMES = KIND_NAMES[: -len(ARAP_KINDS)] + MATERIAL_APP_KINDS + ARAP_KINDS  # 应收应付仍在最后
 CREATABLE_KINDS += MATERIAL_APP_KINDS
@@ -267,8 +267,8 @@ UPDATABLE_KINDS += MATERIAL_APP_KINDS
 VERIFIABLE_KINDS = tuple(name for name in KIND_NAMES if name in VERIFIABLE_KINDS + MATERIAL_APP_KINDS)
 GENERATABLE_KINDS += MATERIAL_APP_KINDS
 GENERATE_SOURCES["material_app"] = ("production_order",)
-GENERATE_SOURCES["material_out"] = ("production_order", "material_app")
-SOURCE_TYPES += MATERIAL_APP_KINDS
+GENERATE_SOURCES["material_out"] = ("production_order", "material_app", "limit_issue")
+SOURCE_TYPES += MATERIAL_APP_KINDS + ("limit_issue",)
 # 不合格品记录单、处理单（库存卡片 0314 / 0315，同表 ScrapVouch）：可读、列表、新增、修改、删除、审核、弃审；
 # 记录单审核生成其他出库单，处理单审核不生单。不能关闭、不能参照生单（U8 两种单据之间没有关联列）。
 SCRAP_KINDS = ("scrap_record", "scrap_disposal")
@@ -277,6 +277,14 @@ CREATABLE_KINDS += SCRAP_KINDS
 DELETABLE_KINDS += SCRAP_KINDS
 UPDATABLE_KINDS += SCRAP_KINDS
 VERIFIABLE_KINDS = tuple(name for name in KIND_NAMES if name in VERIFIABLE_KINDS + SCRAP_KINDS)
+# 限额领料单（库存卡片 0310，MatchVouch）：可读、列表、新增、修改、删除、整单关闭与打开；审核是结束本轮领料，没有弃审。
+LIMIT_KINDS = ("limit_issue",)
+KIND_NAMES = KIND_NAMES[: -len(ARAP_KINDS)] + LIMIT_KINDS + ARAP_KINDS  # 应收应付仍在最后
+CREATABLE_KINDS += LIMIT_KINDS
+DELETABLE_KINDS += LIMIT_KINDS
+UPDATABLE_KINDS += LIMIT_KINDS
+CLOSABLE_KINDS += LIMIT_KINDS
+VERIFIABLE_KINDS = tuple(name for name in KIND_NAMES if name in VERIFIABLE_KINDS + LIMIT_KINDS)
 # 销售报价单（销售管理卡片 16，SA_QuoMain）：读取、列表、查找、新增、修改（行可增删改）、删除、审核 / 弃审、整单关闭与打开。
 # 销售订单可参照已审核的报价单生单（source_line_id 是报价单行 AutoID），不带 lines 按各行可订货数量整单生成。
 QUOTE_KINDS = ("sale_quote",)

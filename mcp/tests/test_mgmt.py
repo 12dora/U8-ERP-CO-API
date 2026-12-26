@@ -129,6 +129,15 @@ class GateTests(MgmtCase):
         app, _send = self.app(enabled=False)
         self.assertFalse(MGMT_TOOLS & self.names(app))
 
+    def test_caller_key_leaves_the_decision_to_the_api(self):
+        self.token("u8co_00000000000000a1_" + "A" * 43)
+        app, send = self.app(accs=("801", "802"))
+        self.assertTrue(MGMT_TOOLS <= self.names(app))
+        send.add("POST", "/v1/co/mgmt/overview")
+        result = app.call("u8_mgmt_overview", {"fiscal_year": 2026, "period_to": 1})
+        self.assertFalse(result["isError"], result)
+        self.assertEqual([login["acc"] for login in send.calls[-1].body()["logins"]], ["801", "802"])
+
     def test_opaque_or_missing_token_hides_tools(self):
         self.token("opaque-token-value")
         app, _send = self.app()

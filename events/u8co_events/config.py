@@ -17,6 +17,8 @@ from pathlib import Path
 from co.client.u8co_client import is_http_url
 from co.client.u8co_kinds import KIND_NAMES, NOTE_KINDS
 
+from u8co_events import private_file
+from u8co_events.winhost import default_path
 from u8co_events.zone import zone_of
 
 
@@ -24,8 +26,8 @@ class ConfigError(RuntimeError):
     pass
 
 
-DEFAULT_CONFIG = "/etc/u8co-events/config.json"
-DEFAULT_STATE = "/var/lib/u8co-events/state.sqlite3"
+DEFAULT_CONFIG = default_path("/etc/u8co-events/config.json", "events", "config.json")
+DEFAULT_STATE = default_path("/var/lib/u8co-events/state.sqlite3", "events", "data", "state.sqlite3")
 
 _TOP_KEYS = frozenset(
     (
@@ -463,16 +465,15 @@ def load(path: Path | None = None) -> Config:
 
 
 def read_private(path: str, what: str) -> str:
-    """读 0600 的小文件（密钥、凭证）。组和其他人有任何权限都拒绝。"""
+    """读只给运行账户的小文件（密钥、凭证）。别的账户有任何权限都拒绝（private_file）。"""
     target = Path(path).expanduser()
     try:
-        mode = target.stat().st_mode
-    except OSError:
+        with open(target, "rb") as handle:
+            if private_file.exposed(handle.fileno()):
+                raise ConfigError(f"{what}文件 {target} 权限过宽，请 chmod 600（Windows 上收紧 ACL）")
+            return handle.read().decode("utf-8")
+    except FileNotFoundError:
         raise ConfigError(f"找不到{what}文件 {target}") from None
-    if mode & 0o077:
-        raise ConfigError(f"{what}文件 {target} 权限过宽，请 chmod 600")
-    try:
-        return target.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         raise ConfigError(f"读不了{what}文件 {target}") from None
 

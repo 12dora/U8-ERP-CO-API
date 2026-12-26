@@ -118,4 +118,14 @@ def _present_lines(lines: object, kind: str = "") -> list[dict[str, Any]] | None
 def _gen_lines(kind: str, lines: object, source: str = "") -> list[dict[str, Any]] | None:
     if lines is None and whole_generate(kind, source):
         return None  # 销售出库、红字销售发票（参照退货单）、采购结算、采购入库（参照到货单）省略 lines 时整单生成
+    if kind == "sale_out" and isinstance(lines, (list, tuple)):
+        lines = [_drop_null_wh(row) for row in lines]
     return _rows(lines, kind=kind)
+
+
+def _drop_null_wh(row: object) -> object:
+    """销售出库生单的行：出库仓库 cwhcode 给 None 算没给（与 API、桥一致）；重复给出时不处理。"""
+    if not isinstance(row, dict):
+        return row
+    keys = [k for k in row if isinstance(k, str) and k.lower() == "cwhcode"]
+    return {k: v for k, v in row.items() if k != keys[0]} if len(keys) == 1 and row[keys[0]] is None else row

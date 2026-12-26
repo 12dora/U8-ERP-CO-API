@@ -72,6 +72,11 @@ def token_claims(token: str) -> dict:
     return payload if isinstance(payload, dict) else {}
 
 
+def is_caller_key(token: str) -> bool:
+    """API 服务签发的调用方密钥（u8co_ 开头），不是 JWT。"""
+    return token.startswith("u8co_")
+
+
 def has_claim(token: str, claim: str) -> bool:
     return token_claims(token).get(claim) is True
 
@@ -89,7 +94,10 @@ def token_scopes(claims: dict) -> frozenset[str]:
 
 
 def allowed(token: str, mgmt: MgmtConfig) -> bool:
-    """令牌带 mgmt.claim 声明（true），或配置了 mgmt.scope 且令牌的 scope 含它。"""
+    """令牌带 mgmt.claim 声明（true），或配置了 mgmt.scope 且令牌的 scope 含它。
+    API 的调用方密钥看不出权限：按有权处理，由 API 判断；身份绑定服务按令牌的 sub 找人，不能用密钥。"""
+    if is_caller_key(token):
+        return mgmt.person_proxy is None
     claims = token_claims(token)
     if claims.get(mgmt.claim) is True:
         return True
@@ -98,8 +106,8 @@ def allowed(token: str, mgmt: MgmtConfig) -> bool:
 
 def token_accounts(token: str, mgmt: MgmtConfig) -> frozenset[str] | None:
     """令牌账套声明里的账套（数组，或逗号、空格分隔的字符串，同 API 的解析）。没配声明名时返回 None（不收窄，
-    由 API 判断）；令牌没有这个声明，或值不是数组、字符串时返回空集。不是三位数字的项忽略。"""
-    if not mgmt.accounts_claim:
+    由 API 判断），调用方密钥也是；令牌没有这个声明，或值不是数组、字符串时返回空集。不是三位数字的项忽略。"""
+    if not mgmt.accounts_claim or is_caller_key(token):
         return None
     raw = token_claims(token).get(mgmt.accounts_claim)
     if isinstance(raw, str):

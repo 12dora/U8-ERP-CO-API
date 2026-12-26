@@ -1,4 +1,4 @@
-"""销售出库生单行的批号 / 货位与拆行、无来源红字采购入库（表头 red）原样发给桥。只监听 127.0.0.1。"""
+"""销售出库生单行的仓库 / 批号 / 货位与拆行、无来源红字采购入库（表头 red）原样发给桥。只监听 127.0.0.1。"""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from co.client.u8co_client import U8CoClient, VoucherDraft, VoucherGen
 _SPLIT = [
     {"source_line_id": 15, "quantity": 1, "cposition": "A01"},
     {"source_line_id": 15, "quantity": 2, "cposition": "A02", "cbatch": "B1"},
+    {"source_line_id": 15, "quantity": 1, "cwhcode": "W02"},
 ]
 
 

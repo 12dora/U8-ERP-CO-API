@@ -3,6 +3,7 @@
 *
 !events/pyproject.toml
 !events/uv.lock
+!events/THIRD-PARTY-NOTICES.txt
 !events/u8co_events/
 !co/__init__.py
 !co/client/

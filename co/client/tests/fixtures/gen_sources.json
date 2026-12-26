@@ -44,7 +44,7 @@
   "material_out": {
     "sources": ["production_order"],
     "gated": [],
-    "signed": [],
+    "signed": ["limit_issue"],
     "signed_single": true
   },
   "product_in": {

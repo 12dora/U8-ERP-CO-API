@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import sys
 import threading
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
-from u8co_events import health, main, publisher
+import pytest
+from u8co_events import config, health, main, publisher
 from u8co_events.diff import Scope
 from u8co_events.readonly import ReadOnlyState
 from u8co_events.state import Store
@@ -119,6 +121,7 @@ def test_cli_config_error_exit_code(tmp_path, capsys):
     assert "配置错误" in capsys.readouterr().err
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="用权限位造放宽的文件；Windows 见 test_private_file")
 def test_cli_check_refuses_loose_secret(tmp_path, capsys):
     path = _config_file(tmp_path, publisher={"kind": "stdout"})
     os.chmod(tmp_path / "secret", 0o644)
@@ -231,3 +234,10 @@ def test_fresh_state_and_no_streams_starts(tmp_path, monkeypatch):
     fake = FakeRedis()
     monkeypatch.setattr(publisher, "redis_client", lambda conf: fake)
     assert main.main(["--config", _redis_config_file(tmp_path), "check"]) == main.EXIT_OK
+
+
+def test_cli_help_names_the_default_config(capsys, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "500")
+    with pytest.raises(SystemExit):
+        main.parse_args(["--help"])
+    assert config.DEFAULT_CONFIG in capsys.readouterr().out

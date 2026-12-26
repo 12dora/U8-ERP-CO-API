@@ -1,15 +1,18 @@
 # u8co-events 的 Docker Compose 示例。复制为 compose.yml，按实际环境修改。
-# 在 events/ 目录下执行 docker compose up -d --build；构建上下文是仓库根目录。
+# 在 events/ 目录下执行 docker compose up -d。缺省用已发布的镜像；从源码构建时构建上下文是仓库根目录。
 # 需要的本地文件（容器以 uid 10001 运行：chown 10001 并 chmod 0600 / 0400）：
 #   ./secrets/bridge.secret        一行 64 位小写十六进制，与桥的共享密钥相同
 #   ./secrets/operator-999.json    {"acc": "999", "operator": "...", "password": "..."}
 #   ./config/config.json           从 config.example.json 复制
 services:
   u8co-events:
-    build:
-      context: ..
-      dockerfile: events/Dockerfile
-    image: u8co-events:local
+    # 已发布的镜像，U8CO_IMAGE_OWNER 是发布仓库的 GitHub 所有者（小写），写在本目录的 .env 或环境变量里。
+    # 从源码构建时删掉这一行，改用下面几行（docker compose up -d --build）。
+    image: ghcr.io/${U8CO_IMAGE_OWNER:?未设置 U8CO_IMAGE_OWNER}/u8-erp-co-events:0.2.0
+    # build:
+    #   context: ..
+    #   dockerfile: events/Dockerfile
+    # image: u8co-events:local
     restart: unless-stopped
     depends_on:
       redis:

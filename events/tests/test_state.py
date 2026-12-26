@@ -36,8 +36,10 @@ def test_pragmas_and_permissions(tmp_path) -> None:
         assert db.execute("PRAGMA synchronous").fetchone()[0] == 2  # FULL
     finally:
         s.close()
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    # Windows 上权限由目录 ACL 决定，权限位不反映。
+    if sys.platform != "win32":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
 
 
 def test_commit_cycle_is_atomic_and_ordered(store: Store) -> None:

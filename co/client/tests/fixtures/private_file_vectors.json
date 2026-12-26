@@ -1,0 +1,32 @@
+{
+  "posix": [
+    {"mode": "600", "secret": false, "no_foreign_write": false},
+    {"mode": "400", "secret": false, "no_foreign_write": false},
+    {"mode": "640", "secret": true, "no_foreign_write": false},
+    {"mode": "604", "secret": true, "no_foreign_write": false},
+    {"mode": "644", "secret": true, "no_foreign_write": false},
+    {"mode": "620", "secret": true, "no_foreign_write": true},
+    {"mode": "602", "secret": true, "no_foreign_write": true},
+    {"mode": "666", "secret": true, "no_foreign_write": true}
+  ],
+  "windows": [
+    {"name": "只给 SYSTEM、Administrators 和运行账户", "owner": "S-1-5-32-544", "process": "S-1-5-80-1-2-3-4-5", "aces": [[0, 2032127, "S-1-5-18"], [0, 2032127, "S-1-5-32-544"], [0, 1179785, "S-1-5-80-1-2-3-4-5"]], "secret": false, "no_foreign_write": false},
+    {"name": "没有 DACL", "owner": "S-1-5-32-544", "process": "S-1-5-80-1-2-3-4-5", "aces": null, "secret": true, "no_foreign_write": true},
+    {"name": "空 DACL", "owner": "S-1-5-32-544", "process": "S-1-5-80-1-2-3-4-5", "aces": [], "secret": false, "no_foreign_write": false},
+    {"name": "Users 可读", "owner": "S-1-5-32-544", "process": "S-1-5-80-1-2-3-4-5", "aces": [[0, 2032127, "S-1-5-18"], [0, 1179785, "S-1-5-32-545"]], "secret": true, "no_foreign_write": false},
+    {"name": "别的账户只能写", "owner": "S-1-5-32-544", "process": "S-1-5-80-1-2-3-4-5", "aces": [[0, 1048854, "S-1-5-21-1-2-3-1001"]], "secret": false, "no_foreign_write": true},
+    {"name": "别的账户只能追加", "owner": "S-1-5-32-544", "process": "S-1-5-80-1-2-3-4-5", "aces": [[0, 1048580, "S-1-5-21-1-2-3-1001"]], "secret": false, "no_foreign_write": true},
+    {"name": "别的账户只有 SYNCHRONIZE", "owner": "S-1-5-32-544", "process": "S-1-5-80-1-2-3-4-5", "aces": [[0, 1048576, "S-1-5-21-1-2-3-1001"]], "secret": false, "no_foreign_write": false},
+    {"name": "别的账户能改权限", "owner": "S-1-5-32-544", "process": "S-1-5-80-1-2-3-4-5", "aces": [[0, 262144, "S-1-5-21-1-2-3-1001"]], "secret": true, "no_foreign_write": true},
+    {"name": "别的账户能改所有者", "owner": "S-1-5-32-544", "process": "S-1-5-80-1-2-3-4-5", "aces": [[0, 524288, "S-1-5-21-1-2-3-1001"]], "secret": true, "no_foreign_write": true},
+    {"name": "通用读", "owner": "S-1-5-32-544", "process": "S-1-5-80-1-2-3-4-5", "aces": [[0, 2147483648, "S-1-5-21-1-2-3-1001"]], "secret": true, "no_foreign_write": false},
+    {"name": "通用写", "owner": "S-1-5-32-544", "process": "S-1-5-80-1-2-3-4-5", "aces": [[0, 1073741824, "S-1-5-21-1-2-3-1001"]], "secret": false, "no_foreign_write": true},
+    {"name": "通用全部", "owner": "S-1-5-32-544", "process": "S-1-5-80-1-2-3-4-5", "aces": [[0, 268435456, "S-1-5-21-1-2-3-1001"]], "secret": true, "no_foreign_write": true},
+    {"name": "删除权限", "owner": "S-1-5-32-544", "process": "S-1-5-80-1-2-3-4-5", "aces": [[0, 65536, "S-1-5-21-1-2-3-1001"]], "secret": false, "no_foreign_write": true},
+    {"name": "拒绝项不算授权", "owner": "S-1-5-32-544", "process": "S-1-5-80-1-2-3-4-5", "aces": [[1, 2032127, "S-1-5-32-545"], [0, 2032127, "S-1-5-32-544"]], "secret": false, "no_foreign_write": false},
+    {"name": "回调允许项照样算", "owner": "S-1-5-32-544", "process": "S-1-5-80-1-2-3-4-5", "aces": [[9, 1179785, "S-1-5-32-545"]], "secret": true, "no_foreign_write": false},
+    {"name": "认不出的 ACE 按别的账户", "owner": "S-1-5-32-544", "process": "S-1-5-80-1-2-3-4-5", "aces": [[5, 1179785, ""]], "secret": true, "no_foreign_write": false},
+    {"name": "所有者权限，所有者可信", "owner": "S-1-5-32-544", "process": "S-1-5-80-1-2-3-4-5", "aces": [[0, 2032127, "S-1-3-4"]], "secret": false, "no_foreign_write": false},
+    {"name": "所有者权限，所有者是别的账户", "owner": "S-1-5-21-1-2-3-1001", "process": "S-1-5-80-1-2-3-4-5", "aces": [[0, 2032127, "S-1-3-4"]], "secret": true, "no_foreign_write": true}
+  ]
+}

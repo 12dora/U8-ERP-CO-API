@@ -39,9 +39,22 @@ COPY --from=build /app/.venv /app/.venv
 # 运行时 import co.client.u8co_client（签名、口令加密、vouchers/list）。
 COPY co/__init__.py /app/co/__init__.py
 COPY co/client /app/co/client
+# 本项目和第三方组件的许可证。
+COPY events/THIRD-PARTY-NOTICES.txt /app/
 
 # SQLite 状态库（水位、快照、出箱）。必须是持久卷：丢了它就会重新回填、丢掉未发出的事件。
 VOLUME ["/var/lib/u8co-events"]
+
+# 版本、提交和仓库地址由发布流水线传入。
+ARG VERSION=dev
+ARG REVISION=unknown
+ARG SOURCE=
+LABEL org.opencontainers.image.title="u8-erp-co-events" \
+      org.opencontainers.image.description="用友 U8+ CO 桥的单据事件服务" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.source="${SOURCE}"
 
 USER 10001
 

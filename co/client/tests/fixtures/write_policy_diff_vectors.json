@@ -1,0 +1,280 @@
+{
+  "cases": [
+    {
+      "name": "相同内容（只差注释）",
+      "old": {"version": 1, "accounts": {"801": {"allow": [{"type": "sale_order", "ops": ["create", "verify"]}], "quotas": {"writesPerDay": 100, "maxAmount": 5000}, "operators": {"deny": ["OP002"]}}}},
+      "new": {"version": 1, "accounts": {"801": {"allow": [{"type": "sale_order", "ops": ["create", "verify"]}], "quotas": {"writesPerDay": 100, "maxAmount": 5000}, "operators": {"deny": ["OP002"]}}}, "comment": "说明"},
+      "expect": []
+    },
+    {
+      "name": "首次启用只收紧",
+      "old": null,
+      "new": {"version": 1, "accounts": {"801": {"allow": [{"type": "sale_order", "ops": ["create"]}], "quotas": {"maxLines": 10}}}},
+      "expect": [
+        {"id": "unlisted", "widens": false, "text": "未列出的账套由放行全部写入改为一律不放行"},
+        {"id": "801.remove.*.*", "widens": false, "text": "账套 801 不再放行：全部单据与业务（全部操作）"},
+        {"id": "801.quota.maxLines", "widens": false, "text": "账套 801 的单次行数上限由 不限 改为 10"}
+      ]
+    },
+    {
+      "name": "首次启用放行全部加冻结",
+      "old": null,
+      "new": {"version": 1, "unlisted": "allow", "freeze": {"global": true, "reason": "月末结账"}},
+      "expect": [
+        {"id": "freeze.global", "widens": false, "text": "全部账套的写入被冻结"},
+        {"id": "freeze.reason", "widens": false, "text": "冻结原因改为：月末结账"}
+      ]
+    },
+    {
+      "name": "现有策略不可用",
+      "old": "unavailable",
+      "new": {"version": 1, "accounts": {"801": {"allow": [{"type": "sale_order", "ops": ["create", "verify"]}], "quotas": {"writesPerDay": 100, "maxAmount": 5000}, "operators": {"deny": ["OP002"]}}}},
+      "expect": [
+        {"id": "policy.unavailable", "widens": true, "text": "当前没有可用的策略（写入全部拒绝），换成这份后按新内容放行"}
+      ]
+    },
+    {
+      "name": "现有策略不可用换成全局冻结",
+      "old": "unavailable",
+      "new": {"version": 1, "freeze": {"global": true}},
+      "expect": [
+        {"id": "policy.unavailable", "widens": true, "text": "当前没有可用的策略（写入全部拒绝），换成这份后按新内容放行"}
+      ]
+    },
+    {
+      "name": "冻结与解冻",
+      "old": {"version": 1, "freeze": {"accounts": ["801", "802"], "reason": "盘点"}},
+      "new": {"version": 1, "freeze": {"accounts": ["802", "803"]}},
+      "expect": [
+        {"id": "freeze.801", "widens": true, "text": "账套 801 的写入冻结解除"},
+        {"id": "freeze.803", "widens": false, "text": "账套 803 的写入被冻结"},
+        {"id": "freeze.reason", "widens": false, "text": "冻结原因删除"}
+      ]
+    },
+    {
+      "name": "解除全局冻结",
+      "old": {"version": 1, "freeze": {"global": true, "accounts": ["801"]}},
+      "new": {"version": 1},
+      "expect": [
+        {"id": "freeze.global", "widens": true, "text": "全部账套的写入冻结解除"},
+        {"id": "freeze.801", "widens": true, "text": "账套 801 的写入冻结解除"}
+      ]
+    },
+    {
+      "name": "全局冻结中去掉账套名单",
+      "old": {"version": 1, "freeze": {"global": true, "accounts": ["801"]}},
+      "new": {"version": 1, "freeze": {"global": true}},
+      "expect": [
+        {"id": "freeze.801", "widens": false, "text": "账套 801 从冻结名单去掉（全部账套仍然冻结）"}
+      ]
+    },
+    {
+      "name": "时段变长",
+      "old": {"version": 1, "windows": [{"days": "1-5", "start": "08:00", "end": "18:00"}]},
+      "new": {"version": 1, "windows": [{"days": "1-5", "start": "08:00", "end": "20:00"}]},
+      "expect": [
+        {"id": "windows", "widens": true, "text": "可写时段由「星期1-5 08:00-18:00」改为「星期1-5 08:00-20:00」"}
+      ]
+    },
+    {
+      "name": "时段变短",
+      "old": {"version": 1},
+      "new": {"version": 1, "windows": [{"days": "1-3,5", "start": "08:00", "end": "18:00"}]},
+      "expect": [
+        {"id": "windows", "widens": false, "text": "可写时段由「不限」改为「星期1-3,5 08:00-18:00」"}
+      ]
+    },
+    {
+      "name": "时段取消",
+      "old": {"version": 1, "windows": [{"days": "6", "start": "08:00", "end": "12:00"}]},
+      "new": {"version": 1},
+      "expect": [
+        {"id": "windows", "widens": true, "text": "可写时段由「星期6 08:00-12:00」改为「不限」"}
+      ]
+    },
+    {
+      "name": "时段拆开但可写时间不变",
+      "old": {"version": 1, "windows": [{"days": "1", "start": "08:00", "end": "18:00"}]},
+      "new": {"version": 1, "windows": [{"days": "1", "start": "08:00", "end": "12:00"}, {"days": "1", "start": "12:00", "end": "18:00"}]},
+      "expect": []
+    },
+    {
+      "name": "禁写日期与重读间隔",
+      "old": {"version": 1, "denyDates": ["2026-12-31", "2027-01-01"]},
+      "new": {"version": 1, "denyDates": ["2027-01-01", "2027-02-01"], "reloadSeconds": 5},
+      "expect": [
+        {"id": "reloadSeconds", "widens": false, "text": "策略重读间隔由 2 秒改为 5 秒"},
+        {"id": "denyDates.2026-12-31", "widens": true, "text": "2026-12-31 不再禁止写入"},
+        {"id": "denyDates.2027-02-01", "widens": false, "text": "2027-02-01 整天禁止写入"}
+      ]
+    },
+    {
+      "name": "许可保护",
+      "old": {"version": 1, "license": {"maxConcurrentLogins": 2, "holdWritesWhen": ["near", "full"]}},
+      "new": {"version": 1, "license": {"holdWritesWhen": ["full", "unknown"]}},
+      "expect": [
+        {"id": "license.maxConcurrentLogins", "widens": true, "text": "接口同时登录上限由 2 改为 不限"},
+        {"id": "license.holdWritesWhen.near", "widens": true, "text": "许可状态为 near 时不再暂停写入"},
+        {"id": "license.holdWritesWhen.unknown", "widens": false, "text": "许可状态为 unknown 时暂停写入"}
+      ]
+    },
+    {
+      "name": "未列出账套放开",
+      "old": {"version": 1},
+      "new": {"version": 1, "unlisted": "allow"},
+      "expect": [
+        {"id": "unlisted", "widens": true, "text": "未列出的账套由一律不放行改为放行全部写入"}
+      ]
+    },
+    {
+      "name": "缺省上限放宽",
+      "old": {"version": 1, "unlisted": "allow", "defaults": {"writesPerDay": 100}},
+      "new": {"version": 1, "unlisted": "allow", "defaults": {"writesPerDay": 200, "maxAmount": 1000.5}},
+      "expect": [
+        {"id": "defaults.writesPerDay", "widens": true, "text": "缺省每日写入次数上限由 100 改为 200"},
+        {"id": "defaults.maxAmount", "widens": false, "text": "缺省单笔金额上限由 不限 改为 1000.5"}
+      ]
+    },
+    {
+      "name": "缺省上限在不放行时不算放宽",
+      "old": {"version": 1, "defaults": {"writesPerDay": 100}},
+      "new": {"version": 1, "defaults": {"writesPerDay": 0}},
+      "expect": [
+        {"id": "defaults.writesPerDay", "widens": false, "text": "缺省每日写入次数上限由 100 改为 不限"}
+      ]
+    },
+    {
+      "name": "新放行与收回",
+      "old": {"version": 1, "accounts": {"801": {"allow": [{"type": "sale_order", "ops": ["create", "verify"]}], "quotas": {"writesPerDay": 100, "maxAmount": 5000}, "operators": {"deny": ["OP002"]}}}},
+      "new": {"version": 1, "accounts": {"801": {"allow": [{"type": "sale_order", "ops": ["create", "update"]}, {"type": "dispatch", "ops": ["verify"]}], "quotas": {"writesPerDay": 100, "maxAmount": 5000}, "operators": {"deny": ["op002"]}}}},
+      "expect": [
+        {"id": "801.add.dispatch.verify", "widens": true, "text": "账套 801 新放行：发货单（审核）"},
+        {"id": "801.add.sale_order.update", "widens": true, "text": "账套 801 新放行：销售订单（修改）"},
+        {"id": "801.remove.sale_order.verify", "widens": false, "text": "账套 801 不再放行：销售订单（审核）"}
+      ]
+    },
+    {
+      "name": "通配覆盖原规则只报新增",
+      "old": {"version": 1, "accounts": {"801": {"allow": [{"type": "sale_order", "ops": ["create", "verify"]}], "quotas": {"writesPerDay": 100, "maxAmount": 5000}, "operators": {"deny": ["OP002"]}}}},
+      "new": {"version": 1, "accounts": {"801": {"allow": [{"type": "*", "ops": ["*"]}], "quotas": {"writesPerDay": 100, "maxAmount": 5000}, "operators": {"deny": ["op002"]}}}},
+      "expect": [
+        {"id": "801.add.*.*", "widens": true, "text": "账套 801 新放行：全部单据与业务（全部操作）"}
+      ]
+    },
+    {
+      "name": "通配收成明细",
+      "old": {"version": 1, "accounts": {"801": {"allow": [{"type": "*", "ops": ["*"]}]}}},
+      "new": {"version": 1, "accounts": {"801": {"allow": [{"type": "sale_order", "ops": ["*"]}]}}},
+      "expect": [
+        {"id": "801.remove.*.*", "widens": false, "text": "账套 801 不再放行：全部单据与业务（全部操作）"}
+      ]
+    },
+    {
+      "name": "限额放宽与取消",
+      "old": {"version": 1, "accounts": {"801": {"allow": [{"type": "sale_order", "ops": ["create", "verify"]}], "quotas": {"writesPerDay": 100, "maxAmount": 5000}, "operators": {"deny": ["OP002"]}}}},
+      "new": {"version": 1, "accounts": {"801": {"allow": [{"type": "sale_order", "ops": ["create", "verify"]}], "quotas": {"writesPerDay": 50, "writesPerMinute": 5}, "operators": {"deny": ["op002"]}}}},
+      "expect": [
+        {"id": "801.quota.writesPerMinute", "widens": false, "text": "账套 801 的每分钟写入次数上限由 不限 改为 5"},
+        {"id": "801.quota.writesPerDay", "widens": false, "text": "账套 801 的每日写入次数上限由 100 改为 50"},
+        {"id": "801.quota.maxAmount", "widens": true, "text": "账套 801 的单笔金额上限由 5000 改为 不限"}
+      ]
+    },
+    {
+      "name": "解除操作员禁止",
+      "old": {"version": 1, "accounts": {"801": {"allow": [{"type": "sale_order", "ops": ["create", "verify"]}], "quotas": {"writesPerDay": 100, "maxAmount": 5000}, "operators": {"deny": ["OP002"]}}}},
+      "new": {"version": 1, "accounts": {"801": {"allow": [{"type": "sale_order", "ops": ["create", "verify"]}], "quotas": {"writesPerDay": 100, "maxAmount": 5000}}}},
+      "expect": [
+        {"id": "801.operators", "widens": true, "text": "账套 801 的操作员名单改为：任何操作员"}
+      ]
+    },
+    {
+      "name": "改为只允许名单",
+      "old": {"version": 1, "accounts": {"801": {"allow": [{"type": "sale_order", "ops": ["create", "verify"]}], "quotas": {"writesPerDay": 100, "maxAmount": 5000}, "operators": {"deny": ["OP002"]}}}},
+      "new": {"version": 1, "accounts": {"801": {"allow": [{"type": "sale_order", "ops": ["create", "verify"]}], "quotas": {"writesPerDay": 100, "maxAmount": 5000}, "operators": {"allow": ["op001"], "deny": ["op002"]}}}},
+      "expect": [
+        {"id": "801.operators", "widens": false, "text": "账套 801 的操作员名单改为：只允许 op001；禁止 op002"}
+      ]
+    },
+    {
+      "name": "允许名单增加操作员",
+      "old": {"version": 1, "accounts": {"801": {"allow": [{"type": "*", "ops": ["*"]}], "operators": {"allow": ["op001"]}}}},
+      "new": {"version": 1, "accounts": {"801": {"allow": [{"type": "*", "ops": ["*"]}], "operators": {"allow": ["op001", "op002"]}}}},
+      "expect": [
+        {"id": "801.operators", "widens": true, "text": "账套 801 的操作员名单改为：只允许 op001、op002"}
+      ]
+    },
+    {
+      "name": "账套从名单去掉且未列出放行",
+      "old": {"version": 1, "unlisted": "allow", "accounts": {"801": {"allow": [{"type": "gl", "ops": ["create"]}], "quotas": {"maxLines": 5}}}},
+      "new": {"version": 1, "unlisted": "allow"},
+      "expect": [
+        {"id": "801.add.*.*", "widens": true, "text": "账套 801 新放行：全部单据与业务（全部操作）"},
+        {"id": "801.quota.maxLines", "widens": true, "text": "账套 801 的单次行数上限由 5 改为 不限"}
+      ]
+    },
+    {
+      "name": "账套从名单去掉且未列出不放行",
+      "old": {"version": 1, "accounts": {"801": {"allow": [{"type": "sale_order", "ops": ["create", "verify"]}], "quotas": {"writesPerDay": 100, "maxAmount": 5000}, "operators": {"deny": ["OP002"]}}}},
+      "new": {"version": 1},
+      "expect": [
+        {"id": "801.remove.sale_order.create", "widens": false, "text": "账套 801 不再放行：销售订单（新增）"},
+        {"id": "801.remove.sale_order.verify", "widens": false, "text": "账套 801 不再放行：销售订单（审核）"},
+        {"id": "801.operators", "widens": false, "text": "账套 801 的操作员名单改为：任何操作员"}
+      ]
+    },
+    {
+      "name": "未放行账套改限额不算放宽",
+      "old": {"version": 1, "accounts": {"802": {"allow": [], "quotas": {"writesPerDay": 1}}}},
+      "new": {"version": 1, "accounts": {"802": {"allow": [], "quotas": {"writesPerDay": 9}}}},
+      "expect": []
+    },
+    {
+      "name": "跨月检查放宽与收紧",
+      "old": {"version": 1, "sameMonth": {"rules": [{"acc": "*", "type": "dispatch", "op": "*", "mode": "block"}]}},
+      "new": {"version": 1, "sameMonth": {"rules": [{"acc": "*", "type": "dispatch", "op": "*", "mode": "block"}, {"acc": "801", "type": "dispatch", "op": "verify", "mode": "warn"}, {"acc": "*", "type": "sale_invoice", "op": "*", "mode": "block"}]}},
+      "expect": [
+        {"id": "sameMonth.dispatch", "widens": true, "text": "跨月检查（发货单）由「所有账套的全部操作：拒绝」改为「所有账套的全部操作：拒绝；账套 801 的审核：提示」"},
+        {"id": "sameMonth.sale_invoice", "widens": false, "text": "跨月检查（销售发票）由「不检查」改为「所有账套的全部操作：拒绝」"}
+      ]
+    },
+    {
+      "name": "跨月检查取消",
+      "old": {"version": 1, "sameMonth": {"rules": [{"acc": "801", "type": "transfer", "op": "create", "mode": "warn"}]}},
+      "new": {"version": 1},
+      "expect": [
+        {"id": "sameMonth.transfer", "widens": false, "text": "跨月检查（调拨单）由「账套 801 的新增：提示」改为「不检查」"}
+      ]
+    },
+    {
+      "name": "名单里写了占位用的控制字符",
+      "old": {"version": 1, "accounts": {"801": {"allow": [{"type": "*", "ops": ["*"]}], "operators": {"allow": ["op001"]}}}},
+      "new": {"version": 1, "accounts": {"801": {"allow": [{"type": "*", "ops": ["*"]}], "operators": {"deny": ["\u0001"]}}}},
+      "expect": [{"id": "801.operators", "widens": true, "text": "账套 801 的操作员名单改为：任何操作员；禁止 \u0001"}]
+    },
+    {
+      "name": "非 ASCII 编码按原样比较",
+      "old": {"version": 1, "accounts": {"801": {"allow": [{"type": "*", "ops": ["*"]}], "operators": {"deny": ["ß", "É1"]}}}},
+      "new": {"version": 1, "accounts": {"801": {"allow": [{"type": "*", "ops": ["*"]}], "operators": {"deny": ["ss", "é1"]}}}},
+      "expect": [{"id": "801.operators", "widens": true, "text": "账套 801 的操作员名单改为：任何操作员；禁止 ss、é1"}]
+    },
+    {
+      "name": "只差 ASCII 字母大小写视为同一个编码",
+      "old": {"version": 1, "accounts": {"801": {"allow": [{"type": "*", "ops": ["*"]}], "operators": {"deny": ["ab01É"]}}}},
+      "new": {"version": 1, "accounts": {"801": {"allow": [{"type": "*", "ops": ["*"]}], "operators": {"deny": ["AB01É"]}}}},
+      "expect": []
+    }
+  ],
+  "operators": [
+    {"name": "大小写不同的 ASCII 编码是同一个", "deny": ["OP001"], "operator": " op001 ", "permits": false},
+    {"name": "ß 不等于 ss", "deny": ["ß"], "operator": "ss", "permits": true},
+    {"name": "ß 等于它自己", "deny": ["ß"], "operator": "ß", "permits": false},
+    {"name": "非 ASCII 字母区分大小写", "deny": ["É1"], "operator": "é1", "permits": true},
+    {"name": "点号 i 不折叠到 I", "deny": ["ID"], "operator": "ıd", "permits": true}
+  ],
+  "drafts": [
+    {"name": "没有策略时全部冻结", "document": null, "freeze": "all", "reason": "月末结账", "expect": {"version": 1, "unlisted": "allow", "freeze": {"global": true, "reason": "月末结账"}}},
+    {"name": "没有策略时冻结账套", "document": null, "freeze": "801,802", "reason": null, "expect": {"version": 1, "unlisted": "allow", "freeze": {"accounts": ["801", "802"]}}},
+    {"name": "并入已有名单", "document": {"version": 1, "comment": "c", "freeze": {"accounts": ["802"], "comment": "f"}}, "freeze": "801,802", "reason": "盘点", "expect": {"version": 1, "comment": "c", "freeze": {"accounts": ["802", "801"], "comment": "f", "reason": "盘点"}}},
+    {"name": "解除冻结", "document": {"version": 1, "freeze": {"global": true, "accounts": ["801"], "reason": "盘点"}}, "freeze": "none", "reason": null, "expect": {"version": 1, "freeze": {"global": false, "accounts": []}}}
+  ]
+}

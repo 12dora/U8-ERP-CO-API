@@ -62,6 +62,7 @@ TRACE_KINDS = (
     "stock_check",
     "scrap_record",
     "scrap_disposal",
+    "limit_issue",
 )
 _ID_MAX = 2147483647
 
