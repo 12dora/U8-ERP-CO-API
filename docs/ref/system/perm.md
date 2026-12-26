@@ -93,7 +93,10 @@ POST perm/check_operations
         "missing": [{"any_of": [{"code": "SA03020101", "title": "发货单录入"}], "source": "u8"}]
       }, {
         "id": "vouchers/verify#verify:sale_invoice",
-        "missing": [{"any_of": [{"code": "SA03030303", "title": "普通发票：复核"}], "source": "u8"}]
+        "missing": [
+          {"any_of": [{"code": "SA03030203", "title": "专用发票：复核"}], "source": "u8"},
+          {"any_of": [{"code": "SA03030303", "title": "普通发票：复核"}], "source": "u8"}
+        ]
       }]},
       {"operator": "op002", "user": "active", "supervisor": true, "operations": []}
     ],
@@ -112,10 +115,10 @@ POST perm/check_operations
 | `operations` | 例外放行的操作。与 `operators` 同时给出时直接检查，不要求已开放 |
 
 - 操作编号的写法是 `<路由>[#<action>][:<单据类型或档案>][<-<来源>]`，例如 `vouchers/create:sale_order`、`vouchers/verify#unverify:dispatch`、`vouchers/generate:sale_out<-sale_return`、`archives/create:customer`、`arap/writeoff/cancel:AR`。生单必须写来源。
-- `operations`：该操作员缺功能权限的操作。`missing` 的每一项都要补，`any_of` 里有其一即可。
-- 发票的权限按专用、普通分开，操作编号不分类型，所以两种都要有；缺哪一种写在 `title` 前面。
+- `operations`：该操作员缺功能权限的操作。`missing` 的每一项都要补（分子类型的见下一条），`any_of` 里有其一即可。
+- 发票的权限按专用、普通分开，操作编号不分类型：有一种的完整权限即不列出；两种都缺时都列出，类型写在 `title` 前面，补齐其中一种即可。
 - `undeclared`：没有登记依据的操作，每个账套列一次，须人工确认，不代表可用。写错的编号也在这里。没有时省略。
-- `source`：`bridge` 由桥在写入前检查；`u8` 按 U8 客户端的按钮权限登记，由 U8 判断，桥不因此拦写入。
+- `source`：`bridge` 由桥在写入前检查；`u8` 按 U8 客户端的按钮权限登记，由桥的 [`writePermission`](../../configuration.md#write-permission) 决定是否检查：`enforce` 时缺权限的写入返回 403，`off`、`log` 时不拒绝。
 - `user`：`active`、`disabled`（已停用）、`missing`（不存在）。停用、不存在的操作员和账套主管（`supervisor`）不列操作。
 - `unscoped`：没有操作员可查的操作。带 `caller` 的是该信任项没有配 `operators.allow`（或全部被 `deny` 排除），不带的是没有例外开放它；在请求里给 `operators` 再查。
 - 权限齐全不代表单据一定能写：数据权限、字段权限、单据状态和审批人不在检查范围。
@@ -172,7 +175,7 @@ POST perm/check_operations
   - 只读 `UFSYSTEM` 的 `UA_User`、`UA_AccountDatabase`、`UA_HoldAuth`、`UA_Role` 和名称表 `UA_Auth_lang`。
 - 操作编号与功能权限的对应在 `co/bridge/res/write-perm-catalog.json`：
   - 桥检查的引用 `PermRegistry` 的规则键；交给 U8 组件的写明功能编码及其在 `UFMeta..AA_FormButtonAuths` 里的窗体和按钮。
-  - 只对一种子类型需要的写 `subtype`（专用发票与普通发票，采购发票另分红字；生产订单子件修改的未审核订单与已审核订单，后者含「变更」权限）。编号不分子类型，缺任一组都列出。
+  - 只对一种子类型需要的写 `subtype`（专用发票与普通发票，采购发票另分红字；生产订单子件修改的未审核订单与已审核订单，后者含「变更」权限）。编号不分子类型，有一种子类型的权限齐全就不列出，否则各种都列出。
 - 审计行 `detail` 只记 `subject`、功能 id 个数、受控对象个数、编码个数、字段权限的对象-字段对数（`columns=`）和指纹，不记编码和字段清单。
 
 - `perm/evaluate` 的 `subject` 不登录 U8，年度窗口同调用方，不进权限缓存。

@@ -1,10 +1,11 @@
 # 测试
 
-本项目的测试分四层：
+本项目的测试分五层：
 
 | 层 | 在哪里运行 | 是否连接 U8 |
 | --- | --- | --- |
 | 离线单元测试（各组件） | 开发机、CI | 否 |
+| 模拟桥（`co/simbridge`，见[开发](development.md#simbridge)） | 开发机、CI | 否；不能证明在 U8 上可行 |
 | 桥的自检：`--selftest`、`--check-signatures`、`--check-config` | U8 应用服务器（`--selftest` 也可在任何 Windows 上） | 否（只读注册表和本机配置） |
 | 在你自己的 U8 测试账套上手工验证（第 3 节） | 你的测试环境 | 是，只用测试账套 |
 | 自动回归 `co/e2e`（第 4 节） | 开发机经 SSH 驱动你的 U8 测试服务器 | 是，只用专用测试账套，结束时快照还原 |
@@ -13,12 +14,13 @@
 
 ## 1. 离线单元测试
 
-在仓库根目录运行，均不连接任何服务器：
+在仓库根目录运行，均不连接任何服务器；`./dev.sh test`（Windows 为 `dev.ps1 test`）依次运行除桥以外的全部套件：
 
 | 组件 | 命令 |
 | --- | --- |
 | API 服务 | `cd api && uv run pytest -n auto` |
 | Python 客户端 | `uv run --no-project --python 3.12 --with cryptography python -m unittest discover -s co/client/tests -t .` |
+| 模拟桥 | `uv run --no-project --python 3.12 --with cryptography python -m unittest discover -s co/simbridge/tests -t .` |
 | MCP 服务 | `python3 -m unittest discover -s mcp/tests -t mcp`（只用标准库，Python 3.10 及以上） |
 | 事件服务 | `cd events && uv run pytest`（假桥、假 Redis） |
 | 桥 | Windows 上 `pwsh scripts/ci/build-cs.ps1`：编译并运行 `--selftest` |
@@ -61,7 +63,7 @@ $root = "$env:ProgramData\U8Co\u8co"
 | `--check-compat` | U8 兼容性自检的服务器侧各范围（COM 签名、组件与程序集文件、EAI 报文文件、已装补丁）与已接受的基线比较，打印状态 JSON。只读：不登录 U8、不写注册表，不需要停服务；账套库结构探测要登录，用 `compat/check` | 0；带 `--strict` 且摘要不是 `ok` 时 2 |
 | `--check-signatures` | 对桥用到的每个 ProgID 读取已注册的类型库，与桥内置的期望表对比成员、参数个数、可选尾参数和按引用位置。只读：不创建对象、不登录 U8、不写注册表，不需要停服务 | 0；带 `--strict` 且有不通过项时 2 |
 
-输出格式、各状态的含义和服务启动后的后台自检见 [快速开始](getting-started.md)「2.5 签名自检」。U8 升级或打补丁之后应先运行一次 `--check-signatures`，再看兼容性自检（`--check-compat`，或经 API `compat/status`）；核对无误后用 `--compat-accept` 接受新基线，步骤见 [configuration.md](configuration.md)「兼容性自检」。
+输出格式、各状态的含义和服务启动后的后台自检见 [签名自检](manual-install.md#签名自检)。U8 升级或打补丁之后应先运行一次 `--check-signatures`，再看兼容性自检（`--check-compat`，或经 API `compat/status`）；核对无误后用 `--compat-accept` 接受新基线，步骤见 [configuration.md](configuration.md)「兼容性自检」。
 
 ## 3. 在你自己的 U8 测试账套上验证
 
@@ -104,8 +106,8 @@ $CLI load --acc 801 --year 2026 --operator op001 --date 2026-01-31 --type sale_o
 一轮回归依次做：
 
 1. 只读预检：SSH、桥服务、两个库的状态和权限、快照所在盘的空闲空间。
-2. 取两个库每个用户表的行数和校验和，作为基线指纹。
-3. 为 `UFDATA_801_2024` 和 `UFMeta_801` 建数据库快照，并登记看门狗计划任务：到点还没还原，就自动停桥、从快照还原、再启桥。
+2. 为 `UFDATA_801_2024` 和 `UFMeta_801` 建数据库快照，并登记看门狗计划任务：到点还没还原，就自动停桥、从快照还原、再启桥。
+3. 从快照里取两个库每个用户表的行数和校验和，作为基线指纹（和下一步同时做，跑用例之前取完）。
 4. 把本机的桥源码（`co/bridge/src`）上传到服务器编译、自检，替换服务的 exe；服务器上已是同一份源码时跳过。
 5. 对桥跑用例。
 6. 无论成败：停服务，从快照还原，在还原会话里取指纹与基线比对，删快照，启服务。
@@ -116,7 +118,7 @@ $CLI load --acc 801 --year 2026 --operator op001 --date 2026-01-31 --type sale_o
 
 下面各项都是必需的；缺任何一项，回归在预检阶段就会停下（`--dry-run` 只做预检，不写账套）。没有这些条件（没有 SQL Server 快照、不能 SSH 到 Windows、不能替换桥）时，用第 3 节的手工步骤。
 
-- [ ] **U8 服务器（Windows）**：U8 和桥已按 `getting-started.md` 第 2 节装好，桥是 Windows 服务。回归会**替换这个服务的 exe**（只写 `<bridge.root>\bin\` 下的 exe、exe.config 和它们的 `.prev`），所以必须是专用的测试桥，不能指向正式桥。
+- [ ] **U8 服务器（Windows）**：U8 和桥已按 `manual-install.md`装好，桥是 Windows 服务。回归会**替换这个服务的 exe**（只写 `<bridge.root>\bin\` 下的 exe、exe.config 和它们的 `.prev`），所以必须是专用的测试桥，不能指向正式桥。
 - [ ] **OpenSSH 与权限**：OpenSSH Server 只允许密钥登录。SSH 用户（`server.ssh_user`）必须是 Windows 服务器上的本地管理员（Administrators 组成员），要能停启桥服务、登记最高权限的计划任务，并有「作为批处理作业登录」权限（S4U 看门狗任务要用）。服务器上有 PowerShell 7 和 `sqlcmd`。
 - [ ] **SQL Server 权限**：版本支持数据库快照（Enterprise、Developer，或 2016 SP1 以上的 Standard）。运行回归的 Windows 身份（`server.windows_principal`，不写时是 SSH 用户）须是两个测试库的所有者、有 `CREATE ANY DATABASE`、**不是** sysadmin，且对其他 U8 库（`UFDATA_*`、`UFMeta_*`、`UFSystem`、`UFModel`）没有访问权；预检逐项核对。授权模板见 `co/e2e/remote/grant-lane.sql.example`，由 sysadmin 执行一次。快照所在盘至少 2 GiB 空闲。
 - [ ] **签名还原过程（按需）**：U8 应用服务器以 `sa` 连接测试库时，池里的连接会在 `SINGLE_USER` 之后抢占唯一的连接，还原要反复重试甚至失败。这类服务器由 sysadmin 装一次 `scripts/lane/install-release-proc.sql`，见 [`scripts/lane/README.md`](../scripts/lane/README.md)；没装也能跑，预检只给警告。
@@ -169,7 +171,7 @@ $RUN co.e2e.run_e2e --changed-since origin/main    # 只跑与改动相关的用
 
 报告在 `report.dir` 下按时间命名的目录里：`report.md`、`report.json` 和每一步的日志，含每条用例的耗时、指纹比对结论（`rollback_verified`）和失败原因；口令和共享密钥不会写进去。
 
-**调试会话。** 做和回归相同的预检、指纹、快照和看门狗，然后停下，让你手工调用、查 SQL，开发时反复试同一批用例：
+**调试会话。** 做和回归相同的预检、快照、看门狗和快照指纹，然后停下，让你手工调用、查 SQL，开发时反复试同一批用例：
 
 ```bash
 $RUN co.e2e.session open [--watchdog-min 120]
@@ -235,7 +237,7 @@ $RUN co.e2e.session close                                # 结束时用 session 
 
 ### 4.6 空账套造数
 
-账套本身要先准备好（补丁、年度、日历、配置、系统启用、审批流），步骤见 `getting-started.md` 第 7 节和 [`scripts/account/README.md`](../scripts/account/README.md)，每一步用体检核对。之后可以用 `python -m co.e2e.seed` 经 API 补上回归用的基础档案（计量单位、收发类别、结算方式、分类、部门、仓库、人员、客户、供应商、存货等）和一批供用例挑选的单据（订单、出入库、检验单、生产订单、收付款等），并写出这条通道的测试数据文件。它只在满足下面全部条件时运行，否则拒绝，不连服务器：
+账套本身要先准备好（补丁、年度、日历、配置、系统启用、审批流），步骤见 `getting-started.md`「账套准备」和 [`scripts/account/README.md`](../scripts/account/README.md)，每一步用体检核对。之后可以用 `python -m co.e2e.seed` 经 API 补上回归用的基础档案（计量单位、收发类别、结算方式、分类、部门、仓库、人员、客户、供应商、存货等）和一批供用例挑选的单据（订单、出入库、检验单、生产订单、收付款等），并写出这条通道的测试数据文件。它只在满足下面全部条件时运行，否则拒绝，不连服务器：
 
 - 配置里 `account.seedable` 为 `true`（要求写了顶层 `lane`）。
 - 有一个由 `session open` 打开的会话。

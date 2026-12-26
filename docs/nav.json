@@ -181,6 +181,10 @@
        "title": "领料申请单"
       },
       {
+       "path": "ref/stock/limit-issue.md",
+       "title": "限额领料单"
+      },
+      {
        "path": "ref/stock/product-in.md",
        "title": "产成品入库单"
       },
@@ -431,6 +435,10 @@
      "title": "单据事件"
     },
     {
+     "path": "client.md",
+     "title": "Python 客户端"
+    },
+    {
      "path": "guide/cli.md",
      "title": "命令行",
      "generated": "cli"
@@ -445,12 +453,36 @@
      "title": "部署"
     },
     {
+     "path": "windows.md",
+     "title": "Windows 安装与运维"
+    },
+    {
+     "path": "guide/manager.md",
+     "title": "Windows 管理工具"
+    },
+    {
+     "path": "linux.md",
+     "title": "Linux 部署"
+    },
+    {
+     "path": "manual-install.md",
+     "title": "用脚本安装"
+    },
+    {
      "path": "configuration.md",
      "title": "配置参考"
     },
     {
+     "path": "authentication.md",
+     "title": "调用方认证"
+    },
+    {
      "path": "architecture.md",
      "title": "架构"
+    },
+    {
+     "path": "development.md",
+     "title": "开发"
     },
     {
      "path": "testing.md",
@@ -461,6 +493,10 @@
   {
    "title": "说明",
    "pages": [
+    {
+     "path": "overview.md",
+     "title": "CO 接口与集成方式"
+    },
     {
      "path": "limitations.md",
      "title": "已知限制"

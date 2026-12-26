@@ -1,0 +1,10 @@
+{
+  "recommendations": [
+    "ms-python.python",
+    "ms-python.debugpy",
+    "charliermarsh.ruff",
+    "ms-dotnettools.csharp",
+    "ms-vscode.powershell",
+    "editorconfig.editorconfig"
+  ]
+}

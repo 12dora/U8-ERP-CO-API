@@ -102,6 +102,7 @@ a:hover { text-decoration: underline; }
 .content h4 { font-size: 15px; margin: 20px 0 6px; }
 .content p, .content ul, .content ol { margin: 10px 0; }
 .content ul, .content ol { padding-left: 22px; }
+.content img { max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 6px; }
 .content li + li { margin-top: 2px; }
 .summary { color: var(--muted); font-size: 16px; margin: 0 0 20px; }
 code { font-family: var(--mono); font-size: .88em; background: var(--code-bg); padding: .12em .36em; border-radius: 4px; overflow-wrap: anywhere; }

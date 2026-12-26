@@ -1,0 +1,13 @@
+{
+  // Python 3.12 + uv + git。没有 U8：用 ./dev.sh run 启动 API 和模拟桥。
+  "name": "u8-erp-co-api",
+  "image": "ghcr.io/astral-sh/uv:0.12.9-python3.12-trixie@sha256:b967fda026820f5a3e467d4cb98f204e0e3273185daf290abaf75083daea8a92",
+  "containerEnv": { "UV_LINK_MODE": "copy" },
+  "postCreateCommand": "uv sync --frozen --project api",
+  "forwardPorts": [8080],
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-python.python", "ms-python.debugpy", "charliermarsh.ruff", "editorconfig.editorconfig"]
+    }
+  }
+}

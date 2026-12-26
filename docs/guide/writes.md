@@ -22,7 +22,7 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 | --- | --- |
 | API | 请求头 `Idempotency-Key`，只能出现一次。API 把它转成桥请求体的 `idempotency_key`，并加上 `caller` = `<信任项名>:<客户端>`（令牌有 `sub` 且与客户端不同时再加 `:<sub>`；超过 200 字符或含控制字符时换成 `sha256:<摘要>`） |
 | 桥 | 请求体字段 `idempotency_key`，可选 `caller`（1 到 200 个字符，不含控制字符），都在签名的请求体里。API 在写路由上另带 `caller_trust`（信任项 `name`，只给只读例外的 `callers` 项用），它不参与幂等的摘要和存储键 |
-| 客户端 | `client.keyed(键)` 返回带键的副本；`create_voucher`、`generate_voucher`、`gl_create`、`arc_create` 另有 `idempotency_key` 参数；命令行全部写命令都有 `--idempotency-key`（见 [部署](../getting-started.md)） |
+| 客户端 | `client.keyed(键)` 返回带键的副本；`create_voucher`、`generate_voucher`、`gl_create`、`arc_create` 另有 `idempotency_key` 参数；命令行全部写命令都有 `--idempotency-key`（见 [Python 客户端](../client.md)） |
 
 键是 1 到 128 个可见 ASCII 字符（`!` 到 `~`，不含空格）。不带键时没有幂等记录。
 
@@ -412,7 +412,7 @@ POST transactions
   - 分类字段禁止 `$ref`（解析期 400）：
     - `type`、`action`、`flag`、`kind`、`source_type`、`archive`、`module`、`side`、`op`。
     - `with_arap_unverify`、`with_arap_verify`、`reverify`、`unverify`、`receipt.type`、`ids[].type`。
-    - 顶层 `lines` / `dispatch`。
+    - 顶层 `lines` / `dispatch` / `allow_over_dispatch`。
 
 ### 响应与错误 {#compose-response}
 
@@ -446,8 +446,8 @@ POST transactions
   - 长时操作 `ia/post`、`ia/period_end`，`openings/post` 的 `module=ia`；
   - `gl/vouchers/cash_flow`、专用审核路由、`arap/writeoff/auto`。
 - **库存单据**：
-  - 不支持在同一组合里对前面步骤新建或写过的库存单据再执行 `vouchers/update`（含销售出库复合修改），也不支持多次自动编号新增同一种库存单据。
-  - 销售出库生单（蓝字、红字，整单或带 `lines`）可以组合，「生单 → 审核」可行；日期、备注、批号、货位在生单时一并给出。
+  - 不支持在同一组合里对前面步骤新建或写过的库存单据再执行 `vouchers/update`（含销售出库复合修改），也不支持多次自动编号新增同一种库存单据；参照生成销售出库单不受后一条限制，一个组合里可以有几步。组合失败时单据全部回滚，已取的单号不退，会留断号。
+  - 销售出库生单（蓝字、红字，整单或带 `lines`）可以组合，「生单 → 审核」可行；日期、备注、仓库、批号、货位在生单时一并给出。
   - `meta` 里该项的 `with_lines: true` 表示按行也可组合；`when: sale_out_no_lines` 只是声明，不影响校验。
 - **删除后按旧单号重新生成**：销售出库单的弃审 → `delete` → `generate` → `verify` 可以放在同一组合。
   - 旧单号写在生成步骤的 `head.ccode`，日期、备注、自定义项也在这一步给出；要同时写进表头扩展自定义项时用 `code_to_head`。

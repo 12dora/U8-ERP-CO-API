@@ -2,27 +2,64 @@
 
 本文件的格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+- 第一个带版本号发布的版本是 0.2.0。「开发阶段」各节是发布前的内部里程碑，没有对应的发布包。
+- 0.x 版本之间不保证旧写法继续可用。每一项不兼容的改动都写在本文件里，升级前先看目标版本的「升级须知」和「不兼容的改动」。
+
+## [0.2.0] - 2026-12-26
+
+### 升级须知
 
 **升级顺序**：先桥，后 API，最后改配置。回滚时先删除本版新增的配置键和只读例外项（旧版不认，启动失败），再回退 API，最后回退桥。改配置前先运行 `--check-config`。
 
 升级时需要处理：
 
 - 兼容性自检的基线格式已升级：桥升级后运行一次 `compat/check`，再用 `--compat-accept` 接受基线；此前 `compat` 为 `no_baseline`。
-- 写入策略补操作词：取消制单改记 `voucher_delete`，取消核销改记 `writeoff_cancel`；原靠 `other` 放行的，升桥后即 403 `write_not_allowed`（放行 `"*"` 的不受影响）。
 - 新路由按各自的操作词放行，需要时在[写入策略](docs/guide/writes.md#policy)里补 `change`、`position_clear`、`tax_fix`、`voucher_redo`、`copy`、`cash_flow`、`compact`、`options`、`estimate_cost`、`fa_change` 等。
 - 幂等台账库 `idemLedger`（缺省 `U8CoLedger`）首次使用时建立；`sql.json` 的专用登录没有建库权限时由 DBA 先建，见[幂等台账](docs/configuration.md#idem-ledger)。`idempotency/status` 只用于台账启用后首次发出的写请求。
-- `mgmt.person_proxy` 移到顶层 `person_proxy`，不改则启动失败。
 - API 信任项没配 `accounts_claim` 时，MCP 配置要设 `mgmt.accounts_claim` 为 `""`，否则经营管理工具不带 `accounts` 的调用报 `bad_arguments`。
+- 总账凭证写入、状态操作和月末结账改经本机 U8 应用服务（U8FAGHttpPool）；需要退回时设 `glSaveViaService`、`glStateViaService`、`glCloseViaService` 为 `false`。
+- 桥要求 .NET Framework 4.8，启动和 `--check-config` 时检查，缺少时给出提示并停止。
+- 已有系统建议启用 `writePermission`：先设 `log`，查看审计日志的 `perm_missing` 并补齐授权，再改为 `enforce`。回滚到旧版前先删除这个键。
+- 私密文件的权限检查收紧：Windows 上能改文件权限或取得所有权的账户按能读处理，桥的 `secret.hex`、`sql.json` 同样适用；Linux 上调用方密钥文件的属主须是运行用户或 root。升级前运行 `--check-config`。
+- 已有部署目录要使用 `u8co-api setup`、`backup`、`restore` 时，引用的文件须在标准位置，见 [Linux 部署](docs/linux.md#3-部署目录)；日常运行不受影响。
+- `api/compose.example.yml` 缺省使用已发布的镜像，需设 `U8CO_IMAGE_OWNER`；策略等可选文件改为挂载 `config/` 目录。原有的 compose 文件不必修改；要在容器内修改写入策略时，`config/` 须可写且归服务账户。
+
+### 不兼容的改动
+
+- 写入策略补操作词：取消制单改记 `voucher_delete`，取消核销改记 `writeoff_cancel`；原靠 `other` 放行的，升桥后即 403 `write_not_allowed`（放行 `"*"` 的不受影响）。
+- `mgmt.person_proxy` 移到顶层 `person_proxy`，不改则启动失败。
 - 销售单据的写入后一致性校验缺省 `enforce`；只想观察时配 `parity` 的 `warn`。
 - 单据关闭 / 打开统一校验 U8 功能权限（缺少时 403 `no_permission`），升级前核对调用账号的授权：
   - 销售订单 `SA03010102`（关闭）/ `SA03010119`（打开），采购订单 `PU0304` / `PU0330`。
   - 到货单两者共用 `PU04200103`，请购单 `PU04100104` / `PU04100122`。
 - 只读例外按单据类型放行、不按字段区分：已开放 `dispatch`、`sale_out`、`sale_invoice` 修改的账套，放行范围包含改价、税率、加行、换仓库、改单号等，升级前核对。
-- 总账凭证写入、状态操作和月末结账改经本机 U8 应用服务（U8FAGHttpPool）；需要退回时设 `glSaveViaService`、`glStateViaService`、`glCloseViaService` 为 `false`。
 - 桥审计日志缺省只保留 30 天（`auditLogRetentionDays`，0 为不清理）。
+- 调用 `u8co-api` 时带无法识别的参数，打印用法并以退出码 2 结束，不再启动服务。
+- 设置 `U8CO_KEYS_FILE` 后，`u8co-api` 不再采信 `X-Forwarded-For`、`X-Forwarded-Proto`，访问日志记录直接连接的地址。没有设置时不变。
+- 写入策略的操作员编码只忽略 ASCII 字母的大小写，非 ASCII 字母区分大小写。
+- 库存单据和销售订单写入在提交后回读出错（原为 500、503），或 U8 中途自行结束事务时，一律返回 504 `outcome_unknown`，须先核对，不要直接重试。
+- 账套没有采购启用日期时，采购发票写入返回 409 `state_mismatch`。
+- 项目的额外栏目超出可精确保存的精度时返回 400，见[其他档案](docs/ref/archives/other.md)。
+- `perm/check_operations` 对按子类型分开授权的操作（专用发票、普通发票等），一种子类型的权限齐全即不再列为缺少；删除人员档案要求 `AS020B`。
+- MCP 服务的版本号由 0.3.0 改为 0.2.0，与产品版本一致；接口不变。
+- 其余响应和校验的变化见「变更」和「移除」。
 
 ### 新增
+
+#### 安装、管理与认证
+
+- Windows 安装程序：安装 U8 连接服务（桥）、API 服务和管理工具，安装前检查环境，账套缺省只读；支持更新、修复、无人值守安装、第二套安装和卸载时保留设置。见 [Windows 安装与运维](docs/windows.md)。
+- Windows 管理工具「U8 接口管理工具」：服务启停、调用方密钥、统一登录、账套与访问范围、HTTPS 证书、写入控制、调用记录、诊断、配置备份与恢复；概览列出每台计算机的 API 服务与 U8 连接服务的连接状态和处理办法。见[管理工具](docs/guide/manager.md)。
+- 调用方密钥：API 服务签发的 Bearer 密钥（`U8CO_KEYS_FILE`、命令 `u8co-api keys`），不需要身份提供方，可与 OIDC 同时使用；可限定权限、账套、操作员、来源地址和到期时间。见[调用方认证](docs/authentication.md#caller-keys)。
+- 命令 `u8co-api oidc` 管理信任项、检查身份提供方、试验令牌并给出常见身份提供方的填法；信任配置文件改动后不必重启；信任项支持按角色授权和 `disabled`。见 [OIDC](docs/authentication.md#oidc)。
+- API 服务和单据事件服务可以在 Windows 上直接运行；API 服务可作为 Windows 服务安装，自带 Python，安装时不联网，支持 Windows Server 2012 R2 / Windows 8.1 及以上。
+- API 服务支持直接使用 HTTPS（`U8CO_TLS_*`、命令 `u8co-api tls import-pfx`）。见 [HTTPS](docs/configuration.md#https)。
+- `u8co-api setup` 从桥导出的连接文件（可用口令保护）或桥地址加密钥生成 Docker Compose 部署目录并核对连通（`--check` 逐个核对缺省桥和分流桥）；发布附离线镜像包，镜像支持 amd64 和 arm64。见 [Linux 部署](docs/linux.md)。
+- 写入策略管理：`u8co-bridge.exe --write-policy`、`set-policy.ps1`、`u8co-api policy`，支持暂停、恢复和撤销上一次修改；放宽的内容须逐项确认，`--expect` 防止覆盖别人刚做的修改。见[修改策略](docs/configuration.md#policy-edit)。
+- 配置备份与还原：Windows 的 `backup-config.ps1`、`restore-config.ps1`，Linux 的 `u8co-api backup`、`restore`，保存为口令保护的单个文件；只能在同一种系统上还原，还原会放宽的限制须确认。见[配置备份](docs/configuration.md#config-backup)。
+- `u8co-api stats` 在本机查看调用方、接口用量和最近失败的调用。
+- 桥的管理命令 `--probe-host`、`--login-check`、`--set-access`、`--diagnose`、`--errors`、`--peers`（各来源计算机的连接状态），可加 `--json`；`--check-config` 支持 `--json`。
+- 发布包由公开源码构建，附 `SHA256SUMS`、SBOM、来源证明和第三方组件声明。
 
 #### 接口与协议
 
@@ -31,7 +68,7 @@
 - 幂等台账与 `POST idempotency/status`：核对带幂等键的写请求是否执行过；答 `not_executed` 时封存该键，之后带它的写请求 409 `key_fenced`。见[幂等记录查询](docs/ref/system/idempotency.md#status)。
 - 写入策略新增 `sameMonth`：登录日期与单据日期不同月时告警，或拒绝（409 `cross_month`）。
 - 兼容性自检：`compat/status`、`compat/check`，桥定期比对 U8 组件、补丁和账套库结构，只告警；基线用 `--compat-accept` 接受。见[兼容性自检](docs/ref/system/compat.md)。
-- `GET /healthz` 在配置了桥时带 `bridge`、`bridge_checked_at`。
+- `GET /healthz` 在配置了桥时带 `bridge`、`bridge_checked_at`，区分连不上（`unreachable`）、桥异常（`unhealthy`）和桥拒绝本服务的请求（`refused`：来源地址、连接密钥或时间不符）；`/v1/co/health` 及其 `routes` 以 `bridge` 给出同样的状态；另有 `version`，以及按配置给出的 `caller_keys`、`oidc_trust`、`tls_cert`；桥的健康检查带产品版本号 `release`。见[存活检查](docs/ref/system/health.md#healthz)。
 - 审批待办（`workflow/state`、`workflow/tasks`、质量单据的 `wf.pending`）带 `node_name`、`mobile`。
 - 账套清单 `meta/accounts`：只列调用方可用的账套，带名称、年度和期间；`meta/fields` 可返回自定义项设置和取值。
 - 序列号查询 `stock/serials`（当前状态）和 `stock/serial_history`（经过的单据）。见[序列号查询](docs/ref/stock/serials.md)。
@@ -62,6 +99,7 @@
 - `vouchers/create` 支持无来源采购退货单 `purchase_return`；红字采购发票可修改。
 - 到货单、采购退货单、采购发票和有来源的蓝字采购入库单，未审核时可改单价、税率、数量和增删行；生单行可覆盖单价和税率。
 - `purchase_in` 可参照来料不良品处理单生成（`source_type=qm_incoming_reject`，行须一次全部入库）。
+- 销售出库单参照发货单按行生单：行上可指定出库仓库 `cwhcode`（随库存选项）和部分数量，请求以外的行缺库存不影响；可出数量以发货数量为上限，`allow_over_dispatch: true` 时按库存选项和存货的超额上限。见[销售出库单](docs/ref/stock/sale-out.md)。
 - 销售出库单生单收 `ccode`（沿用旧单号）、`code_to_head`（单号写入表头 `chdefineN`），表头可覆写日期、备注、自定义项，并自动复制表体扩展自定义项。
 - 红字销售出库可参照退货单生成（`vouchers/generate`，`source_type=sale_return`）。
 - 销售出库单（来源为发货单）未审核时可改日期、加数量、单号 `ccode`、表头 `chdefineN`、表体 `cbdefineN`；按库存选项可换仓库。
@@ -101,6 +139,10 @@
 - 生产订单新增可给计划数量、提前期、行供应类型、工厂和子件批号；修改可改表头和表体各类型自定义项、子件批号、自由项和辅计量，未审核的订单可增删订单行。
 - 替代物料清单：新增、读取、列表、修改、审核、弃审、删除，按 `ident_code` 区分；母件、子件、替代料可带自由项。
 - 保质期存货：无来源材料出库、销售出库、指定批号生单、红字采购入库、货位调整和换存货均可使用；出库日期按结存带出，有多组日期时用 `dmadedate`、`dvdate` 指明。
+- 限额领料单 `limit_issue`：新增、读取、列表、修改计划、删除、结束本轮（审核）、关闭与打开；材料出库单可参照它分轮领料和退料，可按字段分单（`split_by`），删除刚生成的出库单即撤回该轮。见[限额领料单](docs/ref/stock/limit-issue.md)。
+- 采购手工结算支持外币发票，币种、汇率不限；结算单只记本币金额，`amount` 为本币无税金额。见[采购结算](docs/ref/purchase/purchase-settle.md#create)。
+- 参照采购订单、到货单生成采购入库时，行可给生产日期、失效日期、保质期和单位。
+- 请购单支持按销售订单号跟踪（`sotype=5`）。
 
 #### 应收应付
 
@@ -162,6 +204,7 @@
 
 #### 权限与配置
 
+- 写入前检查操作员的 U8 功能权限（桥配置 `writePermission`：`off`、`log`、`enforce`）：缺少时 403 `no_permission`，写明权限名称和编码；`log` 只把缺的编码记入审计字段 `perm_missing`。U8 的销售、采购、应收应付等组件自己不检查功能权限。新安装缺省 `enforce`，已有安装没有这个键等于 `off`。见[功能权限检查](docs/configuration.md#write-permission)。
 - 只读例外按操作编号开放：`readOnlyExceptions` / `U8CO_READONLY_EXCEPTIONS` 的 `open`；旧写法仍有效，`callers` 可用于任何规则。见[只读账套](docs/guide/writes.md#read-only)。
 - 旧写法另支持采购、库存、发票、应收单的多种操作，以及 `op` `arap_verify`、`arap_unverify`、`voucher`、`voucher_delete`、`voucher_redo`、`writeoff`、`writeoff_cancel`、`generate_return`、`tax_fix`。
 - 只读例外另支持 `type=workflow` 的 `approve`、`disagree`（四张质量单据），以及客户开票单位三项档案操作。
@@ -191,6 +234,9 @@
 - 桥 `--dump-meta` 离线导出元数据；接口文档改为按模块编排的文档站，见[接口文档](docs/ref/)。
 - 质量门禁新增 SQL 检查：语法、对象与列是否存在、危险写法。
 - 测试强制登记桥依赖的数据库对象、COM 组件、程序集和 EAI 文件。
+- 开发环境：`./dev.sh run`（Windows 为 `dev.ps1`）启动 API 和模拟桥，不需要 U8；`dev.ps1 bridge up|status|logs|down` 把修改过的桥装成独立的测试实例。见[开发](docs/development.md)。
+- 文档新增 [Windows 安装与运维](docs/windows.md)、[Linux 部署](docs/linux.md)、[调用方认证](docs/authentication.md)、[用脚本安装](docs/manual-install.md)、[Python 客户端](docs/client.md)和 [CO 接口与集成方式](docs/overview.md)。
+- 新增 issue 与拉取请求模板。
 
 ### 变更
 
@@ -206,6 +252,8 @@
 - 兼容性自检只比较两边都监控的条目：升级桥新增的监控项、新年度库和新账套自动记录（响应新增 `recorded`），不再误报；新增视图定义、触发器和依赖对象的监控，文件修改时间和列序不再算差异。
 - 兼容性自检的 `summary` 只按调用方可见的账套给出；`patches` 列出全部已装程序，只比较匹配厂商的。
 - 各类单据新增后按 U8 返回的主键认定新单，认不出时回滚，返回 409 `u8_rejected`。
+- API 审计行新增 `code`（错误码）；调用方密钥被拒时另有 `auth_reason`、`auth_key`。桥的审计行新增 `auth`、`skew`、`client`。
+- API 服务对桥的健康检查带签名；较早版本的桥照常工作，此时只能判断能否连通。
 
 #### 销售
 
@@ -239,6 +287,9 @@
 - 参照来料检验单的采购入库带入检验单的自由项。
 - 带自由项、辅计量或分段损耗的物料清单可修改；分段损耗本身只能在 U8 客户端维护。
 - 修改物料清单前核对是否已被别处改过，改过时返回 409。
+- 参照来源的出入库单修改数量超过 6 位小数时取整到 6 位，再计算金额和货位。
+- 到货单、退货单的数量上限按账套小数位舍入后的回写数量核对。
+- 采购手工结算新增和删除时核对入库单供应商的数据权限；超过未结算数量 0.000001 即拒绝。
 
 #### 应收应付
 
@@ -262,6 +313,7 @@
 
 - `archives/customer_fields` 的 `before`、`after`、`detail.current` 只含请求的键。
 - 物料清单母件只要求「允许做物料清单母件」。
+- 批次档案修改只写请求给出的属性。
 
 #### 报表
 
@@ -272,17 +324,21 @@
 
 #### 权限与配置
 
-- 取消制单、取消核销各有写入分类 `voucher_delete`、`writeoff_cancel`（见本节开头）。
+- 取消制单、取消核销各有写入分类 `voucher_delete`、`writeoff_cancel`（见「不兼容的改动」）。
 - 单据关闭 / 打开缺功能权限一律 403 `no_permission`。
 - 账套主管和功能授权按请求年度及其年度库启用年度判断。
 - 按分类授权的存货、客户、供应商数据权限按分类匹配。
 - 记录级数据权限同时看账套开关和所属模块的权限选项，与 U8 客户端一致。见[数据权限](docs/guide/permissions.md#data-permission)。
 - 只读例外 `vouchers/update:production_order` 包含增删订单行。
 - 兼容性自检的 `compat\latest.json` 改为 `state.json`，旧文件可删除。
+- 产品版本号统一取自仓库根的 `VERSION`，桥、API、事件和 MCP 服务一致。
+- 安装脚本支持 Windows PowerShell 5.1，可加 `-Json` 输出结果、`-ValidateOnly` 只检查参数；防火墙规则不再包含回环地址，来源只有回环地址时不开放端口。
+- 卸载桥时没有 `config.json` 且没有给 `-Port`，不再删除缺省端口的 urlacl。
+- 停用、删除或修改 OIDC 信任项后，它的公钥缓存作废。
 
 #### 客户端 / MCP / 事件
 
-- `mgmt.person_proxy` 移到顶层 `person_proxy`；MCP 服务版本 0.3.0，接受协议版本 `2025-11-25`。
+- MCP 服务接受协议版本 `2025-11-25`。
 - MCP 经营管理工具没给 `accounts` 时，令牌没有账套声明或声明值类型不对即没有缺省账套（与 API 一致）。
 
 ### 修复
@@ -330,6 +386,7 @@
 - 到货、退货、拒收的累计数量按账套小数位逐行核对，不再误拒小数位较多的数量。
 - 库存单据写序列号、多货位时按行号和来源行对应明细行。
 - 来源单据弃审时锁住并重新核对审核生成的其他出入库单。
+- 期初结存单缺保质期和单位时取存货档案的值。
 
 #### 应收应付
 
@@ -358,9 +415,9 @@
 - 销售订单表头不再接受 `cshipaddress`；其他入库单、其他出库单表头不再接受 `citemcode`。
 - `docs/api-reference.md` 和 Scalar 接口页面；改用 [`docs/ref/`](docs/ref/) 与 [`docs/guide/`](docs/guide/)。
 
-## [1.1.0] - 2026-11-15
+## 开发阶段二（2026-11-15）
 
-升级顺序：先桥，后 API。新增的只读例外项、`taxInvoiceNoFields` 等配置键只有新版桥认得，两端升级完成后再写入；回滚到 1.0.0 之前先删除这些配置。
+升级顺序：先桥，后 API。新增的只读例外项、`taxInvoiceNoFields` 等配置键只有新版桥认得，两端升级完成后再写入；回滚到开发阶段一之前先删除这些配置。
 
 ### 新增
 
@@ -415,9 +472,7 @@
 - 桥 `reports/mgmt/sales` 在 `group_by` 含 `period` 且起止期间相同时不再生成只有 `ELSE` 的 `CASE`。
 - 桥停止服务时自己结束进程的记账规则：只有 `OnStop` 返回前向 SCM 报已停止成功才不记，其余一律记。
 
-## [1.0.0] - 2026-10-04
-
-首个公开版本。
+## 开发阶段一（2026-10-04）
 
 ### 新增
 

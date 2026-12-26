@@ -4,9 +4,9 @@ U8 服务器上的桥，以及直接调用它的 Python 客户端。
 
 | 目录 | 作用 | 文档 |
 | --- | --- | --- |
-| `bridge/` | 32 位 Windows 服务，进程内调用 U8 业务组件 | [`bridge/README.md`](bridge/README.md)、[`docs/getting-started.md`](../docs/getting-started.md) |
-| `client/` | Python 客户端库和命令行，直接签名调用桥 | [`docs/getting-started.md`](../docs/getting-started.md)、[`docs/configuration.md`](../docs/configuration.md) |
-| `SafePath.ps1` | 安装、卸载脚本共用的路径断言 | |
+| `bridge/` | 32 位 Windows 服务，进程内调用 U8 业务组件 | [`bridge/README.md`](bridge/README.md)、[`docs/manual-install.md`](../docs/manual-install.md) |
+| `client/` | Python 客户端库和命令行，直接签名调用桥 | [`docs/client.md`](../docs/client.md)、[`docs/configuration.md`](../docs/configuration.md) |
+| `SafePath.ps1`、`InstallCommon.ps1` | 安装、卸载脚本共用的函数：路径与目录权限的检查；服务、防火墙、密钥和结果输出 | |
 
 ## client
 
@@ -22,7 +22,7 @@ U8 服务器上的桥，以及直接调用它的 Python 客户端。
 | `u8co_settings.py` | 桥地址和密钥的来源：命令行、环境变量、`~/.config/u8co/client.json` |
 | `tests/` | 协议测试向量、正文和命令行解析，不访问 U8 |
 
-口令只从终端读取，不接受命令行参数。客户端直接调用桥，绕过 API 服务的令牌、限流和审计，只应在受信任的运维主机上使用，且该主机的 IP 须在桥的 `allowedClients` 中。签名和口令加密协议见 [`docs/architecture.md`](../docs/architecture.md)「桥协议」。例外是 `stats usage`、`stats candidates`（调用统计）和 `perm-check`（操作员权限自检）：它们带访问令牌调 API 服务，见 [`docs/configuration.md`](../docs/configuration.md) 第 4 节。
+口令只从终端读取，不接受命令行参数。客户端直接调用桥，绕过 API 服务的令牌、限流和审计，只应在受信任的运维主机上使用，且该主机的 IP 须在桥的 `allowedClients` 中。签名和口令加密协议见 [`docs/architecture.md`](../docs/architecture.md)「桥协议」。例外是 `stats usage`、`stats candidates`（调用统计）和 `perm-check`（操作员权限自检）：它们带访问令牌（调用方密钥或 OIDC 令牌，放在 `--token-file` 文件里）调 API 服务，见 [`docs/configuration.md`](../docs/configuration.md) 第 4 节。
 
 单元测试（仓库根目录）：
 

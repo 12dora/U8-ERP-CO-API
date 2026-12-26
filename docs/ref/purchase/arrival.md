@@ -167,7 +167,7 @@ type: arrival
 - 增减数量不超过采购订单行上限；删行后至少留一行。
 - 新增行（`op: "add"`）参照采购订单行，可以是本单还没有引用的订单（须已审核、未关闭，与本单同供应商、币种、汇率、业务类型，否则 409 `state_mismatch`；表头订单号不变）：带 `source_line_id`、`iquantity`，可选 `inum`、`ioricost` / `ioritaxcost` / `itaxrate` / `cwhcode` / `cbmemo` / `cdefine22`–`cdefine37`；按本单表头汇率与税率计算。
 - 已报检、已入库或有拒收数量（[到货拒收单](arrival-reject.md)）时返回 409 `state_mismatch`。
-- 改数量或新增行后复查订单行未关闭（`cbCloser`）且不超过可到货上限：`PU.bOverPO` 关闭时 `iQuantity - iArrQTY`，打开时 `iQuantity × (1 + fInExcess) - iArrQTY`；超限返回 409。
+- 改数量或新增行后复查订单行未关闭（`cbCloser`）且不超过可到货上限：`PU.bOverPO` 关闭时 `iQuantity - iArrQTY`，打开时 `iQuantity × (1 + fInExcess) - iArrQTY`；超限返回 409。增量按 U8 回写口径（各行数量先按账套数量小数位舍入）核对。
 - 保存后核对订单行 `iArrQTY`、`fPoArrQuantity`、`iArrMoney` 和件数 `iArrNum`、`fPoArrNum` 按差额回写；不符回滚并返回 409 `u8_rejected`，U8 已自行提交时返回 504 `outcome_unknown`。
 - 改数量、单价（`ioricost` / `ioritaxcost`，互斥）或税率时，金额按采购公式重算：保持行原有的含税 / 无税计价方式，反算另一侧单价。到货单表体无折扣列。
 

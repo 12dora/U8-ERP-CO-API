@@ -4932,6 +4932,244 @@
   },
   "ia_adjust": {},
   "inventory_price_adjust": {},
+  "limit_issue": {
+   "create": {
+    "head": {
+     "arrivedate": {
+      "label": "材料到位时间",
+      "type": "date"
+     },
+     "bomid": {
+      "label": "BOM ID",
+      "type": "int"
+     },
+     "ccodeobject": {
+      "label": "项目编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemory": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cmpid": {
+      "label": "生产订单号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cprobatch": {
+      "label": "生产批号",
+      "max_length": 50,
+      "type": "string"
+     },
+     "cpspcode": {
+      "label": "产品编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cversion": {
+      "label": "版本号/替代标识",
+      "max_length": 30,
+      "type": "string"
+     },
+     "iproorderid": {
+      "label": "生产订单主表ID",
+      "type": "int"
+     },
+     "plandate": {
+      "label": "计划下达时间",
+      "type": "date"
+     },
+     "quantity": {
+      "label": "产量",
+      "type": "decimal"
+     }
+    },
+    "lines": {
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "用料车间编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "材料编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cmanager": {
+      "label": "库管员",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cprocedurename": {
+      "label": "用料工序",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "impoids": {
+      "label": "生产订单子表ID",
+      "type": "int"
+     },
+     "iplannum": {
+      "label": "计划出库件数",
+      "type": "decimal"
+     },
+     "iplanquantity": {
+      "label": "计划出库数量",
+      "type": "decimal"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "arrivedate": {
+      "label": "材料到位时间",
+      "type": "date"
+     },
+     "bomid": {
+      "label": "BOM ID",
+      "type": "int"
+     },
+     "ccodeobject": {
+      "label": "项目编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemory": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cmpid": {
+      "label": "生产订单号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cprobatch": {
+      "label": "生产批号",
+      "max_length": 50,
+      "type": "string"
+     },
+     "cpspcode": {
+      "label": "产品编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cversion": {
+      "label": "版本号/替代标识",
+      "max_length": 30,
+      "type": "string"
+     },
+     "iproorderid": {
+      "label": "生产订单主表ID",
+      "type": "int"
+     },
+     "plandate": {
+      "label": "计划下达时间",
+      "type": "date"
+     },
+     "quantity": {
+      "label": "产量",
+      "type": "decimal"
+     }
+    },
+    "lines": {
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "用料车间编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "材料编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cmanager": {
+      "label": "库管员",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cprocedurename": {
+      "label": "用料工序",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "impoids": {
+      "label": "生产订单子表ID",
+      "type": "int"
+     },
+     "iplannum": {
+      "label": "计划出库件数",
+      "type": "decimal"
+     },
+     "iplanquantity": {
+      "label": "计划出库数量",
+      "type": "decimal"
+     }
+    }
+   }
+  },
   "material_app": {
    "create": {
     "head": {
@@ -5183,6 +5421,15 @@
      "serials": {
       "label": "序列号",
       "type": "array"
+     }
+    }
+   },
+   "generate:limit_issue": {
+    "lines": {
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
      }
     }
    },
@@ -9576,12 +9823,17 @@
     "lines": {
      "cbatch": {
       "label": "批号",
-      "max_length": 20,
+      "max_length": 60,
       "type": "string"
      },
      "cposition": {
       "label": "货位编码",
-      "max_length": 30,
+      "max_length": 20,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 10,
       "type": "string"
      }
     }
@@ -9591,12 +9843,17 @@
     "lines": {
      "cbatch": {
       "label": "批号",
-      "max_length": 20,
+      "max_length": 60,
       "type": "string"
      },
      "cposition": {
       "label": "货位编码",
-      "max_length": 30,
+      "max_length": 20,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 10,
       "type": "string"
      }
     }

@@ -3,14 +3,18 @@ title: 认证与令牌
 summary: Bearer 令牌、读写分级、账套与操作员限制、调用方标识。
 ---
 
-API 服务用 OIDC 令牌识别调用方，再用请求体里的 U8 操作员和口令登录 U8。两层认证互相独立：令牌决定能调哪些接口，U8 操作员决定能读写哪些数据（见 [U8 权限](permissions.md)）。
+API 服务用 Bearer 令牌（调用方密钥或 OIDC 令牌）识别调用方，再用请求体里的 U8 操作员和口令登录 U8。两层认证互相独立：令牌决定能调哪些接口，U8 操作员决定能读写哪些数据（见 [U8 权限](permissions.md)）。
 
 ## 令牌 {#token}
 
-- 每个请求带 `Authorization: Bearer <JWT>`。令牌的签发、校验和信任项配置见 [部署](../getting-started.md) 和 [配置参考](../configuration.md)。
+- 每个请求带 `Authorization: Bearer <令牌>`。令牌有两种，部署方启用其中一种或两种：
+  - 调用方密钥：`u8co_` 开头，由 API 服务签发，见 [调用方认证](../authentication.md#caller-keys)。
+  - OIDC 访问令牌（JWT）：由身份提供方签发，见 [调用方认证](../authentication.md#oidc)。
 - 请求体带账套、操作员编码和口令。口令只用于本次请求，不保存，不写审计。
 - 直接调桥（`/u8co/v1/*`）不用令牌，用 HMAC 签名和来源 IP 白名单，没有下面的读写分级，见 [架构](../architecture.md)。
-- 令牌的权限来自它命中的信任项：布尔声明（缺省 `u8co_write`、`u8co_read`），或 `scope` / `scp` 里配置的 scope。声明值必须是 JSON 布尔 `true`，字符串 `"true"` 不算。
+- 调用方密钥的权限写在密钥文件里（`read`、`write`、`mgmt`、`perm_evaluate`、`stats`、`account_ops`）。下文「信任项写了」的各项，密钥有同名设置，作用相同。
+- 密钥未知、不对、已停用、已到期或来源地址不符，都返回同一个 401 `unauthorized`，不说明原因；管理员可从审计查到。
+- OIDC 令牌的权限来自它命中的信任项：布尔声明（缺省 `u8co_write`、`u8co_read`），`scope` / `scp` 里配置的 scope，或角色列表里配置的角色。声明值必须是 JSON 布尔 `true`，字符串 `"true"` 不算。
 
 ## 读写分级 {#access-levels}
 
@@ -21,7 +25,7 @@ OpenAPI 里每个 `/v1/co` 操作带扩展字段 `x-u8co-access`，取值 `read`
 | 写权限 | 全部路由（另有要求的除外，见下） | — |
 | 只读权限 | 标「读」的路由 | 写路由 403 `forbidden`「只读权限不能调用写操作」，不访问桥 |
 | 两个都没有 | 无 | 403 `forbidden`「无权使用 CO 接口」 |
-| 经营管理权限（信任项的 `mgmt_claim` 声明为 `true`，或 `scope` 含 `mgmt_scope`） | 经营管理查询 `/v1/co/mgmt/*`，公司间对账、多账套汇总、合并试算 `reports/intercompany_match`、`reports/aggregate`、`reports/consolidation`。写权限不代替它 | 403 `mgmt_forbidden`「无权查询经营管理数据」 |
+| 经营管理权限（信任项的 `mgmt_claim` 声明为 `true`，`scope` 含 `mgmt_scope`，或角色里有 `mgmt_role`） | 经营管理查询 `/v1/co/mgmt/*`，公司间对账、多账套汇总、合并试算 `reports/intercompany_match`、`reports/aggregate`、`reports/consolidation`。写权限不代替它 | 403 `mgmt_forbidden`「无权查询经营管理数据」 |
 | 信任项写了 `perm_evaluate: true`，且令牌有读或写权限 | `perm/evaluate`（查别的操作员的权限，见 [权限查询](../ref/system/perm.md)），桥上另按 `permEvaluateOperators` 校验；`perm/check_operations`（写入操作的权限自检），桥上另须开启 `permCheckOperations` | 403 `forbidden`「无权查询其他操作员的权限」，不访问桥 |
 | 信任项写了 `stats: true`，且令牌有读或写权限 | `stats/usage`、`stats/candidates`（见 [调用统计](../ref/system/stats.md)）。写权限、经营管理权限都不代替它 | 403 `forbidden`「无权查询调用统计」 |
 | 信任项写了 `account_ops: true`，且令牌有读或写权限 | `accounts/copy`、`accounts/refresh`、`accounts/delete`、`accounts/cleanup`、`accounts/adopt`、`accounts/list`、`accounts/jobs/{id}`（见 [测试账套维护](accounts.md)）。读、写、经营管理、调用统计权限均不能代替它 | 403 `forbidden`「无权执行账套维护操作」 |
@@ -32,6 +36,7 @@ OpenAPI 里每个 `/v1/co` 操作带扩展字段 `x-u8co-access`，取值 `read`
 
 - 请求的 `acc` 必须在 `U8CO_ACCOUNTS` 里，否则 403 `account_not_allowed`「账套不在允许列表」。
 - 信任项配置了 `accounts_claim` 时，`acc` 还必须在令牌的这个声明里，否则 403 `account_not_allowed`「令牌无权使用该账套」。
+- 使用调用方密钥时，`acc` 还必须在密钥的 `accounts` 里，否则同上。
 - `acc` 在 `U8CO_READONLY_ACCOUNTS` 里时，写路由 403 `account_read_only`「该账套只开放读取」，见 [写入](writes.md#read-only)。
 - 上面几种情况都不访问桥。
 
@@ -53,9 +58,9 @@ OpenAPI 里每个 `/v1/co` 操作带扩展字段 `x-u8co-access`，取值 `read`
 
 ## 调用方与审计 {#callers}
 
-- 调用方按「信任项:客户端:sub」区分。令牌没有 `sub`，或 `sub` 与客户端相同时，是「信任项:客户端」。
+- 调用方按「信任项:客户端:sub」区分。令牌没有 `sub`，或 `sub` 与客户端相同时，是「信任项:客户端」。调用方密钥只按 `name`，同名的多把密钥是同一个调用方。
 - 幂等记录（`caller` 字段）、`idempotency/get`、每个调用方的并发与频率名额都按它算。同一个 `azp` 下的两个用户互相查不到对方的幂等结果。
-- 审计的终端用户（`user`）：令牌有 `sub` 时取 `sub`，`U8CO_USER_HEADER` 头被忽略。只有信任项写了 `on_behalf_header: true` 的机器调用方（代人调用）才取头里的 UUID，令牌自己的 `sub` 另记在 `sub` 字段。
+- 审计的终端用户（`user`）：令牌有 `sub` 时取 `sub`，`U8CO_USER_HEADER` 头被忽略。只有信任项或密钥写了 `on_behalf_header: true` 的机器调用方（代人调用）才取头里的 UUID，令牌自己的 `sub` 另记在 `sub` 字段。
 - 错误消息截断、编码清单折叠与 `detail` 过滤规则见 [错误码](errors.md#shape)。
 
 ## 不需要令牌的路由 {#no-token}

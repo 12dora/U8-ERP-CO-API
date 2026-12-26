@@ -16,11 +16,11 @@ GET health
 ```
 
 - 不带请求体，不需要账套。
-- API 的 `/v1/co/health` 需要令牌（读权限）；桥的 `GET /u8co/v1/health` 不签名，另有[运行状态字段](#bridge-fields)。
-- 桥有任务超过时限（缺省 3 分钟，长任务另行放宽）仍未结束，或工作线程退出时返回 503 `{"ok":false,"code":"unhealthy"}`。经 API 时桥不可达、健康检查失败一律是 503 `unavailable`，不计入调用方的每分钟次数。
+- API 的 `/v1/co/health` 需要令牌（读权限）；桥的 `GET /u8co/v1/health` 可以不签名，另有[运行状态字段](#bridge-fields)。
+- 桥有任务超过时限（缺省 3 分钟，长任务另行放宽）仍未结束，或工作线程退出时返回 503 `{"ok":false,"code":"unhealthy"}`。经 API 时桥回了这个错误的，原样是 503 `unhealthy`；桥连不上或应答不对的是 503 `unavailable`。都不计入调用方的每分钟次数。
 
 ```json 响应
-{"ok": true, "version": "1.2.0", "license": "ok",
+{"ok": true, "version": "1", "bridge": "ok", "license": "ok",
  "license_detail": {"SA": {"used": 3, "limit": 10, "full_24h": 0}},
  "license_source": "leases",
  "license_packs": {"XX": {"used": 3, "limit": 10, "modules": ["PU", "SA", "ST"]}},
@@ -36,7 +36,9 @@ API 返回 `ok`、`version`，以及桥报告的下列字段；桥未报告或�
 
 | 字段 | 说明 |
 | --- | --- |
-| `version` | 桥的版本 |
+| `version` | 桥协议版本，当前为 `1`。产品版本号见[桥直连另有的字段](#bridge-fields)的 `release` |
+| `bridge` | 仅 API。与缺省桥的连接状态，取值同 [`/healthz`](#healthz)：`ok`，或 `refused`（桥可达但拒绝本服务的请求，其他接口都会失败；状态码仍为 200）。桥不可达或不健康时本接口返回 503，没有这个字段 |
+| `simulated` | 桥是[模拟桥](../../development.md#simbridge)（开发用，不连 U8）时为 `true`；真实桥省略 |
 | `license` | U8 许可点数：`ok`、`near`（将满）、`full`（已满）、`unknown`（读不到或未采到） |
 | `license_detail` | 按子系统两位码给出点数，如 `{"SA":{"used":3,"limit":10,"full_24h":0}}`：`used` 已用、`limit` 总数、`full_24h` 近 24 小时出现「已满」的次数 |
 | `license_source` | 点数来源：`leases` 或 `tasklog`，见下「许可点数来源」 |
@@ -48,6 +50,7 @@ API 返回 `ok`、`version`，以及桥报告的下列字段；桥未报告或�
 | `wedged_logins` | 「登录状态不是 0」自愈状态，见下；不含操作员 |
 | `compat`、`compat_changes`、`compat_checked_at` | U8 兼容性自检摘要，见下和 [兼容性自检](compat.md) |
 | `api_write_policy` | 仅 API。配了 `U8CO_WRITE_POLICY_FILE` 时本服务的策略状态，形状同 `write_policy` |
+| `api_caller_keys` | 仅 API。配了 `U8CO_KEYS_FILE` 时为 `ok`，或 `degraded`（文件的新内容无效，仍用上一份） |
 | `api_read_only_accounts` | 仅 API。配了 `U8CO_READONLY_ACCOUNTS` 时的只读账套 |
 | `api_read_only_exceptions` | 仅 API。配了 `U8CO_READONLY_EXCEPTIONS` 时的只读例外摘要，字段同 `read_only_exceptions`（`callers` 是信任项 `name`） |
 | `stats` | 仅 API。调用统计写入状态，见 [调用统计](stats.md#writer) |
@@ -83,21 +86,23 @@ API 返回 `ok`、`version`，以及桥报告的下列字段；桥未报告或�
 
 #### 分流桥 {#routed-bridges}
 
-- `routes` 每个分流桥一项：`route`（`routes[序号]`）、`accounts`、`ok`。
-- 可用时带 `version`、`write_policy`、`replicated_writes`、`wedged_logins`、`compat`、`compat_changes`、`compat_checked_at`，不可用时带错误码 `error`。
+- `routes` 每个分流桥一项：`route`（`routes[序号]`）、`accounts`、`ok`、`bridge`（`ok`、`refused`、`unhealthy`、`unreachable`）。
+- 可用时带 `version`、`simulated`、`write_policy`、`replicated_writes`、`wedged_logins`、`compat`、`compat_changes`、`compat_checked_at`，不可用时带错误码 `error`。
 - 顶层字段只描述缺省桥，某个分流桥不通不影响整体状态码。
-- 分流桥并行探测，每个读取超时 8 秒，合计最多等 10 秒，超时记 `ok: false`、`error: "unavailable"`。
+- 分流桥并行探测，每个读取超时 8 秒，合计最多等 10 秒，超时记 `ok: false`、`error: "unavailable"`、`bridge: "unreachable"`。
 
 ### 桥直连另有的字段 {#bridge-fields}
 
 | 字段 | 说明 |
 | --- | --- |
+| `release` | 产品版本号（仓库根的 `VERSION`，构建时写入程序）。不是发布流水线构建的带[后缀](../../development.md#version)，如 `1.2.3+local`。构建时没有 `VERSION` 的省略 |
+| `auth` | 只在请求带签名头时有：桥是否接受这个来源的签名请求。不说明原因，见 [架构](../../architecture.md) 第 3 节 |
 | `workers`、`read_workers` | 写、读线程数 |
 | `queued`、`read_queued` | 写、读队列里的任务数 |
 | `running` | 正在执行的任务数 |
 | `pinning` | 是否把需要登录的任务按操作员固定写线程 |
 | `worker_queued` | 按写线程序号列出排给各线程的任务数 |
-| `signatures` | COM 签名自检摘要：`pending`、`ok`、`mismatch:<n>`、`unknown`，细节见 [`meta`](meta.md) 的 `features.signatures` 和 [部署](../../getting-started.md) |
+| `signatures` | COM 签名自检摘要：`pending`、`ok`、`mismatch:<n>`、`unknown`，细节见 [`meta`](meta.md) 的 `features.signatures` 和 [签名自检](../../manual-install.md#签名自检) |
 
 ## 登录检查 {#login-check}
 
@@ -128,24 +133,29 @@ POST login-check
 `GET /healthz`（仅 API）：不需要令牌，请求本身不访问桥。用于容器、负载均衡的存活检查，以及监控对桥的可达性告警（`bridge` 不是 `ok`）。
 
 ```json 响应
-{"ok": true, "configured": true, "bridge": "ok", "bridge_checked_at": "2026-01-01T00:00:00Z"}
+{"ok": true, "version": "0.2.0", "configured": true, "bridge": "ok", "bridge_checked_at": "2026-01-01T00:00:00Z"}
 ```
 
 | 字段 | 说明 |
 | --- | --- |
+| `version` | 本服务的产品版本号，与 OpenAPI 的 `info.version` 相同 |
 | `configured` | CO 已启用，且桥地址和密钥都已配置 |
 | `bridge_routes` | 配了按账套分流的桥时才有，分流桥的个数 |
-| `bridge`、`bridge_checked_at` | 已配置时才有：缺省桥的可达性和最近一次探测时间（UTC），取值见下 |
+| `bridge`、`bridge_checked_at` | 已配置时才有：与缺省桥的连接状态和最近一次探测时间（UTC），取值见下 |
+| `caller_keys` | 配了 `U8CO_KEYS_FILE` 时才有：`ok`，或 `degraded`（文件的新内容无效，仍用上一份，应尽快修复） |
+| `oidc_trust` | 有信任配置文件或 `U8CO_OIDC_*` 时才有：`ok`，或 `degraded`（信任配置文件的新内容无效，仍用上一份，应尽快修复） |
+| `tls_cert`、`tls_cert_expires_at` | HTTPS 证书 30 天内到期时才有：`expiring` 或 `expired`，到期时间（UTC） |
 | `stats` | 启用了调用统计时才有：`ok`、`degraded`，见 [调用统计](stats.md#writer) |
 
-桥的可达性由后台线程每 30 秒探测一次（不签名地 `GET /u8co/v1/health`，超时 3 秒）：
+连接状态由后台线程每 30 秒探测一次（带签名的 `GET /u8co/v1/health`，超时 3 秒），改变时服务日志记一行，写明处理办法：
 
 | `bridge` | 含义 |
 | --- | --- |
 | `pending` | 第一次探测未完成，`bridge_checked_at` 为 `null` |
-| `ok` | 桥回 200 |
+| `ok` | 桥回 200 并接受签名；旧版桥不报告签名检查的结果，回 200 即为 `ok` |
+| `refused` | 桥回 200 但拒绝签名：本机地址不在桥的 `allowedClients`、共享密钥不一致，或时间相差超过 120 秒 |
 | `unhealthy` | 桥回 503，自己报不健康 |
-| `unreachable` | 其他状态、连不上或超时 |
+| `unreachable` | 其他状态、连不上、超时，或应答不完整 |
 
 - 不论桥状态如何，本端点都回 HTTP 200，不列账套号。
 - 分流桥不探测，见 `/v1/co/health` 的 `routes`。

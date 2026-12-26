@@ -1,6 +1,9 @@
 # 根目录的 .gitignore 忽略 .env.*，示例文件要提交。
 !.env.example
 secrets/
+keys/
+*.pfx
+*.p12
 config/
 compose.yml
 data/

@@ -434,6 +434,8 @@ redis-cli XINFO GROUPS u8co:events:999
 
 ### Docker Compose
 
+与 API 服务一起部署时用 `u8co-api setup --events` 生成配置和 compose 文件（[Linux 部署](linux.md#5-单据事件服务)）。下面是单独部署事件服务的步骤。
+
 ```bash
 cd events
 cp compose.example.yml compose.yml
@@ -444,12 +446,13 @@ cat > secrets/operator-999.json <<'JSON'
 JSON
 sudo chown 10001 secrets/* && sudo chmod 0600 secrets/*
 cp config.example.json config/config.json     # 按实际环境改
-docker compose up -d --build
+docker compose up -d
 docker compose exec u8co-events u8co-events status
 ```
 
 - 镜像以 uid 10001、只读根文件系统运行，状态库在命名卷 `events-state`（`/var/lib/u8co-events`）。**这个卷必须持久**：丢了它，出箱里没发出的事件和上次水位之后的变化都没了；服务发现状态库是空的而 Redis 里已有 stream 时会拒绝启动（退出码 4），见 §6 的「状态库丢失」一条。
-- 基础镜像按摘要固定；升级 Python 时用 `docker buildx imagetools inspect python:3.12-slim` 查新摘要改 `events/Dockerfile`。
+- 样例缺省使用已发布的镜像 `ghcr.io/<所有者>/u8-erp-co-events:<版本>`，在 `.env` 或环境变量里用 `U8CO_IMAGE_OWNER` 给出发布仓库的 GitHub 所有者（小写）。从源码构建时按样例里的注释改用 `build:`，执行 `docker compose up -d --build`。
+- 基础镜像按摘要固定；升级 Python 时用 `docker buildx imagetools inspect python:3.12-slim` 查新摘要改 `events/Dockerfile` 和 `api/Dockerfile`（两处相同）。
 - 构建上下文是仓库根目录（要带上 `co/client`），排除规则在 `events/Dockerfile.dockerignore`。
 - 本机 IP 要写进桥的 `allowedClients`。操作员用一个只有查询权限的 U8 账号即可。
 - 用自己的 Redis 时，按 §1 配好持久化。
@@ -469,7 +472,7 @@ uv run u8co-events run
 
 | 命令 | 作用 |
 | --- | --- |
-| `u8co-events run` | 启动轮询和发布，`SIGTERM` / `SIGINT` 停止 |
+| `u8co-events run` | 启动轮询和发布，`SIGTERM` / `SIGINT` 停止（Windows 上 Ctrl+C / Ctrl+Break） |
 | `u8co-events run --init` | 状态库为空而 Redis 里已有 stream 时仍然启动（重新回填），效果同配置 `allow_reseed=true` |
 | `u8co-events check` | 只做启动检查（含状态卷是否丢失），不轮询 |
 | `u8co-events status` | 用只读连接打印每种单据的水位、快照数、延迟、删除扫描、最后错误，以及出箱积压（JSON） |
@@ -506,11 +509,13 @@ uv run u8co-events run
 
 ## 5. 配置
 
-JSON 文件，未知键直接报错。路径取 `--config`，其次环境变量 `U8CO_EVENTS_CONFIG`，缺省 `/etc/u8co-events/config.json`。样例见 `events/config.example.json`。
+JSON 文件，未知键直接报错。路径取 `--config`，其次环境变量 `U8CO_EVENTS_CONFIG`，缺省 `/etc/u8co-events/config.json`（Windows：`%ProgramData%\U8Co\events\config.json`）。样例见 `events/config.example.json`。
+
+表中的 0600 / 0400 是 Linux 上的要求；Windows 上按 NTFS 权限判断，见[配置参考](configuration.md#windows-acl)。
 
 | 键 | 缺省 | 说明 |
 | --- | --- | --- |
-| `state_path` | `/var/lib/u8co-events/state.sqlite3` | SQLite 状态库；目录 0700、文件 0600 |
+| `state_path` | `/var/lib/u8co-events/state.sqlite3`（Windows：`%ProgramData%\U8Co\events\data\state.sqlite3`） | SQLite 状态库；目录 0700、文件 0600，Windows 上由目录 ACL 控制，须在本机 NTFS 盘 |
 | `bridge.base_url` | 必填 | 桥地址，形如 `http://192.0.2.10:18089/u8co`：`http` 或 `https`，端口可省略，主机可以是 IPv6 字面量（`[2001:db8::10]`），路径为 `/u8co`；不能带账号口令、查询串和片段 |
 | `bridge.secret_file` | 必填 | 桥的共享密钥文件，必须 0600 或 0400 |
 | `bridge.timeout_seconds` | 60 | 单次桥调用超时，5–600 |

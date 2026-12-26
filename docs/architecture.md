@@ -10,7 +10,7 @@
  调用方程序                     API 服务（Linux，容器）              U8 应用服务器（Windows）
 +-------------+  HTTPS       +----------------------+  HTTP        +------------------------------+
 | 你的系统     | -----------> | u8co-api (FastAPI)   | -----------> | u8co 桥（32 位 Windows 服务）  |
-| OIDC 令牌    |  /v1/co/*    |  OIDC 验签、读写分级  |  /u8co/v1/*  |  HMAC 验签、来源 IP 白名单     |
+| 密钥 / OIDC  |  /v1/co/*    |  认证、读写分级       |  /u8co/v1/*  |  HMAC 验签、来源 IP 白名单     |
 | + U8 操作员  |              |  账套白名单、限流     |  签名 +      |  账套白名单                    |
 |   编码和口令 |              |  口令加密后转发       |  加密口令    |  写线程池 / 读线程池（STA）    |
 +-------------+              |  审计（每请求一行）   |              |  U8Login -> 业务 COM / SQL     |
@@ -26,21 +26,22 @@
 | 目录 | 组件 | 运行在 |
 | --- | --- | --- |
 | `co/bridge/` | 桥：C# 5 编写的 32 位 Windows 服务，进程内调用 U8 的 VB6 业务 COM 组件，也直接读 U8 数据库 | U8 应用服务器 |
-| `api/u8co_api/` | API 服务：FastAPI，发布 `/v1/co/*` 与 OpenAPI，做 OIDC 认证和读写分级，签名后转发给桥 | Linux 或任何能运行容器的主机 |
+| `api/u8co_api/` | API 服务：FastAPI，发布 `/v1/co/*` 与 OpenAPI，做认证（调用方密钥、OIDC）和读写分级，签名后转发给桥 | Linux 或任何能运行容器的主机 |
 | `co/client/` | Python 客户端库和命令行，直接签名调用桥 | 受信任的运维主机 |
-| `mcp/` | [MCP 服务](mcp.md)：把 API 包装成供 AI 代理使用的工具，经 HTTPS 调用 API，不直接连桥 | 使用者的电脑，或托管主机 |
+| `co/simbridge/` | [模拟桥](development.md#simbridge)：开发时代替桥，数据在内存中，不连 U8 | 开发机，只监听本机 |
+| `mcp/` | [MCP 服务](mcp.md)：把 API 包装成供 AI 代理使用的工具，经 HTTPS 调用 API，不直接连桥 | 使用者的计算机，或托管主机 |
 | `events/` | [单据事件服务](events.md)：轮询桥的只读路由，把变化写入 Redis Streams | Linux 或容器 |
 
 分两层的原因：
 
 - U8 业务组件是 32 位 VB6 进程内 COM，只能在装有同版本 U8 的 Windows 进程里调用，所以桥部署在 U8 服务器上，并且尽量小。
-- 面向其他程序的职责（OIDC、令牌权限、限流、OpenAPI）放在 Linux 上的 API 服务里。
+- 面向其他程序的职责（调用方密钥、OIDC、令牌权限、限流、OpenAPI）放在 Linux 上的 API 服务里。
 - 桥只认一把共享密钥和一份来源白名单。
 
 ## 2. 一次请求
 
 1. 调用方携带 Bearer 令牌、账套、操作员编码和口令，POST 到 API 服务。
-2. API 服务离线校验令牌（缺省 RS256，JWKS 缓存），按令牌读写权限检查路由，检查账套白名单和只读账套，占用在途名额，记录审计字段。
+2. API 服务校验调用方密钥，或离线校验 OIDC 令牌（缺省 RS256，JWKS 缓存），按令牌读写权限检查路由，检查账套白名单和只读账套，占用在途名额，记录审计字段。
 3. API 服务把口令加密成 `password_enc`，签名后 POST 到桥（第 3 节）。
 4. 桥检查来源 IP、时间窗、随机数和签名，解析并校验字段，过账套闸门，算出锁键，把任务放入写队列或读队列。
 5. 工作线程取任务：用操作员编码和口令登录 U8（读路由先过操作员权限闸门），调用业务组件或执行 SQL，提交事务，在新连接上回读确认，最后注销并释放登录对象。
@@ -59,7 +60,7 @@
 - 各层的配置、错误码和修改后是否须重启见 [配置参考](configuration.md)「闸门」，分级与风险见 [已知限制](limitations.md)「写入分级」。
 - 只读账套独立于写入策略和写入分级；第二级写入与写入策略是「与」的关系。
 - 预演（`dry_run`）和带幂等键的重发同样经过以上各层。
-- U8 授权由 U8 判断：桥每次用调用方给出的操作员登录，桥和 API 服务都不保存操作员口令，也没有「超级用户」。
+- 授权以 U8 中的设置为准：桥每次用调用方给出的操作员登录，读取按他的权限检查，写入按 [`writePermission`](configuration.md#write-permission) 检查功能权限；桥和 API 服务都不保存操作员口令，也没有「超级用户」。
 - 读路由另经桥的操作员权限闸门（第 4 节「操作员权限」）。
 
 ## 3. 桥协议
@@ -129,7 +130,9 @@ IV 为每次随机生成的 16 字节，置于密文之前。完整性由请求�
 ### 响应与健康检查
 
 - 响应不签名。调用方不能仅凭 JSON 证明其来自桥，须依靠来源白名单、防火墙和网络隔离（`SECURITY.md`）。
-- `GET /u8co/v1/health` 不签名，桥也不检查来源 IP，只由防火墙规则限制来源。
+- `GET /u8co/v1/health` 可以不签名，桥不因来源 IP 或签名拒绝它，来源只由防火墙规则限制。
+- 健康检查带了签名头时，桥照常检查来源 IP、签名、时间和随机数，在响应里多给 `auth`（`true` / `false`），状态码不变，不说明哪一项没有通过；原因只写进桥的审计日志。API 服务据此得出 `refused`。
+- 请求可以带 `X-U8co-Client`（程序名和版本，如 `app-a/1.0`），只写进审计日志，不参与判定。只保留 `A-Z a-z 0-9 . / _ -`，最多 64 个字符。
 - 响应只含线程、队列和开关状态，不含业务数据；字段见 [健康检查](ref/system/health.md#health-fields)。
 
 ### 测试向量
@@ -476,11 +479,15 @@ U8 登录组件的全局状态按 STA 线程各存一份。许可点数饱和后
 | `ts` | UTC 时间 |
 | `ip` | 来源 IP |
 | `path`、`route` | 请求路径 |
+| `auth` | 带签名头的请求的检查结果：`ok`、`address`（来源不在 `allowedClients`）、`signature`（签名不符，通常是密钥不一致）、`clock`（时间相差超过 120 秒）、`replay`（随机数重复） |
+| `skew` | 调用方时间减桥的时间（秒），只在签名正确时记录 |
+| `client` | 请求头 `X-U8co-Client` 的内容，没有时省略 |
 | `acc`、`year`、`operator` | 账套、年度、操作员编码 |
 | `type`、`id`、`action` | 单据类型（生单时为目标类型）、主键（新增或生单成功后为新主键）、动作 |
 | `caller` | 请求体中的调用方标识 |
 | `op` | 写入分类（写入策略使用的操作词） |
 | `policy` | 写入策略或只读账套的判定：`allow` 或拒绝的错误码；未配置策略时为空 |
+| `perm_missing` | `writePermission` 为 `log` 时操作员缺的功能编码（数组，一项里的「\|」表示有其一即可；没有读到授权时为 `unread`），不缺时没有这个字段 |
 | `outcome` | 结果：成功、错误码、`expired`（放弃的排队任务）或 `dry_run`（预演完成，未写入） |
 | `dry_run` | 仅预演行：`rollback` 或 `validate`（失败的预演也有）；确定模式之前即被拒绝时为 `requested` |
 | `message` | U8 消息或错误说明，最多 300 字 |
@@ -514,8 +521,8 @@ U8 登录组件的全局状态按 STA 线程各存一份。许可点数饱和后
 | 字段 | 内容 |
 | --- | --- |
 | `ts` | UTC 时间 |
-| `caller` | 令牌的 `azp`，没有则为 `client_id` 或 `sub` |
-| `trust` | 命中的信任项名 |
+| `caller` | 令牌的 `azp`，没有则为 `client_id` 或 `sub`；调用方密钥为密钥编号 |
+| `trust` | 命中的信任项名；调用方密钥为密钥的 `name` |
 | `endpoint` | 请求路径 |
 | `action` | 路由和动作，附单据主键（`#id`）、凭证键（期间-类别-凭证号）或档案编码 |
 | `accs` | 账套 |
@@ -528,9 +535,11 @@ U8 登录组件的全局状态按 STA 线程各存一份。许可点数饱和后
 | `type`、`op` | 写入分类：单据类型或路由族与操作；读路由为 `null` |
 | `outcome` | `ok` 或错误码（含写入策略拒绝）；没走到桥也没被策略拒绝时为 `null` |
 | `reason` | 非 2xx 时的错误消息（同错误体 `message`），去换行、最多 500 字符；2xx 为 `null` |
+| `code` | 错误体的 `error.code`；没有错误体时为 `null` |
 | `read_only_exception` | 写入是否经只读例外放行，与 `outcome` 独立 |
 | `read_only_match` | 命中的只读例外种类 `operator` 或 `caller`；没有为 `null` |
 | `mgmt` | 经营管理查询的 `report`、`fiscal_year`、`periods`、`consolidate`、`cache_hit`；其他路由 `null` |
+| `auth_reason`、`auth_key` | 调用方密钥被拒时出现：原因（`not_configured`、`malformed`、`unknown_key`、`wrong_secret`、`disabled`、`expired`、`address`）和密钥编号 |
 | `report`、`rows`、`cache_hit` | 有值时出现：通用报表 id、返回行数、是否命中结果缓存 |
 
 - 不记录令牌、口令、正文、审批意见和档案字段。
@@ -542,7 +551,7 @@ U8 登录组件的全局状态按 STA 线程各存一份。许可点数饱和后
 
 | 层 | 职责 |
 | --- | --- |
-| 认证 | 解析 Bearer，按令牌的 `iss` 和 `aud` 找到唯一一条信任配置，按其允许的算法（缺省 RS256）和 JWKS 验签，检查 `exp` / `nbf`（缺省 60 秒偏差） |
+| 认证 | 解析 Bearer。`u8co_` 开头的按调用方密钥文件核对；其余按令牌的 `iss` 和 `aud` 找到唯一一条信任配置，按其允许的算法（缺省 RS256）和 JWKS 验签，检查 `exp` / `nbf`（缺省 60 秒偏差） |
 | 读写分级 | 令牌的读 / 写声明或 scope；每条路由登记为读或写，未登记的按写处理 |
 | 账套白名单 | `acc` 不在 `U8CO_ACCOUNTS`（以及令牌的账套声明，若已配置）中返回 403 `account_not_allowed`，不访问桥 |
 | 只读账套、写入策略 | `U8CO_READONLY_ACCOUNTS`、`U8CO_WRITE_POLICY_FILE`，调桥之前拒绝 |
@@ -561,10 +570,13 @@ JWKS：
 
 健康检查 `GET /healthz`：
 
-- 不需要令牌，总是 HTTP 200，供容器健康检查使用，返回 `{"ok":true,"configured":…}`。
-- 已配置桥时另有 `bridge`（`pending`、`ok`、`unhealthy`、`unreachable`）和 `bridge_checked_at`。
+- 不需要令牌，总是 HTTP 200，供容器健康检查使用，返回 `{"ok":true,"version":…,"configured":…}`。
+- 已配置桥时另有 `bridge`（`pending`、`ok`、`refused`、`unhealthy`、`unreachable`）和 `bridge_checked_at`。
 - 取自后台线程每 30 秒对缺省桥的探测结果，请求本身不访问桥。
 - 配了分流桥时另有 `bridge_routes`（个数）。
+- 配了调用方密钥文件时另有 `caller_keys`（`ok`、`degraded`）。
+- 有信任配置文件或 `U8CO_OIDC_*` 时另有 `oidc_trust`（`ok`、`degraded`）。
+- HTTPS 证书 30 天内到期或已到期时另有 `tls_cert`（`expiring`、`expired`）和 `tls_cert_expires_at`。
 
 ## 8. 程序集解析和崩溃防护
 

@@ -32,7 +32,7 @@ CI 的「泄露与中立性扫描」会拒绝自定义项列名后面紧跟业�
 
 ## 3. 代码质量门禁
 
-入口是 `scripts/check-quality.sh`，检查四件事：文件过长、函数过长、圈复杂度过高，以及源码里的 SQL 有没有写错。风格问题（缩进、引号、import 顺序）不在此检查。Ruff、体积、PowerShell、C#、SQL 任一段失败，脚本即以非 0 退出。仓库带有 `api/tools/quality_gates` 时另查生产 Python 的跨文件重复（霰弹段）；公开仓库不含该工具，这一段跳过。
+入口是 `scripts/check-quality.sh`，检查文件过长、函数过长、圈复杂度过高、源码里的 SQL 有没有写错，以及版本号和第三方组件声明是否一致（见下「版本号与第三方组件声明」）。风格问题（缩进、引号、import 顺序）不在此检查。Ruff、体积、PowerShell、C#、SQL 任一段失败，脚本即以非 0 退出。仓库带有 `api/tools/quality_gates` 时另查生产 Python 的跨文件重复（霰弹段）；公开仓库不含该工具，这一段跳过。
 
 ```bash
 bash scripts/check-quality.sh            # 整个仓库
@@ -60,7 +60,7 @@ git config core.hooksPath .githooks      # 可选：提交时自动运行完整�
 | PowerShell 函数 | 非空非注释行 | 60 |
 | PowerShell 函数 | 圈复杂度估计 | 10 |
 | PowerShell 文件 | 解析错误 | 0 |
-| C# 文件（`co/**/*.cs`、`scripts/quality/sql/*.cs`） | 非空非注释行 | 500 |
+| C# 文件（`co/**/*.cs`、`api/windows/src/*.cs`、`scripts/quality/sql/*.cs`） | 非空非注释行 | 500 |
 | C# 函数 / 方法 | 非空非注释行（lizard NLOC） | 60 |
 | C# 函数 / 方法 | 圈复杂度（lizard CCN） | 10 |
 | C# 函数 / 方法 | 参数个数 | 6 |
@@ -117,7 +117,16 @@ PowerShell 段和 SQL 段需要 `pwsh`。`scripts/quality/pwsh.sh` 依次使用 
 
 `--changed` 下没有 Python 改动时跳过 Ruff，没有 ps1 改动时跳过 PowerShell，没有 C# 改动时跳过 C#；体积与 C# 段只测量本次改动的文件。SQL 段在有带 SQL 的源码改动时查全部文件（别名、常量和临时表会跨文件引用），否则跳过。提交钩子 `.githooks/pre-commit` 运行完整检查；停用：`git config --unset core.hooksPath`。
 
+### 版本号与第三方组件声明
+
+- 产品版本号只有一个来源：仓库根的 `VERSION`。`api`、`events`、`mcp` 的版本号、两份 `uv.lock` 和 Compose 样例的镜像标签随它一起改；桥和管理工具的版本属性由构建脚本生成，不在源码里写。`scripts/quality/check_version.py` 核对。
+- `uv.lock` 的运行时依赖变化后执行 `python3 scripts/quality/notices.py --write`（需要联网下载组件包，按锁文件核对 sha256），提交三个 `THIRD-PARTY-NOTICES.txt`。
+- 发布物里的 `*.ps1` 须能在 Windows PowerShell 5.1（Server 2012 R2 起）和 PowerShell 7 上运行，带 UTF-8 BOM；CI 用 `scripts/ci/ps-compat.ps1` 检查。`co/e2e`、`co/probe`、`scripts` 下的开发脚本要求 PowerShell 7.4，不在检查范围。
+- 工作流里的 Actions 按提交 SHA 固定，镜像按摘要固定。
+
 ## 4. 测试
+
+开发环境（一条命令启动 API 和模拟桥）、修改 API 和桥的步骤、从 fork 构建，见 `docs/development.md`。模拟桥不能证明在 U8 上可行，不能代替测试账套上的验证。
 
 各组件的离线单元测试、桥的自检命令，以及在自己的测试账套上验证的步骤，见 `docs/testing.md`。CI（`.github/workflows/ci.yml`）在每次推送和拉取请求上运行代码质量门禁、各组件的单元测试，以及桥在 Windows 上的编译和 `--selftest`。
 

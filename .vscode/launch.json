@@ -1,0 +1,40 @@
+{
+  // 先运行一次 ./dev.sh test api/tests/test_build_info.py（Windows 用 .\dev.ps1），会建好 api/.venv。
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "API + 模拟桥",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/scripts/dev/dev.py",
+      "args": ["run"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "subProcess": true,
+      "python": "${workspaceFolder}/api/.venv/bin/python",
+      "windows": { "python": "${workspaceFolder}/api/.venv/Scripts/python.exe" }
+    },
+    {
+      "name": "API 测试：当前文件",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["-q", "${file}"],
+      "cwd": "${workspaceFolder}/api",
+      "console": "integratedTerminal",
+      "python": "${workspaceFolder}/api/.venv/bin/python",
+      "windows": { "python": "${workspaceFolder}/api/.venv/Scripts/python.exe" }
+    },
+    {
+      "name": "客户端、模拟桥测试：当前文件",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["-q", "${file}"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "python": "${workspaceFolder}/api/.venv/bin/python",
+      "windows": { "python": "${workspaceFolder}/api/.venv/Scripts/python.exe" }
+    }
+  ]
+}

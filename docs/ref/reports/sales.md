@@ -461,7 +461,7 @@ type: sale_order, purchase_order
 
 ```op
 POST reports/doc_trace
-type: sale_order, dispatch, sale_return, sale_return_apply, sale_quote, sale_out, sale_invoice, ar_receipt, ar_refund, purchase_requisition, purchase_order, arrival, purchase_return, purchase_in, purchase_invoice, ap_payment, ap_refund, qm_incoming_inspect, qm_product_inspect, qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_reject, qm_other_inspect, qm_other_check, production_order, material_out, product_in, bom, arrival_reject, purchase_settle, transfer, transfer_request, material_app, other_in, other_out, shape_change, assembly, disassembly, position_adjust, stock_check, scrap_record, scrap_disposal
+type: sale_order, dispatch, sale_return, sale_return_apply, sale_quote, sale_out, sale_invoice, ar_receipt, ar_refund, purchase_requisition, purchase_order, arrival, purchase_return, purchase_in, purchase_invoice, ap_payment, ap_refund, qm_incoming_inspect, qm_product_inspect, qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_reject, qm_other_inspect, qm_other_check, production_order, material_out, product_in, bom, arrival_reject, purchase_settle, transfer, transfer_request, material_app, other_in, other_out, shape_change, assembly, disassembly, position_adjust, stock_check, scrap_record, scrap_disposal, limit_issue
 ```
 
 <!-- params -->
@@ -493,9 +493,9 @@ type: sale_order, dispatch, sale_return, sale_return_apply, sale_quote, sale_out
 | 到货拒收、结算 | 到货单 → 到货拒收单（没有原到货行时挂订单行）；采购入库单、采购发票 → 采购结算单 |
 | 调拨与转换 | 调拨申请单 → 调拨单；调拨单、形态转换单、组装单、拆卸单、盘点单 → 审核生成的其他入库单、其他出库单 |
 | 不合格品 | 不合格品记录单 → 审核生成的其他出库单 |
-| 领料 | 生产订单 → 领料申请单 → 材料出库单 |
+| 领料 | 生产订单 → 领料申请单 → 材料出库单；生产订单 → 限额领料单 → 材料出库单 |
 
-节点类型共 43 种，即 `type` 的全部取值。`ar_refund`（客户退款）、`ap_refund`（供应商退款）、`position_adjust`（货位调整单）、`scrap_disposal`（不合格品处理单）只能作为起点（没有边）。采购结算单没有审核，`state` 恒为 `unverified`。
+节点类型共 44 种，即 `type` 的全部取值。`ar_refund`（客户退款）、`ap_refund`（供应商退款）、`position_adjust`（货位调整单）、`scrap_disposal`（不合格品处理单）只能作为起点（没有边）。采购结算单没有审核，`state` 恒为 `unverified`。
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "type": "sale_order", "id": 1000123, "depth": 2, "direction": "down"}

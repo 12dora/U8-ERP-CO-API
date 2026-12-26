@@ -95,7 +95,7 @@ API 自己的请求校验失败时：
 
 | HTTP | code | 含义 | 重试 |
 | --- | --- | --- | --- |
-| 403 | `no_permission` | 写操作：操作员没有对应的 U8 功能权限（总账、档案写入、生产订单关闭和打开等），或记录不在数据权限内。读路由：没有该功能权限，或单张单据、档案不在数据权限内，见 [U8 权限](permissions.md) | 否 |
+| 403 | `no_permission` | 写操作：操作员没有对应的 U8 功能权限（桥的 [`writePermission`](../configuration.md#write-permission) 为 `enforce` 时包括全部已登记的写入，消息写明权限名称和编码），或记录不在数据权限内。读路由：没有该功能权限，或单张单据、档案不在数据权限内，见 [U8 权限](permissions.md) | 否 |
 | 404 | `not_found` | 单据或档案不存在。API 上另表示 `U8CO_ENABLED=0` 关闭了 CO 路由 | 否 |
 | 404 | `report_not_found` | 通用报表没有这张报表 | 否 |
 | 404 | `stats_not_configured` | 没有启用调用统计（仅 API） | 否 |
@@ -195,10 +195,10 @@ API 自己的请求校验失败时：
 | 503 | `ia_timeout` | 存货核算脚本超过 `iaCommandSeconds`：在提交之前超时，事务已回滚，没有写入 | 是 |
 | 503 | `store_unavailable` | 幂等记录读写失败，请求没有执行 | 是 |
 | 503 | `ledger_unavailable` | 幂等台账库不可用（见[配置](../configuration.md#idem-ledger)）：执行前拒绝，或写台账失败已回滚，没有写入 | 是 |
-| 503 | `unavailable` | API：桥没有配置、连不上、健康检查失败，或桥拒绝了 API 的签名（两边密钥不一致）；统计库读不出。不计入调用方的每分钟次数 | 是 |
+| 503 | `unavailable` | API：桥没有配置、连不上，或桥拒绝了 API 的签名（两边密钥不一致）；统计库读不出。不计入调用方的每分钟次数 | 是 |
 | 503 | `com_unavailable` | COM 组件没有注册、创建失败，或所需程序集加载失败 | 否 |
 | 503 | `u8_unavailable` | U8 自己的服务或文件不可用（例如生产制造服务没在运行、EAI 对照文件读不到） | 否 |
-| 503 | `unhealthy` | 桥的健康检查失败（仅桥，API 上是 `unavailable`） | 否 |
+| 503 | `unhealthy` | 桥自己报告不健康（只有健康检查返回；经 API 时原样返回） | 否 |
 
 ### 结果未知与内部错误
 
@@ -206,6 +206,7 @@ API 自己的请求校验失败时：
 | --- | --- | --- | --- |
 | 504 | `outcome_unknown` | 桥的等待时间到时（普通请求 75 秒）任务仍在执行，或 U8 自己提交后回读失败；API 上另指请求已送出但没有收到结果，或桥返回了无法解析的成功响应（含超过 8 MiB）。结果未知 | 否，先核对 |
 | 500 | `internal` | 桥内部错误 | 否 |
+| 501 | `not_simulated` | 只由[模拟桥](../development.md#simbridge)返回：它不支持这个路由、单据类型或字段 | 否 |
 | 502 | `internal` | API 上桥返回了 500 | 否 |
 | 502 | `bad_response` | 桥的错误响应不是可解析的 JSON、超过 64 KiB，或发生了重定向 | 否 |
 

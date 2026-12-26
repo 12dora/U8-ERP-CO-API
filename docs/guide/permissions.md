@@ -3,7 +3,7 @@ title: U8 权限
 summary: 接口按调用的 U8 操作员检查功能、数据、字段三类权限；被遮蔽的字段为 null 并列在 masked_fields。
 ---
 
-每次请求都用请求体里的操作员登录 U8，效果与该操作员在 U8 客户端里一致：先查功能权限，再按数据权限（记录级）过滤，最后按字段权限把不可见的列置空。令牌层面的权限见 [认证与令牌](auth.md)。
+每次请求都用请求体里的操作员登录 U8。读取时先查功能权限，再按数据权限（记录级）过滤，最后按字段权限把不可见的列置空。写入的功能权限见下文「写入的功能权限」。令牌层面的权限见 [认证与令牌](auth.md)。
 
 - `meta`、健康检查、`login-check` 不查权限。
 - 账套主管的功能权限与数据权限都不受限。
@@ -18,6 +18,15 @@ summary: 接口按调用的 U8 操作员检查功能、数据、字段三类权�
 - 不带 `type` 的 `workflow/tasks` 只列操作员自己的待办，登录成功即可。
 - 授权来自操作员本人或所属角色（不做角色继承）。
 - 请求的 `year` 落在年度库启用年度之后（例如省略 `year` 时取登录日期的年份）也按启用年度的授权判断；登录日期不参与。
+
+### 写入的功能权限 {#write-function-permission}
+
+U8 客户端在窗体上检查「录入」「审核」等按钮的权限。业务组件中只有库存组件自己检查；销售、采购、应收应付、生产订单和多数档案的组件不检查，因此由桥检查：
+
+- 桥的 [`writePermission`](../configuration.md#write-permission) 为 `enforce` 时，写入前按 U8 的按钮权限检查，缺少时 403 `no_permission`，如「没有发货单审核（SA03020102）权限」。新安装缺省为 `enforce`。
+- 为 `off`（没有这个键时相同）或 `log` 时，这些写入不因缺功能权限被拒绝，能调用写接口的操作员都能执行。
+- 总账、核销制单、关闭打开、质检等接口自带检查，不受这个设置影响，所需权限写在各接口页上。
+- 账套主管不受限。启用前用 [`perm/check_operations`](../ref/system/perm.md#check-operations) 核对各操作员的授权。
 
 ## 数据权限 {#data-permission}
 
@@ -45,7 +54,7 @@ summary: 接口按调用的 U8 操作员检查功能、数据、字段三类权�
 
 | 模块 | 单据类型与报表 |
 | --- | --- |
-| `ST`（库存） | 单据：`purchase_in`、`other_in`、`other_out`、`product_in`、`material_out`、`sale_out`、`stock_opening`、`transfer`、`shape_change`、`assembly`、`disassembly`、`transfer_request`、`stock_check`、`position_adjust`、`material_app`、`scrap_record`、`scrap_disposal` |
+| `ST`（库存） | 单据：`purchase_in`、`other_in`、`other_out`、`product_in`、`material_out`、`sale_out`、`stock_opening`、`transfer`、`shape_change`、`assembly`、`disassembly`、`transfer_request`、`stock_check`、`position_adjust`、`material_app`、`scrap_record`、`scrap_disposal`、`limit_issue` |
 | `ST`（库存） | 报表：现存量、库存台账 / 汇总 / 货位 / 批次 / 库龄 / 展望、库存期初、产成品入库日报、经营管理产量段 |
 | `SA`（销售） | `sale_order`、`dispatch`、`sale_invoice`、`sale_return`、`sale_return_apply`、`sale_quote`、`inventory_price_adjust`；销售统计与毛利 / 信用 / 价格表 / 订单执行 / 经营管理销售分析 |
 | `PU`（采购） | `purchase_order`、`arrival`、`purchase_invoice`、`purchase_return`、`arrival_reject`、`purchase_requisition`、`purchase_settle`、`vendor_price_adjust`；采购综合统计、到货时效、价格历史、未开票入库、采购入库日报（后三张的入库行仓库按 `ST` 的仓库选项，同 `purchase_in`） |
@@ -221,6 +230,7 @@ summary: 接口按调用的 U8 操作员检查功能、数据、字段三类权�
 | `other_in`、`other_out`、`sale_out`、`product_in`、`material_out` | `0301`、`0302`、`0303`、`0411`、`0412` |
 | `transfer`、`transfer_request`；`shape_change` | `0304`；`0305` |
 | `scrap_record`；`scrap_disposal` | `0314`；`0315` |
+| `limit_issue` | `0310` |
 | `dispatch`、`sale_return`、`sale_return_apply` | `01`、`VCH_01`、`dispatchpriceref`、`SARefDispB` |
 | `sale_quote` | `16`（销售报价单列表）、`VCH_16`（销售报价单）、`quotepriceref`（参照报价单） |
 | `stock_opening`、`stock_check`、`ia_adjust`、`inventory_price_adjust`；`reports/opening_balance` 的 `module=stock` | 出入库单列表的并集（`24`、`0301`、`0302`、`0303`、`0411`、`0412`） |

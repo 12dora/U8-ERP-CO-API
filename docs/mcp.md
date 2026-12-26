@@ -23,7 +23,7 @@ which u8co-mcp
 
 ## 2. 配置
 
-1. 在身份提供方为 MCP 单独登记一个 client credentials 客户端（例如 `mcp-client`），在 API 的信任配置里给它需要的权限：只查询就只给读权限（`configuration.md`「OIDC 信任配置」）。
+1. 在身份提供方为 MCP 单独登记一个 client credentials 客户端（例如 `mcp-client`），在 API 的信任配置里给它需要的权限：只查询就只给读权限（[调用方认证](authentication.md#oidc)）。
 2. 在 U8 里给它用的操作员最小的功能权限和数据权限。
 3. 写本机配置和密钥文件：
 
@@ -35,7 +35,7 @@ printf '%s' '<U8 口令>'   > ~/.config/u8co/mcp-u8-password
 chmod 600 ~/.config/u8co/mcp-client-secret ~/.config/u8co/mcp-u8-password
 ```
 
-键的含义、令牌的三种来源（`client_credentials`、`file`、`env`）和权限要求见 [配置参考](configuration.md) 的 MCP 一节。口令也可以放在环境变量 `U8CO_MCP_PASSWORD` 里（只用于 `u8` 段的缺省身份）。只读场景在配置里写 `"read_only": true`，写工具就不出现。存货核算记账、期末处理和经过存货核算的月末结账要跑几分钟，按 `long_timeout_s`（缺省 1000 秒）等，见配置参考。
+键的含义、令牌的三种来源（`client_credentials`、`file`、`env`）和权限要求见 [配置参考](configuration.md) 的 MCP 一节。使用 API 服务签发的调用方密钥时，把密钥存成文件，写 `"token": {"type": "file", "path": "~/.config/u8co/api-token"}`；不需要身份提供方。密钥的权限由 API 判断：配置了 `mgmt` 段就列出 `u8_mgmt_*` 工具，密钥没有经营管理权限时调用返回 403。口令也可以放在环境变量 `U8CO_MCP_PASSWORD` 里（只用于 `u8` 段的缺省身份）。只读场景在配置里写 `"read_only": true`，写工具就不出现。存货核算记账、期末处理和经过存货核算的月末结账要跑几分钟，按 `long_timeout_s`（缺省 1000 秒）等，见配置参考。
 
 4. 自检：
 
@@ -65,7 +65,7 @@ u8co-mcp --check
 - 只读：每个身份各有 `read_only`。`u8_write` 的 `as` 只列可写的身份；用只读身份调写路由返回 `read_only`（「身份 audit 只读，不能调用写路由」）。全部身份只读（或顶层 `read_only` 为 `true`）时不提供 `u8_write`。
 - 结果：配了两个及以上身份时，这些工具的成功和失败结果都带顶层 `as`，对话记录里能看到是哪个身份执行的。
 - 不需要切换会话：每个调用自带身份，登录信息随请求体发出，没有「当前身份」这种会话状态，交替使用多个身份互不影响。
-- 审计：本服务不另写审计文件，以 API 的审计为准：每条记录有 `operators`（`账套=操作员`）、调用方和用户（[架构](architecture.md)「审计」）。建议把该调用方信任项的 `operators.allow` 写成配置的这几个操作员，改动过的客户端也不能用其他操作员（[配置参考](configuration.md)「OIDC 信任配置」）。
+- 审计：本服务不另写审计文件，以 API 的审计为准：每条记录有 `operators`（`账套=操作员`）、调用方和用户（[架构](architecture.md)「审计」）。建议把该调用方信任项的 `operators.allow` 写成配置的这几个操作员，改动过的客户端也不能用其他操作员（[授权键](authentication.md#授权键)）。
 
 ## 3. 接入 AI 客户端
 
@@ -105,7 +105,7 @@ claude mcp add u8co --scope user --env U8CO_MCP_CONFIG=$HOME/.config/u8co/mcp.js
 
 ### 托管（HTTP 方式，多人共用）
 
-AI 平台在服务端替多个用户调工具时，不在各人电脑上起子进程，而是把 `u8co-mcp` 部署成一个 HTTP 服务：
+AI 平台在服务端替多个用户调工具时，不在各人计算机上起子进程，而是把 `u8co-mcp` 部署成一个 HTTP 服务：
 
 ```
 AI 平台 --HTTP (MCP Streamable HTTP) + 用户的 Bearer--> u8co-mcp（托管）
@@ -124,6 +124,7 @@ u8co-mcp --http --host 0.0.0.0 --port 8095       # 配置里 token 为 {"type": 
 - 经营管理按人查询：托管方式下不能配置共用的 U8 登录（`mgmt.accounts` 里有 `operator` 或 `password_file` 时不启动），配置了 `mgmt` 就必须配置顶层 `person_proxy`（原 `mgmt.person_proxy` 已移到顶层，写在 `mgmt` 里启动报错）。每次工具调用只发一次请求给身份绑定服务（多账套也一次，带全部账套），由它验证调用者令牌、找到调用者本人在各账套绑定的 U8 操作员，再以这些操作员的登录一次调 API（多账套合并照常在 API 里做），结果只含这些操作员的功能权限和数据权限允许的数据。多账套全有或全无：任一账套没有绑定或无权，整个调用失败；API 部分账套失败（`complete` 为 `false`）时本服务也按失败处理（`incomplete`），不返回已取到的账套数据。工具列表仍按令牌的经营管理声明决定（只影响显示），能不能查以身份绑定服务和 API 的判断为准。
 - 通用读取：`person_proxy.accounts`（1 到 32 个账套）是读取工具可查的账套，这些工具各带 `acc` 参数（取值限于这些账套）：只配一个账套时可省略，配了多个时必填；`u8_describe` 总是可省略，只有查字段（`type`、`archive`、`gl`）且配了多个账套时才需要。需要 U8 登录的路由（单据、档案、报表、`meta/fields`、`archives/resolve`、`reports/uap/*`、`compat/check` 等）每次调用一个账套、一次请求交给身份绑定服务，以调用者本人在该账套绑定的 U8 操作员执行，结果只含该操作员的功能权限、数据权限和字段权限允许的数据；不需要登录的路由（`health`、`meta`、`compat/status`、`openapi`）带调用者的令牌直接调 API。`body` 里出现 `acc`、`accs`、`login`、`logins`、`operator`、`password`、`password_enc` 时本服务拒绝（`bad_arguments`），不发出。
 - 审计：令牌 `sub` 是 UUID 时，调 API 另带 `X-U8co-User`（`http.user_header`）。这个头只记审计，不是授权；授权仍看令牌本身的声明。经营管理查询和通用读取的审计由身份绑定服务和 API 记录（调用者、账套、路由、结果），本服务的日志不写令牌和请求体。
+- 托管方式按令牌的 `sub` 找到用户，只支持 OIDC 令牌，不支持调用方密钥。
 - 平台一侧：每个用户各自授权（按用户的 OAuth 连接），令牌由身份提供方按该用户的权限签发；不要用一个共享令牌加用户头冒充多人。
 - 部署：`mcp/Dockerfile`（只用标准库，构建不联网）、`mcp/compose.example.yml`、`mcp/mcp.http.example.json`。对外放在 TLS 反向代理后面；只给服务端调用时 `http.allowed_origins` 留空，带 `Origin` 头的请求一律拒绝。键的说明见 [配置参考](configuration.md) 的「HTTP 方式」。
 
@@ -219,7 +220,7 @@ Content-Type: application/json; charset=utf-8
 
 ## 5. 推荐的调用顺序
 
-让代理按这个顺序做写入（指南里也是这么写的，完整示例见 [快速开始](getting-started.md)）：
+让代理按这个顺序做写入（指南里也是这么写的，完整示例见 [快速开始](guide/quickstart.md)）：
 
 1. **解析。** 用户说的是名称（「甲公司」「示例存货 X1」），用 `u8_resolve` 换成编码；`ambiguous`、`partial` 要让用户确认，不要自己挑。
 2. **查字段。** `u8_describe type=<类型>`（修改加 `op=update`，生单加 `op=generate source=<来源>`）看能写哪些字段、中文名、哪些必填、枚举值、字段对应哪个档案。要找已有单据用 `u8_read vouchers/search`（销售发票可用数电号、`settled` 筛核销；账龄与往来账期看最长逾期天数），一次读几张用 `vouchers/load_many` / `archives/get_many`。

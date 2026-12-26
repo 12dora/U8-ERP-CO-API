@@ -279,6 +279,7 @@ type: purchase_in
 - 一张入库单只有一个仓库：行上给的 `cwhcode` 须与表头相同，否则 `400` 一张采购入库单只能有一个仓库（`field` 为该行的 `cwhcode`）。
 - 外币订单：表头币种、汇率取订单的 `cexch_name`、`nflat`；本币 = 原币 × 汇率，规则见[金额与计量](../../guide/vouchers.md#amounts)。
 - 账套开启「普通业务必有订单」且订单已有到货单时，参照订单生成入库被 U8 拒绝（该操作会造成订单到货和入库同时存在），改为参照到货单。
+- 批次、保质期存货的行给 `cbatch`、`dmadedate`、`dvdate`（`imassdate`、`cmassunit` 缺省取存货档案）。
 
 ### 参照来料检验单 {#generate-qm-incoming-check}
 
@@ -314,6 +315,7 @@ type: purchase_in
 
 - 到货单须是蓝字（`iBillType=0`，否则 `409` 来源须为蓝字到货单）、已审核、未关闭、普通采购，行未关闭。
 - 到货行要来料检验（`bGsp=1`）或存货 `bPropertyCheck=1` 时 `409` 到货单的存货需要来料检验，请先报检、检验后参照检验单入库。
+- 收货时录入批次日期：行上可给 `cbatch`、`dmadedate`、`dvdate`、`imassdate`、`cmassunit`，给了用请求的；`imassdate`、`cmassunit` 仍缺时取存货档案。参照采购订单同样。到货行没有批号或日期的保质期存货须在请求里给，否则 U8 拒绝（409 `u8_rejected`）。
 - 到货行的生产日期、失效日期、保质期、自由项照抄，`cbatch` 缺省取到货行批号；每行可选覆盖单价与税率（`ioritaxcost`、`ioricost`、`iunitcost` 三者互斥；`itaxrate`），不给时沿用到货行价格。这样生成的入库单可以再生成采购发票（行上带订单行）。
 
 ### 收发类别、货位与项目

@@ -6585,8 +6585,12 @@
         "cbmemo",
         "citem_class",
         "citemcode",
+        "cmassunit",
         "cposition",
         "cwhcode",
+        "dmadedate",
+        "dvdate",
+        "imassdate",
         "ioricost",
         "ioritaxcost",
         "itaxrate",
@@ -6636,8 +6640,12 @@
         "cbmemo",
         "citem_class",
         "citemcode",
+        "cmassunit",
         "cposition",
         "cwhcode",
+        "dmadedate",
+        "dvdate",
+        "imassdate",
         "ioricost",
         "ioritaxcost",
         "itaxrate",
@@ -7896,6 +7904,7 @@
     "create": "rollback",
     "delete": "rollback",
     "generate": {
+     "limit_issue": "rollback",
      "material_app": "rollback",
      "production_order": "rollback"
     },
@@ -7924,7 +7933,8 @@
    },
    "sources": [
     "production_order",
-    "material_app"
+    "material_app",
+    "limit_issue"
    ],
    "sub_id": "ST",
    "tables": {
@@ -7990,6 +8000,30 @@
      }
     },
     "generate": {
+     "limit_issue": {
+      "head": null,
+      "line_control": [
+       "source_line_id",
+       "quantity"
+      ],
+      "lines": {
+       "exact": [
+        "cbatch",
+        "quantity",
+        "source_line_id"
+       ],
+       "spans": []
+      },
+      "lines_max": 500,
+      "lines_min": 1,
+      "required": {
+       "head": [],
+       "lines": [
+        "source_line_id",
+        "quantity"
+       ]
+      }
+     },
      "material_app": {
       "head": {
        "exact": [
@@ -8327,6 +8361,7 @@
        "exact": [
         "cbatch",
         "cposition",
+        "cwhcode",
         "dmadedate",
         "dvdate",
         "serials",
@@ -8374,6 +8409,7 @@
        "exact": [
         "cbatch",
         "cposition",
+        "cwhcode",
         "dmadedate",
         "dvdate",
         "serials",
@@ -10208,6 +10244,214 @@
        "iprice",
        "iquantity",
        "iunitcost"
+      ],
+      "spans": [
+       {
+        "from": 22,
+        "prefix": "cdefine",
+        "to": 37
+       },
+       {
+        "from": 1,
+        "prefix": "cfree",
+        "to": 10
+       }
+      ]
+     },
+     "lines_max": 500,
+     "lines_min": 0,
+     "required": {
+      "head": [],
+      "lines": []
+     }
+    }
+   }
+  },
+  {
+   "blocked": [
+    "autoid",
+    "cbsysbarcode",
+    "chandler",
+    "cmaker",
+    "code",
+    "cscloser",
+    "cverifier",
+    "cvouchcode",
+    "dlid",
+    "editprop",
+    "foutquantity",
+    "id",
+    "idlsid",
+    "ifhquantity",
+    "ikpquantity",
+    "iposid",
+    "isosid",
+    "maker",
+    "poid",
+    "ufts",
+    "verifier"
+   ],
+   "dry_run": {
+    "close": "rollback",
+    "create": "rollback",
+    "delete": "rollback",
+    "update": "rollback",
+    "verify": "rollback"
+   },
+   "family": "st",
+   "name": "limit_issue",
+   "ops": {
+    "arap_merge": false,
+    "arap_transfer": false,
+    "arap_unverify": false,
+    "arap_verify": false,
+    "arap_voucher": false,
+    "close": true,
+    "create": true,
+    "delete": true,
+    "generate": false,
+    "lock": false,
+    "update": true,
+    "verify": true,
+    "workflow": false,
+    "writeoff": false,
+    "writeoff_auto": false,
+    "writeoff_cancel": false
+   },
+   "sources": [],
+   "sub_id": "ST",
+   "tables": {
+    "body": "MatchVouchs",
+    "body_fk": "ID",
+    "code": "cVouchCode",
+    "head": "MatchVouch",
+    "id": "ID",
+    "line_id": "AutoID",
+    "verifier": "",
+    "verify_date": ""
+   },
+   "title": "限额领料单",
+   "verify_sub": "",
+   "writable": {
+    "create": {
+     "head": {
+      "exact": [
+       "arrivedate",
+       "bomid",
+       "ccodeobject",
+       "citem_class",
+       "cmemory",
+       "cmpid",
+       "cprobatch",
+       "cpspcode",
+       "crdcode",
+       "cversion",
+       "iproorderid",
+       "plandate",
+       "quantity"
+      ],
+      "spans": [
+       {
+        "from": 1,
+        "prefix": "cdefine",
+        "to": 16
+       },
+       {
+        "from": 1,
+        "prefix": "cfree",
+        "to": 10
+       }
+      ]
+     },
+     "line_control": [],
+     "lines": {
+      "exact": [
+       "cassunit",
+       "cbatch",
+       "cbmemo",
+       "cdepcode",
+       "cinvcode",
+       "cmanager",
+       "cprocedurename",
+       "cwhcode",
+       "impoids",
+       "iplannum",
+       "iplanquantity"
+      ],
+      "spans": [
+       {
+        "from": 22,
+        "prefix": "cdefine",
+        "to": 37
+       },
+       {
+        "from": 1,
+        "prefix": "cfree",
+        "to": 10
+       }
+      ]
+     },
+     "lines_max": 500,
+     "lines_min": 1,
+     "required": {
+      "head": [
+       "cpspcode",
+       "quantity"
+      ],
+      "lines": [
+       "cinvcode",
+       "cwhcode"
+      ]
+     }
+    },
+    "generate": {},
+    "update": {
+     "head": {
+      "exact": [
+       "arrivedate",
+       "bomid",
+       "ccodeobject",
+       "citem_class",
+       "cmemory",
+       "cmpid",
+       "cprobatch",
+       "cpspcode",
+       "crdcode",
+       "cversion",
+       "iproorderid",
+       "plandate",
+       "quantity"
+      ],
+      "spans": [
+       {
+        "from": 1,
+        "prefix": "cdefine",
+        "to": 16
+       },
+       {
+        "from": 1,
+        "prefix": "cfree",
+        "to": 10
+       }
+      ]
+     },
+     "line_control": [
+      "op",
+      "line_id"
+     ],
+     "lines": {
+      "exact": [
+       "cassunit",
+       "cbatch",
+       "cbmemo",
+       "cdepcode",
+       "cinvcode",
+       "cmanager",
+       "cprocedurename",
+       "cwhcode",
+       "impoids",
+       "iplannum",
+       "iplanquantity"
       ],
       "spans": [
        {
@@ -13441,6 +13685,7 @@
   "dispatch",
   "ia_adjust",
   "inventory_price_adjust",
+  "limit_issue",
   "material_app",
   "material_out",
   "other_in",
@@ -13477,7 +13722,7 @@
   "transfer_request",
   "vendor_price_adjust"
  ],
- "revision": "a404c0925771d9380a1aecaafebe028a5a092515dbd13b7f8ecef254adfbfd5c",
+ "revision": "95febd0538147cd11ff86bb3c228e82f0674829988740b6d26f60a7a686c738a",
  "routes": [
   {
    "keys": [
@@ -16454,7 +16699,9 @@
     "sources",
     "source_ids",
     "merge_rules",
-    "code_to_head"
+    "code_to_head",
+    "split_by",
+    "allow_over_dispatch"
    ],
    "optional": [
     "idempotency_key",

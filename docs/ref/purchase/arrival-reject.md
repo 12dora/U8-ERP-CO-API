@@ -85,7 +85,7 @@ type: arrival_reject
 - `lines` 行数上限随桥 `maxLines`（缺省 500），收 `source_line_id`（原到货行 `Autoid`）、正数 `quantity`，可选正数件数 `inum`。
 - 表头同采购退货单：`cWhCode` 缺省原到货行仓库，`cDepCode` 缺省原到货单部门。
 - 来源须是已审核、未关闭的蓝字普通采购到货单，否则 409 `state_mismatch`。
-- 可拒收数量 = 到货数量 − 已拒收 − 已退货 − 已入库（合格、不合格），超过时 409「超过可拒收数量」。
+- 可拒收数量 = 到货数量 − 已拒收 − 已退货 − 已入库（合格、不合格），超过时 409「超过可拒收数量」（拒收单按 6 位小数核对，不按账套小数位舍入）。
 - 计量单位、件数和自由项取自到货行，规则同[到货单](arrival.md#generate)。多张到货单用 `sources` 代替 `id` 和 `lines`：各张须同供应商、币种、汇率、业务类型，表头取第一张，格式见[多张来源](../../guide/vouchers.md#generate-sources)。
 - 按除法折算的外币来源返回 409；已发布审批流时 409。
 - 保存后核对原到货行 `fRefuseQuantity`、件数 `fRefuseNum` 和订单行 `fPoRefuseQuantity`、`fPoRefuseNum` 已加上本次的数，订单行累计到货 `iArrQTY`、`iArrNum` 已减去本次的数（按 6 位小数；固定换算存货的 `fRefuseNum` 是累计拒收数量除以换算率），不符回滚并 409 `u8_rejected`；删除拒收单时回退。

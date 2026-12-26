@@ -6,4 +6,7 @@ tests
 *.pyc
 .env
 secrets
+keys
+*.pfx
+*.p12
 data

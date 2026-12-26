@@ -1,10 +1,10 @@
 ---
 title: 材料出库单
-summary: 生产领料出库，参照生产订单或领料申请单生成，账套允许时可无来源录入。
+summary: 生产领料出库，参照生产订单、领料申请单或限额领料单生成，账套允许时可无来源录入。
 types: material_out
 ---
 
-材料出库单记录生产领料出库，登录子系统为库存（`ST`）。参照生产订单生成时按子件领料；也可参照已审核的[领料申请单](material-app.md)生成，见[参照生单（来源：领料申请单）](#generate-app)；库存选项「领料必有订单」关闭的账套还可以无来源新增。
+材料出库单记录生产领料出库，登录子系统为库存（`ST`）。参照生产订单生成时按子件领料；也可参照已审核的[领料申请单](material-app.md)生成，见[参照生单（来源：领料申请单）](#generate-app)；还可参照[限额领料单](limit-issue.md)分轮领料，见[参照生单（来源：限额领料单）](#generate-limit)；库存选项「领料必有订单」关闭的账套还可以无来源新增。
 
 可改的内容按来源区分，见[修改](#update)。已指定货位的单据可[取消货位](position-adjust.md#position-clear)。通用规则见[单据通用规则](../../guide/vouchers.md)。
 
@@ -113,6 +113,7 @@ type: material_out
 - **来源为库存（无来源）**：见下。
 - **来源为生产订单**（一张或多张订单，含 U8 客户端做的）：可增减数量、[新增行](#update-add)、删行，至少留一行。增加后是否超领由 U8 判断；红字行请求填正数。可改表头 `cmemo`、`cdefine1`–`cdefine16` 与表体 `iquantity`、`cbmemo`、项目 `citem_class` / `citemcode`、`cdefine22`–`cdefine37`。
 - **来源为领料申请单**：不能修改（`409 state_mismatch`「只能修改来源为生产订单的单据」），要改请删除后重新生成。
+- **来源为限额领料单**：未审核时可改备注、项目、自定义项，用 `positions` 指定[货位](../../guide/vouchers.md#positions)、用 `serials` 录[序列号](../../guide/vouchers.md#serials-update)。不能改数量、增删行（`400`，行上有没有货位记录都一样）：U8 不会把改动回写到限额领料单的累计已出库数量。要改数量，[撤回](#delete)后重新生成，或审核后用负数数量再生成一轮。
 
 来源为库存的单据：
 
@@ -167,7 +168,8 @@ type: material_out
 {"ok": true, "type": "material_out", "id": 1000123, "deleted": true}
 ```
 
-- 只删来源为生产订单（各行对应的订单行都须仍为审核状态）、领料申请单或库存的单据。
+- 只删来源为生产订单（各行对应的订单行都须仍为审核状态）、领料申请单、限额领料单或库存的单据。
+- 来源为限额领料单时，删除就是撤回这一轮领料，限额领料单行的累计已出库数量一并退回。只有它是该限额领料单唯一的材料出库单、本轮未结束且限额领料单未关闭时才能撤回；否则 `409 state_mismatch`。不能撤回的数量，审核本轮的材料出库单后用负数数量[再生成一轮退料](#generate-limit)，见[撤回与退料](limit-issue.md#withdraw)。
 - U8 回退每一行子件的已领量，接口在同一事务里逐个子件核对；参照领料申请单的另回退申请单行的累计出库数量。
 - 有货位记录时，接口先让 U8 清除该单据的货位记录再删除；只清货位见[取消货位](position-adjust.md#position-clear)。
 - 有序列号的单据，接口先让 U8 删除它的序列号，各序列号恢复到保存这张单据之前的状态（领料恢复为在库，红字退料恢复为已出库）。
@@ -292,6 +294,48 @@ type: material_out
 - 申请单已有材料出库单参照时不能弃审、修改、删除。
 - 货位、批号规则同参照生产订单。通用规则见[参照生单](../../guide/vouchers.md#generate)。
 
+## 参照生单（来源：限额领料单） {#generate-limit}
+
+按[限额领料单](limit-issue.md)领一轮料：一次调用写入本次出库数量并分单，生成未审核的材料出库单，全部成功或全部不写。
+
+```op
+POST vouchers/generate
+type: material_out
+```
+
+<!-- fields generate limit_issue -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "material_out", "source_type": "limit_issue", "id": 1000123,
+ "lines": [{"source_line_id": 1000456, "quantity": 2}, {"source_line_id": 1000457, "quantity": 3, "cbatch": "B001"}]}
+```
+
+```json 响应
+{"ok": true, "type": "material_out", "id": 1000125, "code": "0000000125", "source_type": "limit_issue", "source_id": 1000123,
+ "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 2}
+```
+
+| 项 | 规则 |
+| --- | --- |
+| 来源 | 限额领料单（`id` 是它的 `ID`），未关闭（`409` 单据已关闭） |
+| 上一轮 | 上一轮的材料出库单都已审核时自动结束上一轮；有未审核的 `409`，操作员能读取该材料出库单时消息带单号 |
+| 表头 | 不收；收发类别、部门、项目、自定义项由 U8 从限额领料单带入 |
+| `lines` | 收 `source_line_id`（限额领料单行 `autoid`）、`quantity`、`cbatch`（缺省取限额领料单行的批号）；没给的行本轮不领，同一行一轮只能给一次（多个批号分几轮）。不收序列号和货位 |
+| `quantity` | 正数领料，负数退料，最多 6 位小数（超过 400）；同一轮可以有的行领料、有的行退料，同一仓库的行仍在一张材料出库单上。件数按行上的计量单位和换算率计算 |
+| `split_by` | 可省，除仓库外再按哪些字段分单：`cinvcode`、`cdepcode`、`cprocedurename`、`cmanager`。仓库总是分开 |
+| 限额 | 由 U8 按累计已出库数量判断：库存选项 `ST.bOverMatchOut` 关闭时不能超过计划出库数量；打开时按存货的出库超额上限（`fOutExcess`），没有设置上限的也不能超 |
+| 退料 | 不能超过该行累计已出库数量，超过 `409` 退料数量超过已领数量（U8 不检查，由接口控制） |
+
+- 生成多张时响应的 `id` 是第一张，另有 `ids`。
+- 现存量在审核材料出库单时检查，生成时不检查。
+- 材料出库单的日期是登录日期，所在期间已结账时 U8 拒绝（`409 u8_rejected`）。
+- **给出的 `cbatch` 与限额领料单行上原来的批号不同时，U8 会重建该行：主键 `autoid` 改变**，行号和累计已出库数量不变。下一轮生成前重新[读取](limit-issue.md#load)限额领料单取 `source_line_id`。
+- 同一轮有两行以上更换批号，而且行号（为空或重复）、存货、仓库、新批号都相同时无法区分，`409 state_mismatch`：先在 U8 给这些明细填写不重复的行号。
+- 操作员须有该限额领料单的读取权限和数据权限，否则 `403 no_permission`；撤回时还须有材料出库单和其中货位的数据权限。
+- 写入策略、只读例外另须放行限额领料单的审核（可能连带结束上一轮），见[配置](../../configuration.md)。
+- 货位管理仓库的材料出库单生成时没有货位、序列号管理的存货没有序列号，审核前先[修改](#update)材料出库单，用 `positions`、`serials` 补上。
+- 在 U8 客户端已「领料」、未「分单」的限额领料单返回 `409`：先在 U8 分单，或审核限额领料单清空本次数量。
+
 <details markdown="1"><summary>U8 实现</summary>
 
 - 无来源新增走 `USERPCO.Insert("11")`：`csource=库存`、业务类型「领料」、`vt_id` 取卡片 0412 的缺省模板（未设置时 65），表体不写 `iMPoIds`。
@@ -301,6 +345,7 @@ type: material_out
 - 参照领料申请单走 `USERPCO.Insert("11")`：表头 `csource=领料申请单`、`cbuscode` 为申请单号；所有行来自同一生产订单行时另写 `cmpocode`、`iproorderid`、`cpspcode`、`imquantity`。
 - 表体 `imaids` 是申请单行 `AutoID`，`corufts` 是申请单表头 `ufts`；`applydid` / `applycode` 属于补料申请，不写。申请单行带子件时另写 `impoids` 等订单关联。
 - U8 回写 `MaterialAppVouchs.fOutQuantity`（子件行另回写 `mom_moallocate.IssQty`），删除时退回；接口核对回写与新行的 `iMaIDs`。
+- 参照限额领料单在一个事务里依次调用 `USERPCO` 的 `VouchCheck("39")`（需要结束上一轮时）、`Update("39")`（状态 `OUTQUANTITY`）、`Verify("39")`（分单）；撤回先清掉材料出库单的货位和序列号，再依次是 `UnVerify("39")`、本次数量改 0 的 `Update`、`VouchCheck`。接口核对 `rdrecords11.iTrIds` 对应的数量、仓库与 `MatchVouchs.iSumActiQuantity`。
 - 材料出库单删除另持 `new:material_out` 锁，与生单串行。
 
 **序列号**
