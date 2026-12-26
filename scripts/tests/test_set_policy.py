@@ -217,10 +217,10 @@ foreach ($Expect in 'OLD,OLD', ('OLD,' + ('0' * 64)), 'OLD,OLD,OLD') { try { Upd
 """
         found = self._run(body.replace("OLD", old))
         self.assertEqual(found[0], "passed")
-        self.assertEqual([("已被别人修改" in line) for line in found[1:3]], [True, True])
+        self.assertEqual([("已被其他会话修改" in line) for line in found[1:3]], [True, True])
         self.assertEqual(found[3], "passed")
-        self.assertIn("已被别人修改", found[4])
-        self.assertIn("个数多于", found[5])
+        self.assertIn("已被其他会话修改", found[4])
+        self.assertIn("数量多于", found[5])
 
     def test_first_activation_is_put_back_when_the_owner_cannot_be_set(self) -> None:
         (self.dir / "api.json").unlink()

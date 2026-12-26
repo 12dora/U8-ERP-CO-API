@@ -32,7 +32,7 @@ PERIOD_END_ROUTE = "/v1/ia/period_end"
 _REFUSED = frozenset(("state_mismatch", "u8_rejected"))
 # 记 N/A 的已知环境原因（桥的中文 message 片段）：账套设置不支持、存货核算未启用或该月早于启用月份、已结账、
 # 期末处理时该月还没有记账数据。其余 409 都按回归失败报。
-_ENV_REASONS = ("接口暂不支持", "启用", "已结账", "没有记账数据")
+_ENV_REASONS = ("接口暂不支持", "启用", "已结账", "暂无记账数据")
 _UNCOSTED = "无法确定成本"
 
 

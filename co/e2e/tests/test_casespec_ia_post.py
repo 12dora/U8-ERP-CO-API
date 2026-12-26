@@ -28,7 +28,7 @@ _SQL = "co.e2e.casespec.ia_post.run_guarded"
 _NOT_TEST = U8CoError(403, "test_account_only", "存货核算只对配置为测试账套的账套开放")
 _DISABLED = U8CoError(403, "feature_disabled", "第二级写入未打开")
 _UNCOSTED = U8CoError(
-    409, "state_mismatch", "有存货 U8 无法确定成本（U8 界面会要求手工输入单价），没有记账：共 2 个，例如 仓库 01 存货 A001"
+    409, "state_mismatch", "有存货 U8 无法确定成本（U8 界面会要求手工输入单价），未记账：共 2 个，例如 仓库 01 存货 A001"
 )
 _UNSUPPORTED = U8CoError(409, "state_mismatch", "仓库 02 的计价方式不是全月平均法，接口暂不支持；请在 U8 里处理")
 _UNMAPPED = U8CoError(409, "state_mismatch", "存货核算拒绝本次操作（编号 50099）")

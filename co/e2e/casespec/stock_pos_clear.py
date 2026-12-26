@@ -1,7 +1,7 @@
 """取消货位（vouchers/position_clear）用例。
 
 stock-position-clear：货位仓库里新建带货位的其他出库 1 个 → 预演取消（200 dry_run，货位台账不变）→ 取消：删 1 行，
-  货位存量回到原值、现存量不变（与保存后相同）、表体货位清空、单据仍在 → 再取消 409「单据没有指定货位」→ 删除单据，全部回退。
+  货位存量回到原值、现存量不变（与保存后相同）、表体货位清空、单据仍在 → 再取消 409「单据未指定货位」→ 删除单据，全部回退。
 stock-position-clear-line：带货位的其他入库两行并审核 → 不属于本单的行 400 → 预演第 2 行不变 → 取消第 1 行：
   台账剩 1 行、货位存量减 1、只有第 1 行货位清空 → 第 1 行再取消 409 → 整单取消剩下的一行 → 弃审删除。
 stock-position-clear-negative-409：带货位的其他入库 1 个并审核 → 其他出库把该货位出到 0 → 取消入库单货位会让结存
@@ -36,7 +36,7 @@ _VERIFY = "/v1/vouchers/verify"
 _DELETE = "/v1/vouchers/delete"
 _CLEAR = "/v1/vouchers/position_clear"
 _MEMO = "CO桥回归"
-_NO_BINS = "单据没有指定货位"
+_NO_BINS = "单据未指定货位"
 _KIND_VT = {"purchase_in": "01", "other_out": "09"}
 
 

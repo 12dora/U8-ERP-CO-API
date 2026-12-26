@@ -79,7 +79,7 @@ $states = @(Save-FileState '{self.dir}' @('a', 'b', 'c'))
 'y' | Set-Content -LiteralPath '{self.dir / "c"}'
 try {{ Restore-FileState $states }} catch {{ $_.Exception.Message.Split('：')[0] }}
 """
-        self.assertEqual(run_ps(body), ["这些文件没能写回"])
+        self.assertEqual(run_ps(body), ["以下文件未能写回"])
         self.assertEqual((self.dir / "a").read_text(encoding="utf-8"), "a")
         self.assertEqual(self._names(), ["a", "b"])
 

@@ -25,7 +25,7 @@ from co.e2e.casespec.steps import auth_fields, invoke
 from co.e2e.casespec.tier2 import tier2_refused
 
 ROUTE = "/v1/periods/close"
-_ORDER_TEXT = "上一期间还没结账"
+_ORDER_TEXT = "上一期间尚未结账"
 _GL = 8  # 一行里总账标志的下标：年度、期间、采购、销售、库存、存货、应收、应付、总账
 _MODULES = ("pu", "sa", "st", "ia", "ar", "ap", "gl")
 

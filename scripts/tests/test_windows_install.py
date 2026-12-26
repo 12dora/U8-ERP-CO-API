@@ -343,7 +343,7 @@ class JointsTest(unittest.TestCase):
                 "$script:Calls[1].Split('|')[0]"
             )
             got = run_ps(body)
-        self.assertEqual(got[:4], ["802口令不正确", "803没有返回结果，退出码 3", True, True])
+        self.assertEqual(got[:4], ["802口令不正确", "803未返回结果，退出码 3", True, True])
         self.assertEqual(got[4], "--login-check --root /b --acc 802 --year 2020 --operator op002 --date 2020-12-31 --json")
 
     def test_connection_file(self) -> None:
@@ -408,10 +408,10 @@ class JointsTest(unittest.TestCase):
                 "function Read-BridgeSecret { $script:Secret }\nfunction Stop-ApiService { $script:Steps += 'stop,'; $true }\nfunction Write-InstallResult { }\n"
                 "function Update-Api($Source, $New, $Secret) { Copy-BridgeSecret $script:SecretPath $Secret ' API ' }\n"
                 "function Get-Outcome { $script:Steps = ''; try { Install-Api; $script:Steps + 'ok' } catch { $script:Steps + $_.Exception.Message } }\n"
-                "$ServiceName = 'x'; $TlsPfxPasswordFile = ''; $script:Secret = ''\n(Get-Outcome) -like '没有保存过桥的共享密钥*other.hex*'\n"
+                "$ServiceName = 'x'; $TlsPfxPasswordFile = ''; $script:Secret = ''\n(Get-Outcome) -like '尚未保存桥的共享密钥*other.hex*'\n"
                 "$script:Secret = 'b' * 64; Get-Outcome; @($script:SavedFiles | ForEach-Object { $_.Path })[-1]\n$script:Secret = ''; Get-Outcome\n"
                 "[System.IO.File]::WriteAllText((Get-RuntimePath 'config\\api.env'), 'U8CO_BRIDGE_SECRET_FILE=/elsewhere/none.hex'); $script:Secret = 'b' * 64; Get-Outcome\n"
-                "[System.IO.File]::WriteAllText((Get-RuntimePath 'config\\api.env'), 'U8CO_BRIDGE_SECRET_FILE='); (Get-Outcome) -like 'api.env 没有写*'"
+                "[System.IO.File]::WriteAllText((Get-RuntimePath 'config\\api.env'), 'U8CO_BRIDGE_SECRET_FILE='); (Get-Outcome) -like 'api.env 未指定*'"
             )
             self.assertEqual(run_ps(body), [True, "stop,ok", f"{folder}/config/other.hex", "stop,ok", "outside", True])
             self.assertEqual([path.name for path in sorted((Path(folder) / "config").iterdir())], ["api.env", "other.hex"])

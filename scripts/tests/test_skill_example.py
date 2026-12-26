@@ -411,7 +411,7 @@ class ReadBackTests(Case):
                 self.server.loaded = answer
                 text = self.commit(code=3)
                 self.assertIn("订单已保存：id=2 单号=0000000002", text)
-                self.assertIn("只差读回核对", text)
+                self.assertIn("仅读回核对未完成", text)
         self.assertEqual(len(self.server.sent), 1)
 
     def test_differences_are_listed(self) -> None:

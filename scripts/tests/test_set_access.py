@@ -60,7 +60,7 @@ try { Assert-AccessParams ([pscustomobject]@{ Bridge = $false; Api = $true }) @(
 Assert-AccessParams ([pscustomobject]@{ Bridge = $true; Api = $false }) @()
 'ok'
 """
-        self.assertEqual(run_ps(body), ["本机没有安装桥", "ok"])
+        self.assertEqual(run_ps(body), ["本机未安装桥", "ok"])
 
     def test_unknown_value_is_refused_by_the_parameter(self) -> None:
         done = subprocess.run(

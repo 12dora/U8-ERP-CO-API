@@ -216,7 +216,7 @@ def _prepare_month(fix: _Fixture) -> tuple[str, str] | None:
         if st == 200:
             fix.reopened_mods.append(mod)
             continue
-        if st == 409 and ("还没结账" in str(pay.get("message") or "") or "未启用" in str(pay.get("message") or "")):
+        if st == 409 and ("尚未结账" in str(pay.get("message") or "") or "未启用" in str(pay.get("message") or "")):
             continue
         return "FAIL", f"准备空月取消 {mod} 结账失败：{_brief(st, pay)}"
     return None

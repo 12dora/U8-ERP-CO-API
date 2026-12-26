@@ -77,7 +77,7 @@ class PermWatchTests(unittest.TestCase):
             with self.subTest(answer=answer):
                 report = self._run(answer)
                 self.assertEqual((report.code, report.status), (1, "down"))
-                self.assertIn("没有检查任何操作员", report.message)
+                self.assertIn("未检查任何操作员", report.message)
 
     def test_long_lists_are_cut(self) -> None:
         report = self._run(reply(*(row(f"op00{i}", missing("XX01")) for i in range(5))))
@@ -107,7 +107,7 @@ class PermWatchTests(unittest.TestCase):
         self.assertEqual((report.status, report.message), ("up", "设置无变化；操作员权限无缺失（检查 1 人）"))
         nobody = self._run([NOTHING, NOTHING], ENTRY)
         self.assertEqual(nobody.status, "down")
-        self.assertIn("没有检查任何操作员", nobody.message)
+        self.assertIn("未检查任何操作员", nobody.message)
 
     def test_operators_are_counted_once_across_calls_and_accounts(self) -> None:
         default = reply(row("op001"), row("op002"))

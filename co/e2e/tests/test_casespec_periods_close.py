@@ -26,7 +26,7 @@ _STEP = Step("custom")
 _SQL = "co.e2e.casespec.periods_close.run_guarded"
 _NOT_TEST = U8CoError(403, "test_account_only", "月末结账只对配置为测试账套的账套开放")
 _DISABLED = U8CoError(403, "feature_disabled", "第二级写入未打开")
-_ORDER = U8CoError(409, "state_mismatch", "总账 2026 年 10 期：上一期间还没结账（2026 年第一个未结账期间是 9 期）")
+_ORDER = U8CoError(409, "state_mismatch", "总账 2026 年 10 期：上一期间尚未结账（2026 年第一个未结账期间是 9 期）")
 
 
 def setUpModule() -> None:

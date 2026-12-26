@@ -32,8 +32,8 @@ VOUCHER_ROUTE = "/v1/ia/voucher"
 DELETE_ROUTE = "/v1/ia/voucher/delete"
 LOAD_ROUTE = "/v1/gl/vouchers/load"
 _NOT_TEST_NA = "桥没开第二级写入或账套不在 testAccounts 里（403 feature_disabled / test_account_only）"
-# 记 N/A 的已知环境原因（桥的中文 message 片段）：账套设置不支持、未启用、已结账、存货核算科目没有设置。
-_ENV = ("接口暂不支持", "启用", "已结账", "没有设置")
+# 记 N/A 的已知环境原因（桥的中文 message 片段）：账套设置不支持、未启用、已结账、存货核算科目未设置。
+_ENV = ("接口暂不支持", "启用", "已结账", "未设置")
 
 
 def _send(env: Env, route: str, body: dict) -> tuple[int, dict]:

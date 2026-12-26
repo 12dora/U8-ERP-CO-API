@@ -128,7 +128,7 @@ class SettingsTest(unittest.TestCase):
 
     def test_settings_file_is_checked(self) -> None:
         cases = [
-            ({"push_url": URL, "extra": 1}, "不认识的键 extra"),
+            ({"push_url": URL, "extra": 1}, "无法识别的键 extra"),
             ({"accounts": [account(acc="1")]}, "3 位数字"),
             ({"accounts": [account(), account()]}, "重复"),
             ({"accounts": [account(operator="op 1")]}, "操作员编码"),
@@ -148,7 +148,7 @@ class SettingsTest(unittest.TestCase):
                     self.assertIn(wanted, got[0])
             path = settings(folder, push_url=URL)
             got = run_ps(load() + f"try {{ Read-EventsSettings '{path}' 'https://a.example.com/' }} catch {{ $_.Exception.Message }}")
-            self.assertIn("只能给一处", got[0])
+            self.assertIn("仅可在一处指定", got[0])
             path.write_text('{"push_secret": "secret-text', encoding="utf-8")
             got = run_ps(load() + f"try {{ Read-EventsSettings '{path}' '' }} catch {{ $_.Exception.Message }}")
             self.assertEqual(got, ["设置文件不是 JSON"])
@@ -444,7 +444,7 @@ class ChangeTest(unittest.TestCase):
         entry = self.read("config.json")["accounts"]
         self.assertEqual(entry, [{"acc": "801", "operator_file": f"{self.root}/config/operator-801.json", "sources": ["gl"]}])
         got = self.change(given={"accounts": [{"acc": "801", "operator": "op002"}]})
-        self.assertIn("要给操作员和口令", got[0])
+        self.assertIn("须提供操作员和口令", got[0])
 
     def test_year_of_yearly_archives_is_not_changed_here(self) -> None:
         year = {"accounts": [{"acc": "801", "year": "2027"}]}
@@ -491,7 +491,7 @@ class ChangeTest(unittest.TestCase):
         self.assertEqual({path.name: path.read_bytes() for path in (self.root / "config").iterdir()}, before)
 
     def test_nothing_to_change(self) -> None:
-        self.assertEqual(self.change()[:2], ["没有要改的内容", ""])
+        self.assertEqual(self.change()[:2], ["无待修改内容", ""])
 
 
 @unittest.skipUnless(find_pwsh(), "没有 pwsh")
@@ -547,7 +547,7 @@ class SharedScriptsTest(unittest.TestCase):
         (self.folder / "api/config/api.env").write_text("", encoding="utf-8")
         extra = "$script:ApiAbsent = $false; function Get-ApiSettings { [pscustomobject]@{ U8CO_BRIDGE_SECRET_FILE = '' } }\n"
         done, _, calls, _, bridge, events = self.rotate("Both", extra)
-        self.assertIn("没有写 U8CO_BRIDGE_SECRET_FILE", done)
+        self.assertIn("未指定 U8CO_BRIDGE_SECRET_FILE", done)
         self.assertEqual((calls, bridge, events), ("", "a" * 64, "a" * 64))
 
     def test_secret_files_are_closed_before_the_new_text(self) -> None:
@@ -570,7 +570,7 @@ class SharedScriptsTest(unittest.TestCase):
         self.assertEqual(self.rotate("Events", given + "$script:FailAt = 'health'")[-1], "a" * 64)
         got = self.rotate("Events", given)
         self.assertEqual((got[0], got[1], got[-1]), ("ok", "events", "e" * 64))
-        self.assertIn("要给 -SecretFile", self.rotate("Events")[0])
+        self.assertIn("须指定 -SecretFile", self.rotate("Events")[0])
 
     def test_default_folder_is_only_for_the_default_installation(self) -> None:
         body = (

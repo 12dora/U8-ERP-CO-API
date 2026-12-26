@@ -131,7 +131,7 @@ class ClosedPeriodTests(unittest.TestCase):
         self.assertEqual(len(client.calls), 1)
 
     def test_wrong_code_fails(self) -> None:
-        client = _Client([U8CoError(409, "state_mismatch", "单据没有指定货位")])
+        client = _Client([U8CoError(409, "state_mismatch", "单据未指定货位")])
         status, detail = _run_closed(client, ["ROW:purchase_in|7\n", "ROW:1\n", "ROW:1\n"])
         self.assertEqual(status, "FAIL")
         self.assertIn("period_closed", detail)

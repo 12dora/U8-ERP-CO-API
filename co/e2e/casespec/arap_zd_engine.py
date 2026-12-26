@@ -68,7 +68,7 @@ def _norm_line(ln: dict) -> dict:
 def _check_engine_dry_wording(resp: dict, label: str) -> None:
     msg = str(resp.get("message") or "")
     note = str((((resp.get("detail") or {}).get("voucher") or {}).get("pz_id_note")) or "")
-    if "没有调用 U8 组件" in msg or "已随回滚撤销" in msg or "已随回滚撤销" in note:
+    if "未调用 U8 组件" in msg or "已随回滚撤销" in msg or "已随回滚撤销" in note:
         raise _Fail(f"{label} 预演文案失实：message={msg!r}, pz_id_note={note!r}")
 
 

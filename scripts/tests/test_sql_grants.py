@@ -64,12 +64,12 @@ def source_rights() -> dict[tuple[str, str], str]:
 class SqlLeftoverTest(unittest.TestCase):
     def test_remove_data_picks_only_abandoned_copies(self) -> None:
         script = (ROOT / "installer/remove-data.ps1").read_text(encoding="utf-8-sig")
-        function = re.search(r"^function Get-SqlLeftover.*?^}", script, re.M | re.S).group(0)
+        function = re.search(r"^function Get-WriteLeftover.*?^}", script, re.M | re.S).group(0)
         left = f"sql.json.{'0a' * 16}.tmp"
         with tempfile.TemporaryDirectory() as folder:
             for name in (left, "sql.json", "sql.json.lock", "sql.json.old.tmp", f"sql.json.{'0a' * 16}.bak"):
                 Path(folder, name).write_text("x", encoding="utf-8")
-            self.assertEqual(run_ps(f"{function}\nGet-SqlLeftover '{folder}'"), [left])
+            self.assertEqual(run_ps(f"{function}\nGet-WriteLeftover '{folder}'"), [left])
 
 
 class SqlGrantsTest(unittest.TestCase):
