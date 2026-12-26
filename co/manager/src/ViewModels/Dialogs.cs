@@ -21,7 +21,7 @@ namespace U8CoManager
             EnterAccepts = true;
             Width = NormalWidth;
             AcceptCommand = new Command(delegate { PageViewModel.Forget(Submit()); }, delegate { return !_working && CanAccept; });
-            CancelCommand = new Command(Cancel, delegate { return !_working; });
+            CancelCommand = new Command(Cancel, delegate { return CanCancel; });
         }
 
         protected ShellViewModel Shell { get; private set; }
@@ -67,17 +67,28 @@ namespace U8CoManager
             get { return true; }
         }
 
+        /// <summary>为假时不能关闭。执行期间可以关闭的对话框自己停止操作，并忽略之后的结果。</summary>
+        protected virtual bool CanCancel
+        {
+            get { return !_working; }
+        }
+
         public async Task Submit()
         {
-            if (!CanAccept)
+            if (CanAccept)
             {
-                return;
+                await Perform(Accept);
             }
+        }
+
+        /// <summary>执行对话框里的一个操作：期间按钮不可用，出错时显示原因。</summary>
+        protected async Task Perform(Func<Task> work)
+        {
             Error = null;
             SetWorking(true);
             try
             {
-                await Accept();
+                await work();
             }
             catch (Exception ex)
             {
@@ -377,11 +388,7 @@ namespace U8CoManager
         {
             _bridge = bridge;
             CancelText = "关闭";
-            Request = new LoginRequest
-            {
-                Year = DateTime.Today.Year.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                Date = DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
-            };
+            Request = LoginRequest.Today();
         }
 
         public LoginRequest Request { get; private set; }

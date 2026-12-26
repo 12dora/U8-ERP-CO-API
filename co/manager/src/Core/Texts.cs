@@ -7,6 +7,8 @@ namespace U8CoManager
     /// <summary>各页共用的显示文字和文本换算，纯函数。</summary>
     public static class Texts
     {
+        public const string RestartEffect = "重新启动期间调用会失败。正在执行的调用最多等待约一分钟，超时的长时间写入可能被中断。";
+
         public const string Product = "U8 接口管理工具";
         public const string Separator = "、";
 

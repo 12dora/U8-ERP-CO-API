@@ -3,6 +3,8 @@
 var
   Probe: String;
   HasBridge, HasApi: Boolean;
+  { 组件页目录框的内容，和当前检查结果对应的内容。没有显示目录框时都为空。 }
+  U8HomeField, U8HomeCheckedText: String;
 
 function ApiAvailable: Boolean;
 begin
@@ -11,7 +13,7 @@ end;
 
 function U8Available: Boolean;
 begin
-  Result := JsonText(Probe, 'u8_home') <> '';
+  Result := U8Usable(Probe, U8HomeField, U8HomeCheckedText);
 end;
 
 { 检查程序本身需要 .NET Framework 4.8。它不能运行时由安装程序直接看注册表，一次列全缺少的部分。 }
@@ -32,10 +34,19 @@ begin
     Result := '无法检查本机环境，请查看安装日志。';
 end;
 
+{ 已安装的桥实际使用的 U8 安装目录。 }
+function InstalledU8Home: String;
+var
+  Text: AnsiString;
+begin
+  Result := '';
+  if LoadStringFromFile(Opt.BridgeRoot + '\config.json', Text) then Result := ConfiguredU8Home(UTF8Decode(Text));
+end;
+
 { 返回错误说明，成功为空串。 }
 function RunProbe: String;
 var
-  Params: String;
+  Folder, Params: String;
   R: TToolResult;
 begin
   Result := '';
@@ -43,11 +54,18 @@ begin
   ExtractTemporaryFile('u8co-bridge.exe');
 #endif
   Params := '--probe-host --json';
-  if BadValue(Opt.U8Home) then RaiseException('U8HOME 含有不能使用的字符');
-  if Opt.U8Home <> '' then Params := '--probe-host --u8-home "' + RemoveBackslash(Opt.U8Home) + '" --json';
+  { U8HOME 或刚检查的目录优先；否则已安装的桥按它的设置检查。 }
+  Folder := Opt.U8Home;
+  if Folder = '' then Folder := InstalledU8Home;
+  if BadValue(Folder) then RaiseException('U8HOME 含有不能使用的字符');
+  if Folder <> '' then Params := '--probe-host --u8-home "' + RemoveBackslash(Folder) + '" --json';
   R := RunTool('probe-host', ExpandConstant('{tmp}\u8co-bridge.exe'), Params);
   Probe := R.Json;
-  if JsonRaw(Probe, 'checks') = '' then
+  if JsonRaw(Probe, 'checks') <> '' then Exit;
+  { 指定的目录不是带盘符的完整路径时，检查程序以退出码 1 结束，没有结果。 }
+  if (Folder <> '') and (R.ExitCode = 1) then
+    Result := '不能使用这个 U8 安装目录。请填写带盘符的完整路径，例如 C:\U8SOFT。'
+  else
     Result := MissingRuntime;
 end;
 

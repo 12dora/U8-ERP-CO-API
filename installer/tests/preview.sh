@@ -28,6 +28,9 @@ reset_data() {
   rm -rf "$work/preview"
   mkdir -p "$work/preview/bridge-root" "$work/preview/api/config" "$work/preview/api/app"
   cp "$here"/samples/*.json "$work/preview/"
+  cp "$here/samples/probe-host-u8folder-checked.json" "$work/preview/probe-host-problems.json"
+  cp "$here/samples/probe-host-u8folder.json" "$work/preview/probe-host-edited.json"
+  cp "$here/samples/probe-host-u8folder-checked.json" "$work/preview/probe-host-edited-checked.json"
   touch "$work/preview/example.pfx" "$work/preview/example.u8co-connect"
   chmod -R a+rwX "$work/preview"
 }
@@ -106,6 +109,18 @@ for scale in "${scales[@]}"; do
   scene "$scale" old
   start_box "$scale"
   scene "$scale" unsupported
+  # 没有找到 U8：指定目录后检查，一次认出、一次认不出。
+  start_box "$scale"
+  scene "$scale" u8folder /ACCOUNTS=801 /KEYNAME=app-a '/CHECKFOLDER=D:\U8SOFT'
+  start_box "$scale"
+  scene "$scale" badfolder /COMPONENTS=api,manager /BRIDGEURL=http://192.0.2.10:18089/u8co '/BRIDGEKEYFILE=Z:\preview\example.pfx' /KEYNAME=app-a \
+    '/CHECKFOLDER=D:\Backup\U8SOFT'
+  # 检查通过后又改了目录：结果作废。
+  start_box "$scale"
+  scene "$scale" edited /ACCOUNTS=801 /BRIDGEURL=http://192.0.2.10:18089/u8co '/BRIDGEKEYFILE=Z:\preview\example.pfx' /KEYNAME=app-a \
+    '/CHECKFOLDER=D:\U8SOFT' '/EDITFOLDER=D:\Other'
+  start_box "$scale"
+  scene "$scale" problems /DIALOG=problems
   start_box "$scale"
   scene "$scale" license /DIALOG=license
   start_box "$scale"

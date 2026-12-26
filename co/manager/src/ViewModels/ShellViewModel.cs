@@ -9,6 +9,7 @@ namespace U8CoManager
     public sealed class ShellViewModel : Observable
     {
         readonly IBackendSource _source;
+        readonly PageViewModel[] _all;
         Installation _installation;
         PageViewModel _page;
         DialogViewModel _dialog;
@@ -21,10 +22,11 @@ namespace U8CoManager
             Jobs = jobs;
             Desktop = desktop;
             Installations = new List<Installation>(source.Find());
-            Pages = new PageViewModel[]
+            _all = new PageViewModel[]
             {
                 new OverviewViewModel(this), new KeysViewModel(this), new OidcViewModel(this),
-                new AccessViewModel(this), new PolicyViewModel(this), new UsageViewModel(this), new DiagnosticsViewModel(this)
+                new AccessViewModel(this), new PolicyViewModel(this), new UsageViewModel(this), new DiagnosticsViewModel(this),
+                new DatabaseViewModel(this)
             };
             Requirement = MissingNotice(source.Missing());
             if (Installations.Count > 0)
@@ -32,6 +34,7 @@ namespace U8CoManager
                 _installation = Installations[0];
                 Backend = source.Open(_installation);
             }
+            OfferPages();
         }
 
         public IJobs Jobs { get; private set; }
@@ -58,12 +61,36 @@ namespace U8CoManager
                     return;
                 }
                 Backend = _source.Open(value);
-                foreach (PageViewModel page in Pages)
+                foreach (PageViewModel page in _all)
                 {
                     page.Reset();
                 }
+                OfferPages();
+                if (_page != null && Array.IndexOf(Pages, _page) < 0)
+                {
+                    _page = Pages[0];
+                }
+                Changed("Page");
                 OpenCurrent();
             }
+        }
+
+        /// <summary>按名称选择安装；没有这个名称时保持不变。</summary>
+        public void Select(string name)
+        {
+            Installation = Installations.Find(delegate(Installation x)
+            {
+                return string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase) || string.Equals(x.ApiService, name + "-api", StringComparison.OrdinalIgnoreCase);
+            });
+        }
+
+        /// <summary>关闭对话框，切换到指定类型的页面。</summary>
+        public T Show<T>() where T : PageViewModel
+        {
+            CloseDialog();
+            T found = (T)Array.Find(Pages, delegate(PageViewModel x) { return x is T; });
+            Page = found;
+            return found;
         }
 
         public PageViewModel Page
@@ -158,6 +185,12 @@ namespace U8CoManager
             _activity = text;
             Changed("Activity", "ActivityTime", "Busy");
             CommandManager.InvalidateRequerySuggested();
+        }
+
+        void OfferPages()
+        {
+            Pages = Array.FindAll(_all, delegate(PageViewModel page) { return page.Offered(_installation); });
+            Changed("Pages");
         }
 
         void OpenCurrent()

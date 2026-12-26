@@ -98,6 +98,21 @@ namespace U8CoManager
             return found;
         }
 
+        /// <summary>全部元素都是对象的数组；键不存在、不是数组或含有其他值时返回 null。</summary>
+        public List<JsonMap> Objects(string key)
+        {
+            object[] items = Get(key) as object[];
+            List<JsonMap> found = Maps(key);
+            return items == null || items.Length != found.Count ? null : found;
+        }
+
+        /// <summary>整数；其他类型返回 null。</summary>
+        public long? Integer(string key)
+        {
+            object value = Get(key);
+            return value is int || value is long ? Convert.ToInt64(value, CultureInfo.InvariantCulture) : (long?)null;
+        }
+
         /// <summary>字符串数组；值不是数组时返回 null。</summary>
         public string[] List(string key)
         {

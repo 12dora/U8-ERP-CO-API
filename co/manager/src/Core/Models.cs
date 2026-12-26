@@ -200,6 +200,9 @@ namespace U8CoManager
     public sealed class ListenInfo
     {
         public string Address { get; set; }
+
+        /// <summary>证书上的主机名；没有证书或不是具体的主机名时为 null。</summary>
+        public string CertificateHost { get; set; }
         public string Certificate { get; set; }
         public Level CertificateLevel { get; set; }
     }
@@ -230,6 +233,21 @@ namespace U8CoManager
         public string Operator { get; set; }
         public string Password { get; set; }
         public string Date { get; set; }
+
+        public LoginRequest Copy()
+        {
+            return (LoginRequest)MemberwiseClone();
+        }
+
+        /// <summary>年度和登录日期取今天。</summary>
+        public static LoginRequest Today()
+        {
+            return new LoginRequest
+            {
+                Year = DateTime.Today.Year.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                Date = DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+            };
+        }
     }
 
     /// <summary>命令或服务返回的、可以直接显示给用户的错误。</summary>

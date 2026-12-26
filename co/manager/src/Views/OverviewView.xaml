@@ -1,7 +1,10 @@
 <UserControl x:Class="U8CoManager.OverviewView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:U8CoManager">
   <local:PageFrame>
     <local:PageFrame.Actions>
-      <Button Content="刷新" Tag="Refresh" Command="{Binding Refresh}"/>
+      <StackPanel Orientation="Horizontal">
+        <Button Content="开始使用" Command="{Binding Guide}" Margin="0,0,8,0"/>
+        <Button Content="刷新" Tag="Refresh" Command="{Binding Refresh}"/>
+      </StackPanel>
     </local:PageFrame.Actions>
     <StackPanel>
       <ContentControl Style="{StaticResource Banner}" Content="{Binding PauseNotice}"/>

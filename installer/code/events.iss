@@ -30,6 +30,10 @@ begin
   StartPreview;
   if ExpandConstant('{param:DIALOG}') = 'license' then ShowLicense(nil);
   if ExpandConstant('{param:DIALOG}') = 'password' then AskExportPassword(Ignored);
+  if ExpandConstant('{param:DIALOG}') = 'problems' then begin
+    RunProbe;
+    ShowProblems(nil);
+  end;
 #endif
 end;
 

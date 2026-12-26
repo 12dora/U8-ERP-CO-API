@@ -1,0 +1,102 @@
+{
+ "ok": true,
+ "state": "warn",
+ "windows": "10.0.20348",
+ "api_service": true,
+ "dotnet_release": 528449,
+ "powershell": "5.1.20348.1",
+ "u8_home": "D:\\U8SOFT",
+ "u8_version": "16.5",
+ "u8_server": "APPHOST",
+ "license_server": "APPHOST",
+ "port": 18089,
+ "signatures": "mismatch:2",
+ "signature_problems": [
+  {
+   "feature": "sa",
+   "title": "\u9500\u552e\u5355\u636e",
+   "components": [
+    "VoucherCO_Sa.ClsVoucherCO_SA.Save",
+    "VoucherCO_Sa.ClsVoucherCO_SA.BodyCheck"
+   ],
+   "routes": [
+    "/u8co/v1/vouchers/create",
+    "/u8co/v1/vouchers/update"
+   ]
+  },
+  {
+   "feature": "login",
+   "title": "U8 \u767b\u5f55",
+   "components": [
+    "U8Login.clsLogin.Login"
+   ],
+   "routes": [
+    "*"
+   ]
+  }
+ ],
+ "products": [],
+ "installations": [],
+ "checks": [
+  {
+   "id": "windows",
+   "state": "ok",
+   "text": "Windows Server 2022\uff0810.0.20348\uff09"
+  },
+  {
+   "id": "os64",
+   "state": "ok",
+   "text": "64 \u4f4d\u64cd\u4f5c\u7cfb\u7edf"
+  },
+  {
+   "id": "dotnet",
+   "state": "ok",
+   "text": ".NET Framework 4.8"
+  },
+  {
+   "id": "powershell",
+   "state": "ok",
+   "text": "Windows PowerShell 5.1"
+  },
+  {
+   "id": "u8_home",
+   "state": "ok",
+   "text": "U8 \u5b89\u88c5\u76ee\u5f55 D:\\U8SOFT"
+  },
+  {
+   "id": "u8_version",
+   "state": "warn",
+   "text": "U8 V16.5 \u672a\u7ecf\u9a8c\u8bc1\uff0c\u672c\u9879\u76ee\u5728 U8 V18.0 \u4e0a\u5f00\u53d1\u548c\u6d4b\u8bd5\uff1b\u8bf7\u5148\u5728\u6d4b\u8bd5\u8d26\u5957\u4e0a\u590d\u6838"
+  },
+  {
+   "id": "u8_server",
+   "state": "ok",
+   "text": "U8 \u5e94\u7528\u670d\u52a1\u5668 APPHOST"
+  },
+  {
+   "id": "license_server",
+   "state": "ok",
+   "text": "\u52a0\u5bc6\u670d\u52a1\u5668 APPHOST"
+  },
+  {
+   "id": "u8_products",
+   "state": "ok",
+   "text": "U8 \u4ea7\u54c1\u548c\u8865\u4e01\u5b89\u88c5\u8bb0\u5f55 12 \u9879"
+  },
+  {
+   "id": "signatures",
+   "state": "warn",
+   "text": "2 \u4e2a\u529f\u80fd\u7684 COM \u7ec4\u4ef6\u4e0e\u63a5\u53e3\u7a0b\u5e8f\u4e0d\u5339\u914d\uff0c\u76f8\u5173\u63a5\u53e3\u53ef\u80fd\u4e0d\u53ef\u7528"
+  },
+  {
+   "id": "port",
+   "state": "ok",
+   "text": "\u7aef\u53e3 18089 \u53ef\u7528"
+  },
+  {
+   "id": "existing",
+   "state": "ok",
+   "text": "\u6ca1\u6709\u5df2\u5b89\u88c5\u7684\u670d\u52a1"
+  }
+ ]
+}

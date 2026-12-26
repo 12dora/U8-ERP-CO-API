@@ -111,6 +111,7 @@ namespace U8CoManager
             RotateSecret = new Command(AskRotate, idle);
             Backup = new Command(delegate { Shell.Open(new BackupDialog(Shell, StartBackup)); }, idle);
             Restore = new Command(delegate { Shell.Open(new RestoreDialog(Shell, Backend.Maintenance, StartRestore)); }, idle);
+            OpenLogs = new Command(delegate { Forget(ShowLogs()); });
         }
 
         public ICommand RunAll { get; private set; }
@@ -119,6 +120,7 @@ namespace U8CoManager
         public ICommand RotateSecret { get; private set; }
         public ICommand Backup { get; private set; }
         public ICommand Restore { get; private set; }
+        public ICommand OpenLogs { get; private set; }
 
         public List<CheckRow> Checks
         {
@@ -215,6 +217,23 @@ namespace U8CoManager
         {
             IMaintenance maintenance = Backend.Maintenance;
             Forget(Change("正在恢复配置并重新启动服务", delegate { maintenance.Restore(request); }, "配置已恢复，服务已重新启动。"));
+        }
+
+        public async Task ShowLogs()
+        {
+            IMaintenance maintenance = Backend.Maintenance;
+            try
+            {
+                string folder = await Shell.Jobs.Run(maintenance.LogFolder);
+                if (!Shell.Desktop.OpenDirectory(folder))
+                {
+                    Notice = new Notice(Level.Warn, "日志文件夹不存在：" + folder);
+                }
+            }
+            catch (Exception ex)
+            {
+                Notice = new Notice(Level.Bad, Message(ex));
+            }
         }
 
         // 依次执行：几项检查都要启动 U8 组件，同时执行会互相拖慢。

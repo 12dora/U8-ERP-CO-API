@@ -24,7 +24,7 @@ $common = Join-Path (Split-Path -Parent $here) "co"
 
 $ConfigNames = @{
     Bridge = @("config.json", "secret.hex", "sql.json", "account-ops.hex", "write-quota.json",
-        "write-policy.json", "write-policy.json.prev", "write-policy.json.lock", "idem", "account-jobs", "compat", "bin", "backup")
+        "sql.json.lock", "write-policy.json", "write-policy.json.prev", "write-policy.json.lock", "idem", "account-jobs", "compat", "bin", "backup")
     Api    = @("config", "keys", "backup")
 }
 $LogNames = @{
@@ -68,6 +68,14 @@ function Remove-Entry([string]$Name) {
     Write-Host ("已删除 " + $Name)
 }
 
+# 写 sql.json 中途进程被终止时留下的临时文件（含密码），名字与桥的 AdminFile 一致。
+function Get-SqlLeftover([string]$Dir) {
+    foreach ($file in [System.IO.Directory]::GetFiles($Dir, "sql.json.*.tmp")) {
+        $name = [System.IO.Path]::GetFileName($file)
+        if ($name -match '^sql\.json\.[0-9a-f]{32}\.tmp$') { $name }
+    }
+}
+
 function Remove-Data {
     Assert-ServiceGone
     $names = @()
@@ -78,6 +86,9 @@ function Remove-Data {
         Assert-SafeAncestors $script:RuntimeRoot
         Assert-NoReparse $script:RuntimeRoot
         foreach ($name in $names) { Remove-Entry $name }
+        if ($Config -and $Kind -eq "Bridge") {
+            foreach ($name in @(Get-SqlLeftover $script:RuntimeRoot)) { Remove-Entry $name }
+        }
         $left = @([System.IO.Directory]::GetFileSystemEntries($script:RuntimeRoot))
         if ($left.Count -eq 0) { [System.IO.Directory]::Delete($script:RuntimeRoot) }
         else { Write-Host ("保留 " + $left.Count + " 项：" + $script:RuntimeRoot) }

@@ -114,6 +114,7 @@ namespace U8CoManager
             : base(shell, "概览", "Home")
         {
             Connections = new ConnectionsViewModel(shell);
+            Guide = new Command(delegate { Shell.Open(new GuideDialog(Shell)); }, delegate { return Backend != null && !Shell.Busy; });
             CopyAddress = Command.With(delegate(object text)
             {
                 Notice = Shell.Desktop.Copy(text as string)
@@ -122,6 +123,10 @@ namespace U8CoManager
         }
 
         public ICommand CopyAddress { get; private set; }
+
+        /// <summary>打开「开始使用」。</summary>
+        public ICommand Guide { get; private set; }
+
         public ConnectionsViewModel Connections { get; private set; }
 
         public List<ServiceRow> Services
@@ -275,7 +280,7 @@ namespace U8CoManager
 
         public void AskRestart(ServiceRow row)
         {
-            Shell.Open(new ConfirmDialog(Shell, "重新启动 " + row.Name, "重新启动", "重新启动期间调用会失败，正在执行的调用会先完成。",
+            Shell.Open(new ConfirmDialog(Shell, "重新启动 " + row.Name, "重新启动", Texts.RestartEffect,
                 delegate { Control(row, "正在重新启动", "已重新启动", delegate(IServiceControl c) { c.Restart(row.Kind); }); }));
         }
 

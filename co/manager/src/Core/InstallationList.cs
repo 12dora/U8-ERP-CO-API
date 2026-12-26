@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace U8CoManager
 {
@@ -14,19 +15,31 @@ namespace U8CoManager
         readonly List<Installation> _bridges = new List<Installation>();
         readonly List<Installation> _apis = new List<Installation>();
 
+        /// <summary>服务命令行没有 --root 时 u8co-bridge.exe 使用的运行目录。</summary>
+        public static string DefaultBridgeRoot()
+        {
+            string data = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+            return Path.Combine(string.IsNullOrEmpty(data) ? "C:\\ProgramData" : data, "U8Co\\u8co");
+        }
+
         public void Add(string service, string imagePath)
         {
             string[] args = CommandLine.Split(imagePath);
-            string root = CommandLine.Option(args, "--root");
-            if (args.Length == 0 || root == null)
+            if (args.Length == 0)
             {
                 return;
             }
+            string root = CommandLine.Option(args, "--root");
             if (IsFile(args[0], BridgeFile))
             {
-                _bridges.Add(new Installation { Name = service, BridgeService = service, BridgeExe = args[0], BridgeRoot = root });
+                // 只有命令行里确实没有 --root 时用缺省运行目录；写了开关却没有值的服务不能管理。
+                root = CommandLine.Has(args, "--root") ? root : DefaultBridgeRoot();
+                if (root != null)
+                {
+                    _bridges.Add(new Installation { Name = service, BridgeService = service, BridgeExe = args[0], BridgeRoot = root });
+                }
             }
-            else if (IsFile(args[0], ApiFile))
+            else if (root != null && IsFile(args[0], ApiFile))
             {
                 _apis.Add(new Installation { Name = service, ApiService = service, ApiExe = args[0], ApiRoot = root });
             }

@@ -22,6 +22,7 @@ namespace U8CoManager
         public const int Policy = 4;
         public const int Usage = 5;
         public const int Diagnostics = 6;
+        public const int Database = 7;
 
         public static List<Scene> All()
         {
@@ -37,6 +38,8 @@ namespace U8CoManager
             UsageScenes.Add(list);
             DiagnosticScenes(list);
             MaintenanceScenes.Add(list);
+            DatabaseScenes.Add(list);
+            GuideScenes.Add(list);
             return list;
         }
 

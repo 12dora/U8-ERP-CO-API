@@ -17,6 +17,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Version 0.2.0
 | 开关 | 作用 |
 | --- | --- |
 | 无 | 打开窗口，需要管理员身份 |
+| `--guide [服务名]` | 打开窗口和「开始使用」；有多套安装时用服务名（如 `u8co`）指定。安装程序的完成页使用 |
 | `--render <目录>` | 用虚构数据把全部页面、对话框和状态画成 PNG，并写出图标 `app.ico`；不读取、不改动本机的服务和配置 |
 | `--selftest` | 检查纯逻辑，退出码 0 通过、1 有失败 |
 

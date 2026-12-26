@@ -22,7 +22,7 @@
 | 命令 | 内容 |
 | --- | --- |
 | `tests/compile.sh` | Linux，容器内编译，用占位文件，不联网 |
-| `tests/logic.sh` | Linux，在 Wine 上测试 JSON、应答文件、参数引号 |
+| `tests/logic.sh` | Linux，在 Wine 上测试 JSON、应答文件、参数引号、环境检查结果的读取 |
 | `tests/preview.sh 目录 [100 150]` | Linux，生成各页面的图片（示例数据，只核对布局） |
 | `tests/smoke.ps1 -Setup <exe>` | 干净的 Windows，管理员：安装、健康检查、密钥、更新、卸载 |
 

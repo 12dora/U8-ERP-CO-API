@@ -13,7 +13,7 @@ namespace U8CoManager
         static readonly Dictionary<string, string> HostNames = new Dictionary<string, string>
         {
             { "windows", "操作系统" }, { "os64", "系统位数" }, { "dotnet", ".NET Framework" }, { "powershell", "PowerShell" },
-            { "u8_home", "U8 安装目录" }, { "u8_server", "U8 应用服务器" }, { "license_server", "加密服务器" },
+            { "u8_home", "U8 安装目录" }, { "u8_version", "U8 版本" }, { "u8_server", "U8 应用服务器" }, { "license_server", "加密服务器" },
             { "u8_products", "U8 产品与补丁" }, { "signatures", "U8 组件" }
         };
 
@@ -80,7 +80,7 @@ namespace U8CoManager
                 {
                     int routes = (feature.List("routes") ?? new string[0]).Length;
                     string text = (status == "unknown" ? "没有查到组件信息" : "组件与接口程序不匹配") + "，涉及 " + routes + " 个接口";
-                    items.Add(new CheckItem(name, status == "unknown" ? Level.Warn : Level.Bad, text));
+                    items.Add(new CheckItem(feature.Text("title") ?? name, status == "unknown" ? Level.Warn : Level.Bad, text));
                 }
             }
             if (items.Count > 0)
@@ -105,6 +105,12 @@ namespace U8CoManager
         public static string PublicAddress(string prefix, string machine)
         {
             return (prefix ?? "").Replace("://+", "://" + machine).Replace("://*", "://" + machine).Replace("://0.0.0.0", "://" + machine).TrimEnd('/');
+        }
+
+        /// <summary>具体的主机名原样返回；通配符、IP 地址、localhost 和其他文字返回 null。</summary>
+        public static string HostName(string name)
+        {
+            return Uri.CheckHostName(name ?? "") == UriHostNameType.Dns && !string.Equals(name, "localhost", StringComparison.OrdinalIgnoreCase) ? name : null;
         }
 
         /// <summary>防火墙规则的来源地址：去掉单机地址后面的掩码；不限来源时返回空清单。</summary>

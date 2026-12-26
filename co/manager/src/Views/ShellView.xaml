@@ -6,6 +6,8 @@
         <ResourceDictionary Source="DialogsAccess.xaml"/>
         <ResourceDictionary Source="DialogsPolicy.xaml"/>
         <ResourceDictionary Source="DialogsMaintenance.xaml"/>
+        <ResourceDictionary Source="DialogsDatabase.xaml"/>
+        <ResourceDictionary Source="DialogsGuide.xaml"/>
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>
   </UserControl.Resources>
@@ -37,6 +39,7 @@
           <DataTemplate DataType="{x:Type local:PolicyViewModel}"><local:PolicyPage/></DataTemplate>
           <DataTemplate DataType="{x:Type local:UsageViewModel}"><local:UsageView/></DataTemplate>
           <DataTemplate DataType="{x:Type local:DiagnosticsViewModel}"><local:DiagnosticsView/></DataTemplate>
+          <DataTemplate DataType="{x:Type local:DatabaseViewModel}"><local:DatabaseView/></DataTemplate>
         </ContentControl.Resources>
       </ContentControl>
       <Border Grid.Row="1" Grid.ColumnSpan="2" Height="40" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0"

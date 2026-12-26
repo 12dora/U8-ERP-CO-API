@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text;
 
 namespace U8CoManager
@@ -13,6 +15,28 @@ namespace U8CoManager
         public MaintenanceCommands(Installation place)
         {
             _place = place;
+        }
+
+        public string LogFolder()
+        {
+            return _place.HasBridge ? LogFolders.Bridge(_place.BridgeRoot, Config()) : LogFolders.Api(_place.ApiRoot);
+        }
+
+        // 读不出 config.json 时按缺省目录打开，配置坏掉时也要能看日志。
+        JsonMap Config()
+        {
+            try
+            {
+                return JsonMap.Parse(File.ReadAllText(Path.Combine(_place.BridgeRoot, "config.json"), Encoding.UTF8));
+            }
+            catch (IOException)
+            {
+                return null;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return null;
+            }
         }
 
         // 失败时说明写在标准错误里，用系统代码页。

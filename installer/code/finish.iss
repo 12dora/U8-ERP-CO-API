@@ -16,8 +16,11 @@ end;
 procedure OpenManager(Sender: TObject);
 var
   Code: Integer;
+  Params: String;
 begin
-  if not ShellExec('open', ExpandConstant('{app}\manager\u8co-manager.exe'), '', ExpandConstant('{app}\manager'), SW_SHOWNORMAL, ewNoWait, Code) then
+  { 有服务没装好时先处理问题，不打开“开始使用”。 }
+  if not StepsFailed then Params := '--guide ' + Opt.Service;
+  if not ShellExec('open', ExpandConstant('{app}\manager\u8co-manager.exe'), Params, ExpandConstant('{app}\manager'), SW_SHOWNORMAL, ewNoWait, Code) then
     ErrorBox('无法打开管理工具：' + SysErrorMessage(Code));
 end;
 
@@ -45,8 +48,10 @@ begin
     Result := '已复制的程序文件和已写入的设置会保留。处理上述问题后重新运行安装程序即可继续。' + #10 + '安装日志：' + ExpandConstant('{log}')
   else if BridgeSelected and not ApiSelected and not HasApi then
     Result := '下一步：导出连接文件，在另一台计算机上安装 API 服务时使用。文件含有连接密钥，请用安全的方式传送，导入后删除。'
-  else if ApiIsNew then
-    Result := '下一步：在管理工具中用测试账套检查登录，然后把地址和密钥配置到业务系统。';
+  else if ApiIsNew then begin
+    Result := '下一步：打开管理工具，按“开始使用”测试登录、读取一张单据并复制调用示例。';
+    if KeyToken <> '' then Result := Result + '其中要填写上面的密钥。';
+  end;
 end;
 
 function ResultText: String;

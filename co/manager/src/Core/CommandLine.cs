@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -59,7 +60,7 @@ namespace U8CoManager
                     quoted = !quoted;
                     any = true;
                 }
-                else if (c == ' ' && !quoted)
+                else if ((c == ' ' || c == '\t') && !quoted)
                 {
                     if (any)
                     {
@@ -81,17 +82,21 @@ namespace U8CoManager
             return args.ToArray();
         }
 
-        /// <summary>取 name 后面的值，没有返回 null。</summary>
+        /// <summary>取 name 后面的值，没有返回 null。开关名不分大小写，与服务程序一致。</summary>
         public static string Option(string[] args, string name)
         {
-            for (int i = 0; i + 1 < args.Length; i++)
-            {
-                if (args[i] == name)
-                {
-                    return args[i + 1];
-                }
-            }
-            return null;
+            int at = IndexOf(args, name);
+            return at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
+        }
+
+        public static bool Has(string[] args, string name)
+        {
+            return IndexOf(args, name) >= 0;
+        }
+
+        static int IndexOf(string[] args, string name)
+        {
+            return Array.FindIndex(args, delegate(string x) { return string.Equals(x, name, StringComparison.OrdinalIgnoreCase); });
         }
     }
 }

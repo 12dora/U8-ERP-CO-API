@@ -6,10 +6,12 @@
  "dotnet_release": 378675,
  "powershell": "4.0",
  "u8_home": "C:\\U8SOFT",
+ "u8_version": "18.0",
  "u8_server": "APPHOST",
  "license_server": "APPHOST",
  "port": 18089,
  "signatures": "ok",
+ "signature_problems": [],
  "products": [],
  "installations": [],
  "checks": [
@@ -39,6 +41,11 @@
    "text": "U8 \u5b89\u88c5\u76ee\u5f55 C:\\U8SOFT"
   },
   {
+   "id": "u8_version",
+   "state": "ok",
+   "text": "U8 V18.0"
+  },
+  {
    "id": "u8_server",
    "state": "ok",
    "text": "U8 \u5e94\u7528\u670d\u52a1\u5668 APPHOST"
@@ -51,12 +58,12 @@
   {
    "id": "u8_products",
    "state": "ok",
-   "text": "U8+ V18.0"
+   "text": "U8 \u4ea7\u54c1\u548c\u8865\u4e01\u5b89\u88c5\u8bb0\u5f55 12 \u9879"
   },
   {
    "id": "signatures",
-   "state": "warn",
-   "text": "2 \u4e2a\u7ec4\u4ef6\u7684\u7b7e\u540d\u4e0e\u5df2\u9a8c\u8bc1\u7684\u7248\u672c\u4e0d\u540c\uff0c\u5b89\u88c5\u540e\u8bf7\u8fd0\u884c\u7b7e\u540d\u81ea\u68c0"
+   "state": "ok",
+   "text": "COM \u7b7e\u540d\u81ea\u68c0\u901a\u8fc7"
   },
   {
    "id": "port",

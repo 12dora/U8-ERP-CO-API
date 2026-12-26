@@ -74,7 +74,20 @@ namespace U8CoManager
         // 有异常项时 ok 为 false，但检查清单仍然完整。
         public IList<CheckItem> CheckHost()
         {
-            return Readers.Host(Call(null, CommandRunner.LongSeconds, "--probe-host", "--json"));
+            return Readers.Host(Call(null, CommandRunner.LongSeconds, Arguments.ProbeHost(ConfigIfReadable())));
+        }
+
+        // 读不到时由探测程序自己查找 U8；配置本身的问题由「U8 连接服务配置」一项报告。
+        string ConfigIfReadable()
+        {
+            try
+            {
+                return ReadConfig();
+            }
+            catch (ToolException)
+            {
+                return "";
+            }
         }
 
         public IList<CheckItem> CheckConfig()

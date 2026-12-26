@@ -185,6 +185,7 @@ namespace U8CoManager
                 using (X509Certificate2 certificate = new X509Certificate2(file))
                 {
                     DateTime end = certificate.NotAfter;
+                    info.CertificateHost = Readers.HostName(certificate.GetNameInfo(X509NameType.DnsName, false));
                     info.Certificate = (end < DateTime.Now ? "已于 " : "有效期至 ") + Texts.Day(end.ToUniversalTime()) + (end < DateTime.Now ? " 过期" : "");
                     info.CertificateLevel = end < DateTime.Now ? Level.Bad : end < DateTime.Now.AddDays(ExpiryWarningDays) ? Level.Warn : Level.Good;
                 }

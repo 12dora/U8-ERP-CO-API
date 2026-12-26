@@ -47,6 +47,9 @@ namespace U8CoManager
 
     public interface IMaintenance
     {
+        /// <summary>服务日志的文件夹：有 U8 连接服务时为它的，否则为 API 服务的。</summary>
+        string LogFolder();
+
         IList<CheckItem> CheckChanges();
 
         /// <summary>把 U8 现在的状态作为以后比较的依据。</summary>

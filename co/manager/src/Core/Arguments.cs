@@ -8,6 +8,14 @@ namespace U8CoManager
     {
         const string EmptyList = "none";
 
+        /// <summary>主机探测；桥的 config.json 写了 u8Home 时按它查找 U8。</summary>
+        public static string[] ProbeHost(string config)
+        {
+            JsonMap map = JsonMap.Parse(config);
+            string home = map == null ? null : map.Text("u8Home");
+            return string.IsNullOrEmpty(home) ? new[] { "--probe-host", "--json" } : new[] { "--probe-host", "--u8-home", home, "--json" };
+        }
+
         public static List<string> CreateKey(KeyRequest request)
         {
             List<string> args = new List<string> { "keys", "create", "--json", "--name=" + (request.Name ?? "").Trim() };
@@ -126,6 +134,35 @@ namespace U8CoManager
             }
             args.AddRange(Places(place));
             args.Add("-Json");
+            return args;
+        }
+
+        /// <summary>u8co-bridge.exe --database 的参数。</summary>
+        public static List<string> Database(Installation place, string action)
+        {
+            return new List<string> { "--database", action, "--root", place.BridgeRoot, "--json" };
+        }
+
+        /// <summary>set 和 clear 的参数。revision 为 null 时不核对版本。</summary>
+        public static List<string> ChangeDatabase(Installation place, string action, string revision, bool force)
+        {
+            List<string> args = Database(place, action);
+            if (!string.IsNullOrEmpty(revision))
+            {
+                args.AddRange(new string[] { "--expect", revision });
+            }
+            Switch(args, force, "--force");
+            return args;
+        }
+
+        public static List<string> GrantScript(Installation place, string user)
+        {
+            List<string> args = Database(place, "script");
+            string name = (user ?? "").Trim();
+            if (name.Length > 0)
+            {
+                args.AddRange(new string[] { "--user", name });
+            }
             return args;
         }
 

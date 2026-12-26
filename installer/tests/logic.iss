@@ -17,6 +17,7 @@ Name: "zh"; MessagesFile: "..\ChineseSimplified.isl"
 #include "..\code\json.iss"
 #include "..\code\options.iss"
 #include "..\code\tools.iss"
+#include "..\code\probe.iss"
 
 var
   Report: TArrayOfString;
@@ -89,6 +90,46 @@ begin
   Equal('受保护的文件', UTF8Decode(Text), '口令1' + #13#10);
 end;
 
+procedure TestProbe;
+var
+  S, Line: String;
+begin
+  S := '{"checks":[{"id":"u8_home","text":"目录不存在"},{"id":"u8_version","text":"U8 V18.0"}],"signature_problems":[' +
+    '{"title":"销售单据","components":["A.Save","A.Init"],"routes":["/v1/a","/v1/b"]},' +
+    '{"title":"U8 登录","components":["B.Login"],"routes":["*"]}]}';
+  Line := #13#10;
+  Equal('检查项说明', CheckText(S, 'u8_version'), 'U8 V18.0');
+  Equal('没有的检查项', CheckText(S, 'port'), '');
+  Equal('组件问题个数', IntToStr(ProblemCount(S)), '2');
+  Equal('没有组件问题', IntToStr(ProblemCount('{"signature_problems":[]}')), '0');
+  Equal('组件问题清单', ProblemList(S), '销售单据' + Line + '组件：A.Save、A.Init' + Line + '接口：/v1/a、/v1/b' + Line + Line +
+    'U8 登录' + Line + '组件：B.Login' + Line + '接口：全部接口' + Line + Line);
+end;
+
+function YesNo(Value: Boolean): String;
+begin
+  if Value then Result := 'yes' else Result := 'no';
+end;
+
+procedure TestU8Folder;
+var
+  Found: String;
+  Restore: Boolean;
+begin
+  Equal('设置里的 U8 目录', ConfiguredU8Home(#$FEFF + '{"port":1,"u8Home":"D:\\U8SOFT"}'), 'D:\U8SOFT');
+  Equal('设置里没有 U8 目录', ConfiguredU8Home('{"port":1}') + ConfiguredU8Home(''), '');
+  Found := '{"u8_home":"D:\\U8SOFT"}';
+  Equal('检查过的目录', YesNo(U8Usable(Found, 'D:\U8SOFT', 'D:\U8SOFT')), 'yes');
+  Equal('目录改过', YesNo(U8Usable(Found, 'D:\Other', 'D:\U8SOFT')), 'no');
+  Equal('没有认出', YesNo(U8Usable('{"u8_home":null}', '', '')), 'no');
+  Restore := False;
+  Equal('没有 U8 时不勾', YesNo(BridgeTick(True, False, Restore)), 'no');
+  Equal('仍没有 U8', YesNo(BridgeTick(False, False, Restore)), 'no');
+  Equal('找到后恢复', YesNo(BridgeTick(False, True, Restore)), 'yes');
+  Equal('取消后不再恢复', YesNo(BridgeTick(False, True, Restore)), 'no');
+  Equal('本来没勾不代勾', YesNo(BridgeTick(False, False, Restore)) + YesNo(BridgeTick(False, True, Restore)), 'nono');
+end;
+
 function InitializeSetup: Boolean;
 begin
   Result := False;
@@ -96,6 +137,8 @@ begin
     TestJson;
     TestOptions;
     TestTools;
+    TestProbe;
+    TestU8Folder;
   except
     Equal('意外错误', GetExceptionMessage, '');
   end;

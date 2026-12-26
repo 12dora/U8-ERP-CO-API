@@ -12,10 +12,14 @@ namespace U8CoManager
             Action[] tests = new Action[]
             {
                 QuotesArguments, SplitsImagePath, ReadsLastJsonLine, PairsInstallations, PairsSingleServices, BuildsKeyArguments,
-                BuildsRotateArguments, BuildsAccessArguments, DescribesAccessChanges, ReadsKeys, ReadsErrors, ReadsChecks,
+                BuildsRotateArguments, BuildsAccessArguments, DescribesAccessChanges, ReadsKeys, ReadsErrors, ReadsChecks, ReadsU8Checks, ProbesConfiguredHome,
                 BuildsAddresses, SummarizesChecks, DescribesErrors, WritesOidc, ReadsOidcResults,
                 ReadsPolicy, GroupsPolicyTypes, KeepsWildcards, EditsPolicyDocument, EditsPolicyTimes, ReadsPolicyInput, GroupsWidening, KeepsPolicyLimits, KeepsUnwritablePolicyReadOnly, BuildsPolicyArguments,
-                ReadsUsage, DescribesU8Changes, ReadsBackup, BuildsRestoreArguments, ChecksKeyNames, ReadsPeers, DescribesPeers, PicksOwnRow, DescribesLink
+                ReadsUsage, DescribesU8Changes, ReadsBackup, BuildsRestoreArguments, ChecksKeyNames, ReadsPeers, DescribesPeers, PicksOwnRow, DescribesLink,
+                ReadsDatabase, ReadsDatabaseSave, BuildsDatabaseArguments, FindsBridgeWithoutRoot, FindsLogFolders,
+                BuildsGuideCalls, ChecksGuideAddress, WritesGuideExamples, ReadsGuideReplies, DescribesGuideErrors, RejectsMalformedGuideReplies,
+                LimitsGuideReplies, SuggestsGuideAddress, IgnoresLateGuideAnswers,
+                ReadsRootSwitchInAnyCase, KeepsTestForItsSettings, DropsOutdatedTestOnPage, DropsRestartForOtherInstallation
             };
             int failed = 0;
             foreach (Action test in tests)
@@ -59,6 +63,8 @@ namespace U8CoManager
             Same("C:\\A B\\u8co-bridge.exe", args[0]);
             Same("D:\\数据 1\\u8co", CommandLine.Option(args, "--root"));
             Same(null, CommandLine.Option(args, "--port"));
+            args = CommandLine.Split("u8co-bridge.exe\t--root\t\"D:\\数据 1\\u8co\"");
+            Same("D:\\数据 1\\u8co", CommandLine.Option(args, "--root"));
         }
 
         static void ReadsLastJsonLine()

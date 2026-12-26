@@ -48,6 +48,16 @@ namespace U8CoManager
         public void OpenFolder(string file)
         {
         }
+
+        public bool OpenDirectory(string path)
+        {
+            return true;
+        }
+
+        public bool OpenPage(string url)
+        {
+            return true;
+        }
     }
 
     /// <summary>画示例图用的虚构数据，不接触本机。字段改变示例的情形。</summary>
@@ -93,7 +103,7 @@ namespace U8CoManager
             return new Backend
             {
                 Installation = installation, Services = this, Keys = this, Bridge = this, Api = this, Access = this, Oidc = this, Policy = this,
-                Usage = this, Maintenance = this
+                Usage = this, Maintenance = this, Database = this, Caller = this
             };
         }
 
@@ -258,6 +268,7 @@ namespace U8CoManager
             items.Add(new CheckItem("操作系统", Level.Good, "Windows Server 2022（10.0.20348）"));
             items.Add(new CheckItem(".NET Framework", Checks == Level.Bad ? Level.Bad : Level.Good, Checks == Level.Bad ? "需要 4.8 或更高版本，当前为 4.6.2。从 Microsoft 官方网站下载安装，安装后可能需要重启。" : "4.8"));
             items.Add(new CheckItem("U8 安装目录", Level.Good, "C:\\U8SOFT"));
+            items.Add(new CheckItem("U8 版本", Checks == Level.Good ? Level.Good : Level.Warn, Checks == Level.Good ? "U8 V18.0" : "U8 V16.5 未经验证，本项目在 U8 V18.0 上开发和测试；请先在测试账套上复核"));
             items.Add(new CheckItem("加密服务器", Checks == Level.Good ? Level.Good : Level.Warn, Checks == Level.Good ? "192.0.2.20" : "没有读取到登记的加密服务器地址。请在 U8 应用服务器配置工具中确认。"));
             return items;
         }
@@ -274,12 +285,20 @@ namespace U8CoManager
 
         public IList<CheckItem> CheckComponents()
         {
+            if (Checks == Level.Bad)
+            {
+                return new CheckItem[] { new CheckItem("销售单据", Level.Bad, "组件与接口程序不匹配，涉及 5 个接口") };
+            }
             return new CheckItem[] { new CheckItem("组件接口", Level.Good, "全部匹配") };
         }
 
         public string LoginCheck(LoginRequest request)
         {
             Check();
+            if (GuideLoginFails)
+            {
+                throw new ToolException("登录失败：操作员或密码不正确。");
+            }
             return "登录成功：op001 张三";
         }
 

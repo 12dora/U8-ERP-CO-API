@@ -16,4 +16,4 @@ docker run --rm --network none -e WINEDEBUG=-all -v "$work:/work" --entrypoint s
   { wine /work/logic-test.exe /VERYSILENT "/OUT=Z:\\work\\result.txt" "/ANSWERS=Z:\\work\\answers.txt" /U8SERVER=FROMCMD || true; }'
 cat "$work/result.txt"
 if grep -q '^FAIL' "$work/result.txt"; then exit 1; fi
-[[ "$(grep -c '^OK' "$work/result.txt")" -ge 26 ]]
+[[ "$(grep -c '^OK' "$work/result.txt")" -ge 42 ]]

@@ -53,7 +53,9 @@ namespace U8CoManager
             {
                 Installation = place, Bridge = bridge, Keys = api, Api = api, Oidc = new OidcCommands(api),
                 Services = services, Access = new AccessCommands(place, bridge, api),
-                Policy = new PolicyCommands(place, api), Usage = new UsageCommands(place, api, services), Maintenance = new MaintenanceCommands(place)
+                Policy = new PolicyCommands(place, api), Usage = new UsageCommands(place, api, services), Maintenance = new MaintenanceCommands(place),
+                Database = new DatabaseCommands(place),
+                Caller = new ApiCaller()
             };
         }
     }

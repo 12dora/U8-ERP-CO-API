@@ -91,6 +91,12 @@ namespace U8CoManager
             get { return Shell.Backend; }
         }
 
+        /// <summary>这套安装是否有本页；没有时导航里不显示。</summary>
+        public virtual bool Offered(Installation installation)
+        {
+            return true;
+        }
+
         /// <summary>切换到本页时调用。</summary>
         public virtual Task Open()
         {

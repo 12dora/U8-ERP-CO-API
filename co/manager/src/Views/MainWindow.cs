@@ -16,7 +16,8 @@ namespace U8CoManager
         readonly ShellViewModel _shell;
         readonly ShellView _view;
 
-        public MainWindow(ShellViewModel shell)
+        /// <summary>guide 为真时，打开后显示「开始使用」。</summary>
+        public MainWindow(ShellViewModel shell, bool guide)
         {
             _shell = shell;
             Title = Texts.Product;
@@ -40,7 +41,14 @@ namespace U8CoManager
                 }
             };
             timer.Start();
-            Loaded += delegate { shell.Page = shell.Pages[0]; };
+            Loaded += delegate
+            {
+                shell.Page = shell.Pages[0];
+                if (guide && shell.Backend != null)
+                {
+                    shell.Open(new GuideDialog(shell));
+                }
+            };
         }
 
         protected override void OnSourceInitialized(EventArgs e)

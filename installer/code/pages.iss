@@ -4,7 +4,10 @@ var
   ProgressPage: TOutputMarqueeProgressWizardPage;
   ModePage, CheckPage, RemotePage, U8Page, AccessPage, KeyPage: TWizardPage;
   UpdateRadio, ChangeRadio: TNewRadioButton;
-  ComponentNote: TNewStaticText;
+  ComponentNote, U8HomeLabel, U8HomeStatus: TNewStaticText;
+  U8HomeEdit: TNewEdit;
+  U8HomeBrowse, U8HomeButton, ProblemButton: TNewButton;
+  U8HomeShown, RestoreBridge: Boolean;
   CheckView: TRichEditViewer;
   ConnectEdit, ConnectPasswordEdit, BridgeUrlEdit, BridgeKeyEdit: TPasswordEdit;
   ConnectRadio, ManualRadio: TNewRadioButton;
@@ -21,24 +24,22 @@ begin
   Result := GetPreviousData('Service', '') <> '';
 end;
 
-procedure ShowLicense(Sender: TObject);
+{ 只读的长文字窗口。 }
+procedure ShowText(const Title, Text: String);
 var
   Form: TSetupForm;
   Memo: TNewMemo;
   Button: TNewButton;
-  Text: AnsiString;
 begin
-  ExtractTemporaryFile('LICENSE.txt');
-  LoadStringFromFile(ExpandConstant('{tmp}\LICENSE.txt'), Text);
   Form := CreateCustomForm(ScaleX(560), ScaleY(400), False, False);
   try
-    Form.Caption := 'Apache License 2.0';
+    Form.Caption := Title;
     Memo := TNewMemo.Create(Form);
     Memo.Parent := Form;
     Memo.SetBounds(ScaleX(12), ScaleY(12), Form.ClientWidth - ScaleX(24), Form.ClientHeight - ScaleY(60));
     Memo.ReadOnly := True;
     Memo.ScrollBars := ssVertical;
-    Memo.Text := UTF8Decode(Text);
+    Memo.Text := Text;
     Button := TNewButton.Create(Form);
     Button.Parent := Form;
     Button.Caption := '关闭';
@@ -51,6 +52,20 @@ begin
   finally
     Form.Free;
   end;
+end;
+
+procedure ShowLicense(Sender: TObject);
+var
+  Text: AnsiString;
+begin
+  ExtractTemporaryFile('LICENSE.txt');
+  LoadStringFromFile(ExpandConstant('{tmp}\LICENSE.txt'), Text);
+  ShowText('Apache License 2.0', UTF8Decode(Text));
+end;
+
+procedure ShowProblems(Sender: TObject);
+begin
+  ShowText('组件问题', ProblemList(Probe));
 end;
 
 procedure BuildWelcome;
@@ -81,6 +96,87 @@ begin
   AddLabel(ModePage, ScaleX(Indent), Top, '在更新的同时安装尚未安装的组件。');
 end;
 
+procedure RefreshComponents; forward;
+function ProbeWithProgress: Boolean; forward;
+
+procedure BrowseU8Home(Sender: TObject);
+var
+  Folder: String;
+begin
+  Folder := U8HomeEdit.Text;
+  if BrowseForFolder('选择 U8 安装目录（其中有 EAI 文件夹）', Folder, False) then U8HomeEdit.Text := Folder;
+end;
+
+{ 目录改过以后，原来的检查结果不再算数。 }
+procedure U8HomeChanged(Sender: TObject);
+begin
+  U8HomeField := TrimText(U8HomeEdit.Text);
+  RefreshComponents;
+end;
+
+{ 用指定的目录立即重新检查本机环境。 }
+procedure CheckU8Home(Sender: TObject);
+var
+  Folder, PreviousProbe, PreviousHome: String;
+begin
+  Folder := TrimText(U8HomeEdit.Text);
+  if (Folder = '') or BadValue(Folder) then begin
+    ErrorBox('请填写或选择 U8 安装目录。路径不能含引号，也不能以连字符开头。');
+    Exit;
+  end;
+  PreviousProbe := Probe;
+  PreviousHome := Opt.U8Home;
+  Opt.U8Home := Folder;
+  if not ProbeWithProgress then begin
+    Probe := PreviousProbe;
+    Opt.U8Home := PreviousHome;
+    Exit;
+  end;
+  { 没有认出时清空，之后的检查仍自动查找。 }
+  Opt.U8Home := JsonText(Probe, 'u8_home');
+  U8HomeCheckedText := Folder;
+  RefreshComponents;
+end;
+
+function ComponentText(Top, Height: Integer): TNewStaticText;
+begin
+  Result := TNewStaticText.Create(WizardForm);
+  Result.Parent := WizardForm.SelectComponentsPage;
+  Result.SetBounds(WizardForm.ComponentsList.Left, Top, WizardForm.ComponentsList.Width, Height);
+  Result.AutoSize := False;
+  Result.WordWrap := True;
+end;
+
+function ComponentButton(const Caption: String; Left: Integer; Click: TNotifyEvent): TNewButton;
+begin
+  Result := TNewButton.Create(WizardForm);
+  Result.Parent := WizardForm.SelectComponentsPage;
+  Result.Caption := Caption;
+  Result.SetBounds(Left, U8HomeEdit.Top, ScaleX(75), U8HomeEdit.Height);
+  Result.OnClick := Click;
+end;
+
+{ 没有找到 U8 时，组件清单下面的一行：安装目录、浏览、检查，结果写在下方。 }
+procedure BuildU8HomeRow(Top: Integer);
+var
+  List: TNewCheckListBox;
+  Right: Integer;
+begin
+  List := WizardForm.ComponentsList;
+  Right := List.Left + List.Width;
+  U8HomeLabel := ComponentText(Top, ScaleY(17));
+  U8HomeLabel.Caption := 'U8 安装目录';
+  U8HomeEdit := TNewEdit.Create(WizardForm);
+  U8HomeEdit.Parent := WizardForm.SelectComponentsPage;
+  U8HomeEdit.SetBounds(List.Left, U8HomeLabel.Top + U8HomeLabel.Height + ScaleY(GapSmall),
+    List.Width - 2 * ScaleX(75 + 8), U8HomeEdit.Height);
+  U8HomeEdit.OnChange := @U8HomeChanged;
+  U8HomeLabel.FocusControl := U8HomeEdit;
+  U8HomeBrowse := ComponentButton('浏览…', Right - ScaleX(75 + 8 + 75), @BrowseU8Home);
+  U8HomeButton := ComponentButton('检查', Right - ScaleX(75), @CheckU8Home);
+  U8HomeStatus := ComponentText(U8HomeEdit.Top + U8HomeEdit.Height + ScaleY(GapSmall), ScaleY(34));
+end;
+
 { 组件页：不可用的组件停用并说明原因；已安装的组件保持选中。 }
 procedure BuildComponentPage;
 var
@@ -90,11 +186,61 @@ begin
   WizardForm.TypesCombo.Visible := False;
   List.Top := WizardForm.TypesCombo.Top;
   List.Height := ScaleY(84);
-  ComponentNote := TNewStaticText.Create(WizardForm);
-  ComponentNote.Parent := WizardForm.SelectComponentsPage;
-  ComponentNote.SetBounds(List.Left, List.Top + List.Height + ScaleY(GapField), List.Width, ScaleY(80));
-  ComponentNote.AutoSize := False;
-  ComponentNote.WordWrap := True;
+  BuildU8HomeRow(List.Top + List.Height + ScaleY(GapField));
+  ComponentNote := ComponentText(List.Top + List.Height + ScaleY(GapField), ScaleY(80));
+end;
+
+{ 安装目录一行的内容。 }
+procedure RefreshU8Home;
+var
+  Reason: String;
+begin
+  if not HasBridge and not U8Available and not U8HomeShown then begin
+    U8HomeShown := True;
+    { 第一次显示时填入 U8HOME，现有的检查结果就是它的。 }
+    U8HomeCheckedText := Opt.U8Home;
+    U8HomeField := Opt.U8Home;
+    U8HomeEdit.Text := Opt.U8Home;
+  end;
+  U8HomeLabel.Visible := U8HomeShown;
+  U8HomeEdit.Visible := U8HomeShown;
+  U8HomeBrowse.Visible := U8HomeShown;
+  U8HomeButton.Visible := U8HomeShown;
+  U8HomeStatus.Visible := U8HomeShown;
+  if not U8HomeShown then Exit;
+  U8HomeStatus.Font.Color := clWindowText;
+  if U8HomeField <> U8HomeCheckedText then begin
+    U8HomeStatus.Caption := '安装目录已修改，请点击“检查”。';
+    Exit;
+  end;
+  if U8Available then begin
+    U8HomeStatus.Font.Color := $107C10;
+    U8HomeStatus.Caption := '已找到 U8，可以安装 U8 连接服务。';
+    Exit;
+  end;
+  { 检查过或由 U8HOME 指定了目录时，说明这个目录缺什么。 }
+  Reason := '';
+  if U8HomeCheckedText <> '' then Reason := CheckText(Probe, 'u8_home');
+  if Reason <> '' then
+    U8HomeStatus.Font.Color := $1D2BC0
+  else begin
+    Reason := '本机没有找到 U8，不能安装 U8 连接服务。请在 U8 应用服务器上安装；U8 装在本机时，指定安装目录后点击“检查”。';
+  end;
+  U8HomeStatus.Caption := Reason;
+end;
+
+{ 说明文字接在清单或安装目录一行下面，高度随内容，不遮住页面底部的磁盘空间。 }
+procedure PlaceComponentNote;
+var
+  List: TNewCheckListBox;
+begin
+  List := WizardForm.ComponentsList;
+  ComponentNote.Top := List.Top + List.Height + ScaleY(GapField);
+  if U8HomeShown then begin
+    U8HomeStatus.AdjustHeight;
+    ComponentNote.Top := U8HomeStatus.Top + U8HomeStatus.Height + ScaleY(GapSmall);
+  end;
+  ComponentNote.AdjustHeight;
 end;
 
 procedure SetComponent(Index: Integer; Present, Available: Boolean);
@@ -108,29 +254,34 @@ begin
   end else if not Available then begin
     List.Checked[Index] := False;
     List.ItemSubItem[Index] := '不可用';
-  end;
+  end else
+    List.ItemSubItem[Index] := '';
   List.ItemEnabled[Index] := Available and not Present;
 end;
 
 procedure RefreshComponents;
 var
   Note: String;
+  Ticked: Boolean;
 begin
+  Ticked := False;
+  if not HasBridge then Ticked := BridgeTick(WizardForm.ComponentsList.Checked[0], U8Available, RestoreBridge);
   SetComponent(0, HasBridge, U8Available);
+  if Ticked then WizardForm.ComponentsList.Checked[0] := True;
   SetComponent(1, HasApi, ApiAvailable);
   SetComponent(2, FileExists(WizardDirValue + '\manager\u8co-manager.exe'), True);
+  RefreshU8Home;
   Note := '';
-  if not HasBridge and not U8Available then
-    Note := '本机没有找到 U8，不能安装 U8 连接服务。请在 U8 应用服务器上安装它。' + #13#10#13#10;
   if not HasApi and not ApiAvailable then
-    Note := Note + '本机的 Windows 版本不能运行 API 服务。请把它安装在另一台 Windows 计算机上，或使用 Docker。';
+    Note := '本机的 Windows 版本不能运行 API 服务。请把它安装在另一台 Windows 计算机上，或使用 Docker。';
   ComponentNote.Caption := Note;
+  PlaceComponentNote;
 end;
 
 procedure FillChecks;
 var
   I, Color: Integer;
-  Item, Id, State, Body, Name: String;
+  Item, Id, State, Body, Name, Text: String;
 begin
   Body := '';
   if PolicyBlocksScripts then
@@ -152,9 +303,13 @@ begin
       Color := 3;
       Name := '未通过';
     end;
-    Body := Body + RtfRow(Color, Name, JsonText(Item, 'text'));
+    Text := JsonText(Item, 'text');
+    if (Id = 'signatures') and (ProblemCount(Probe) > 0) then
+      Text := IntToStr(ProblemCount(Probe)) + ' 个功能的 U8 组件与接口程序不匹配，相关接口可能不可用。点击“查看”列出。';
+    Body := Body + RtfRow(Color, Name, Text);
   end;
   CheckView.RTFText := RtfDocument(Body);
+  ProblemButton.Visible := CheckApplies('signatures') and (ProblemCount(Probe) > 0);
 end;
 
 { 在后台检查期间显示进度页。 }
@@ -188,6 +343,11 @@ begin
   Button.Caption := '重新检查';
   Button.SetBounds(0, CheckPage.SurfaceHeight - ScaleY(26), ScaleX(90), ScaleY(24));
   Button.OnClick := @RetryChecks;
+  ProblemButton := TNewButton.Create(CheckPage);
+  ProblemButton.Parent := CheckPage.Surface;
+  ProblemButton.Caption := '查看';
+  ProblemButton.SetBounds(Button.Width + ScaleX(8), Button.Top, ScaleX(75), Button.Height);
+  ProblemButton.OnClick := @ShowProblems;
   CheckView := AddViewer(CheckPage, CheckPage.Surface);
   CheckView.SetBounds(0, 0, CheckPage.SurfaceWidth, Button.Top - ScaleY(8));
   CheckView.Color := CheckPage.SurfaceColor;

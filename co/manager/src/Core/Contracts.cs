@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Threading;
 
 namespace U8CoManager
 {
@@ -57,6 +58,13 @@ namespace U8CoManager
         IList<CheckItem> CheckConfig();
     }
 
+    /// <summary>对 API 服务公开接口的调用。</summary>
+    public interface IApiCaller
+    {
+        /// <summary>返回任何状态码的应答；连接不上、超时或应答过大时抛出 ToolException，取消后抛出 OperationCanceledException。</summary>
+        ApiReply Post(string url, string key, string body, CancellationToken cancel);
+    }
+
     /// <summary>一套安装的全部外部命令。界面只经这里动系统。</summary>
     public sealed class Backend
     {
@@ -70,6 +78,8 @@ namespace U8CoManager
         public IPolicyCommands Policy { get; set; }
         public IUsageCommands Usage { get; set; }
         public IMaintenance Maintenance { get; set; }
+        public IDatabaseCommands Database { get; set; }
+        public IApiCaller Caller { get; set; }
     }
 
     public interface IBackendSource
@@ -97,5 +107,11 @@ namespace U8CoManager
 
         string AskOpen(string title, string filter);
         void OpenFolder(string file);
+
+        /// <summary>打开一个文件夹；不存在时返回 false。</summary>
+        bool OpenDirectory(string path);
+
+        /// <summary>用缺省浏览器打开网页；打不开时返回 false。</summary>
+        bool OpenPage(string url);
     }
 }

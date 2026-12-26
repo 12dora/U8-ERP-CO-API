@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -41,8 +42,37 @@ namespace U8CoManager
 
         public void OpenFolder(string file)
         {
+            Explore("/select,\"" + file + "\"");
+        }
+
+        public bool OpenDirectory(string path)
+        {
+            if (!Directory.Exists(path))
+            {
+                return false;
+            }
+            Explore("\"" + path.TrimEnd('\\') + "\"");
+            return true;
+        }
+
+        // 经资源管理器打开，浏览器不会以管理员身份运行。
+        public bool OpenPage(string url)
+        {
+            try
+            {
+                Explore("\"" + url + "\"");
+                return true;
+            }
+            catch (Win32Exception)
+            {
+                return false;
+            }
+        }
+
+        static void Explore(string arguments)
+        {
             string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-            Process.Start(new ProcessStartInfo(explorer, "/select,\"" + file + "\"") { UseShellExecute = false });
+            Process.Start(new ProcessStartInfo(explorer, arguments) { UseShellExecute = false });
         }
     }
 }
