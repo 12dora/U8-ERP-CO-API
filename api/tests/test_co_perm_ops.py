@@ -126,7 +126,7 @@ def test_catalog_rows_name_their_source() -> None:
 def test_invoice_types_with_their_own_rights_are_separate_groups() -> None:
     rows = json.loads(_CATALOG.read_text(encoding="utf-8"))["operations"]
     prefixes = {"SA0303020": "专用发票", "SA0303030": "普通发票", "PU043001": "专用发票", "PU043002": "普通发票",
-                "PU043004": "红字专用发票", "PU043005": "红字普通发票",
+                "PU043004": "红字采购专用发票", "PU043005": "红字采购普通发票",
                 "PU043003": "运费发票", "PU043006": "红字运费发票"}
     seen = 0
     for row in rows:
@@ -136,7 +136,7 @@ def test_invoice_types_with_their_own_rights_are_separate_groups() -> None:
             seen += group.get("subtype") is not None
         named = [group.get("subtype") for group in row.get("u8", []) if group.get("subtype")]
         assert named.count("专用发票") == named.count("普通发票"), row["id"]
-        assert named.count("红字专用发票") == named.count("红字普通发票"), row["id"]
+        assert named.count("红字采购专用发票") == named.count("红字采购普通发票"), row["id"]
     assert seen > 0
 
 

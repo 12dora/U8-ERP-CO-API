@@ -6,6 +6,7 @@ import gzip
 import json
 import logging
 import os
+import sys
 import threading
 from types import SimpleNamespace
 from datetime import date, datetime, timedelta, timezone
@@ -126,6 +127,7 @@ def test_unreadable_plain_file_keeps_going_and_leaves_no_temp(tmp_path, capsys) 
     assert "审计文件" in capsys.readouterr().err
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="权限位只在 POSIX 上有意义")
 def test_directory_and_file_modes(tmp_path) -> None:
     previous = os.umask(0)
     try:

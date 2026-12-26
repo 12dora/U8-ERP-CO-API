@@ -89,6 +89,21 @@ class StatsStore:
             found = conn.execute(sql, (*hours, *only.values())).fetchall()
         return [(row[0], _bucket(row[1:])) for row in found]
 
+    def detail(self, hours: tuple[str, str]) -> list[tuple[str, str, str, str, Bucket]]:
+        """hours 含首尾内按（调用方, 接口, 账套）合并：(caller, endpoint, account, 最后有调用的小时, 桶)。"""
+        sql = (
+            f"SELECT caller, endpoint, account, MAX(hour_utc), {_AGGREGATES} FROM {TABLE} "
+            "WHERE hour_utc >= ? AND hour_utc <= ? GROUP BY caller, endpoint, account"
+        )
+        with closing(self._connect_readonly()) as conn:
+            found = conn.execute(sql, hours).fetchall()
+        return [(*row[:4], _bucket(row[4:])) for row in found]
+
+    def last_hours(self) -> dict[str, str]:
+        """保留期内每个调用方最后有调用的小时。"""
+        with closing(self._connect_readonly()) as conn:
+            return dict(conn.execute(f"SELECT caller, MAX(hour_utc) FROM {TABLE} GROUP BY caller").fetchall())
+
 
 def _values(bucket: Bucket) -> tuple[int, ...]:
     return (*(getattr(bucket, name) for name in SUM_COLUMNS), bucket.max_ms, *bucket.hist)

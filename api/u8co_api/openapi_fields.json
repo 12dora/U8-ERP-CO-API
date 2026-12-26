@@ -6360,6 +6360,321 @@
    "sources": [],
    "title": "存货调价单"
   },
+  "limit_issue": {
+   "create": {
+    "head": {
+     "arrivedate": {
+      "label": "材料到位时间",
+      "type": "date"
+     },
+     "bomid": {
+      "label": "BOM ID",
+      "type": "int"
+     },
+     "ccodeobject": {
+      "label": "项目编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemory": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cmpid": {
+      "label": "生产订单号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cprobatch": {
+      "label": "生产批号",
+      "max_length": 50,
+      "type": "string"
+     },
+     "cpspcode": {
+      "label": "产品编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cversion": {
+      "label": "版本号/替代标识",
+      "max_length": 30,
+      "type": "string"
+     },
+     "iproorderid": {
+      "label": "生产订单主表ID",
+      "type": "int"
+     },
+     "plandate": {
+      "label": "计划下达时间",
+      "type": "date"
+     },
+     "quantity": {
+      "label": "产量",
+      "type": "decimal"
+     }
+    },
+    "head_spans": [
+     {
+      "from": 1,
+      "label": "表头自定义项",
+      "prefix": "cdefine",
+      "to": 16
+     },
+     {
+      "from": 1,
+      "label": "表头自由项",
+      "prefix": "cfree",
+      "to": 10
+     }
+    ],
+    "line_control": [],
+    "line_spans": [
+     {
+      "from": 22,
+      "label": "表体自定义项",
+      "prefix": "cdefine",
+      "to": 37
+     },
+     {
+      "from": 1,
+      "label": "表体自由项",
+      "prefix": "cfree",
+      "to": 10
+     }
+    ],
+    "lines": {
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "用料车间编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "材料编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cmanager": {
+      "label": "库管员",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cprocedurename": {
+      "label": "用料工序",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "impoids": {
+      "label": "生产订单子表ID",
+      "type": "int"
+     },
+     "iplannum": {
+      "label": "计划出库件数",
+      "type": "decimal"
+     },
+     "iplanquantity": {
+      "label": "计划出库数量",
+      "type": "decimal"
+     }
+    },
+    "lines_max": 500,
+    "lines_min": 1,
+    "required_head": [
+     "cpspcode",
+     "quantity"
+    ],
+    "required_lines": [
+     "cinvcode",
+     "cwhcode"
+    ]
+   },
+   "sources": [],
+   "title": "限额领料单",
+   "update": {
+    "head": {
+     "arrivedate": {
+      "label": "材料到位时间",
+      "type": "date"
+     },
+     "bomid": {
+      "label": "BOM ID",
+      "type": "int"
+     },
+     "ccodeobject": {
+      "label": "项目编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemory": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cmpid": {
+      "label": "生产订单号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cprobatch": {
+      "label": "生产批号",
+      "max_length": 50,
+      "type": "string"
+     },
+     "cpspcode": {
+      "label": "产品编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cversion": {
+      "label": "版本号/替代标识",
+      "max_length": 30,
+      "type": "string"
+     },
+     "iproorderid": {
+      "label": "生产订单主表ID",
+      "type": "int"
+     },
+     "plandate": {
+      "label": "计划下达时间",
+      "type": "date"
+     },
+     "quantity": {
+      "label": "产量",
+      "type": "decimal"
+     }
+    },
+    "head_spans": [
+     {
+      "from": 1,
+      "label": "表头自定义项",
+      "prefix": "cdefine",
+      "to": 16
+     },
+     {
+      "from": 1,
+      "label": "表头自由项",
+      "prefix": "cfree",
+      "to": 10
+     }
+    ],
+    "line_control": [
+     "op",
+     "line_id"
+    ],
+    "line_spans": [
+     {
+      "from": 22,
+      "label": "表体自定义项",
+      "prefix": "cdefine",
+      "to": 37
+     },
+     {
+      "from": 1,
+      "label": "表体自由项",
+      "prefix": "cfree",
+      "to": 10
+     }
+    ],
+    "lines": {
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "用料车间编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "材料编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cmanager": {
+      "label": "库管员",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cprocedurename": {
+      "label": "用料工序",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "impoids": {
+      "label": "生产订单子表ID",
+      "type": "int"
+     },
+     "iplannum": {
+      "label": "计划出库件数",
+      "type": "decimal"
+     },
+     "iplanquantity": {
+      "label": "计划出库数量",
+      "type": "decimal"
+     }
+    },
+    "lines_max": 500,
+    "lines_min": 0,
+    "required_head": [],
+    "required_lines": []
+   }
+  },
   "material_app": {
    "create": {
     "head": {
@@ -6725,6 +7040,31 @@
     ]
    },
    "generate": {
+    "limit_issue": {
+     "head": null,
+     "head_spans": [],
+     "line_control": [
+      "source_line_id",
+      "quantity"
+     ],
+     "line_spans": [],
+     "lines": {
+      "cbatch": {
+       "label": "批号",
+       "max_length": 20,
+       "type": "string"
+      },
+      "quantity": {},
+      "source_line_id": {}
+     },
+     "lines_max": 500,
+     "lines_min": 1,
+     "required_head": [],
+     "required_lines": [
+      "source_line_id",
+      "quantity"
+     ]
+    },
     "material_app": {
      "head": {
       "cdepcode": {
@@ -6916,7 +7256,8 @@
    },
    "sources": [
     "production_order",
-    "material_app"
+    "material_app",
+    "limit_issue"
    ],
    "title": "材料出库单",
    "update": {
@@ -9362,12 +9703,34 @@
        "max_length": 60,
        "type": "string"
       },
+      "cmassunit": {
+       "enum": [
+        "年",
+        "月",
+        "日"
+       ],
+       "label": "保质期单位",
+       "max_length": 60,
+       "type": "enum"
+      },
       "cposition": {
        "label": "货位编码",
        "max_length": 30,
        "type": "string"
       },
       "cwhcode": {},
+      "dmadedate": {
+       "label": "生产日期",
+       "type": "date"
+      },
+      "dvdate": {
+       "label": "失效日期",
+       "type": "date"
+      },
+      "imassdate": {
+       "label": "保质期",
+       "type": "int"
+      },
       "ioricost": {
        "label": "原币单价",
        "type": "decimal"
@@ -9469,12 +9832,34 @@
        "max_length": 60,
        "type": "string"
       },
+      "cmassunit": {
+       "enum": [
+        "年",
+        "月",
+        "日"
+       ],
+       "label": "保质期单位",
+       "max_length": 60,
+       "type": "enum"
+      },
       "cposition": {
        "label": "货位编码",
        "max_length": 30,
        "type": "string"
       },
       "cwhcode": {},
+      "dmadedate": {
+       "label": "生产日期",
+       "type": "date"
+      },
+      "dvdate": {
+       "label": "失效日期",
+       "type": "date"
+      },
+      "imassdate": {
+       "label": "保质期",
+       "type": "int"
+      },
       "ioricost": {
        "label": "原币单价",
        "type": "decimal"
@@ -13515,12 +13900,17 @@
      "lines": {
       "cbatch": {
        "label": "批号",
-       "max_length": 20,
+       "max_length": 60,
        "type": "string"
       },
       "cposition": {
        "label": "货位编码",
-       "max_length": 30,
+       "max_length": 20,
+       "type": "string"
+      },
+      "cwhcode": {
+       "label": "仓库编码",
+       "max_length": 10,
        "type": "string"
       },
       "dmadedate": {
@@ -13586,12 +13976,17 @@
      "lines": {
       "cbatch": {
        "label": "批号",
-       "max_length": 20,
+       "max_length": 60,
        "type": "string"
       },
       "cposition": {
        "label": "货位编码",
-       "max_length": 30,
+       "max_length": 20,
+       "type": "string"
+      },
+      "cwhcode": {
+       "label": "仓库编码",
+       "max_length": 10,
        "type": "string"
       },
       "dmadedate": {

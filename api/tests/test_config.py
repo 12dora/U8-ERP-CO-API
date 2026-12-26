@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -12,7 +13,8 @@ import pytest
 from u8co_api import co_clock
 from u8co_api.calllog import configure_audit
 from u8co_api.co_client import build_bridge
-from u8co_api.config import _private_enough, load_settings, parse_zone, zone_of
+from u8co_api.config import load_settings, parse_zone, zone_of
+from u8co_api.private_file import private_enough
 
 SECRET = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
 BRIDGE = "http://192.0.2.10:18089/u8co"
@@ -99,6 +101,7 @@ def test_secret_is_only_read_from_a_file(env, tmp_path) -> None:
     assert load_settings().configured is True
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="用权限位造放宽的文件；Windows 见 test_private_file")
 def test_secret_file_readable_by_others_is_refused(env, tmp_path, caplog) -> None:
     env(U8CO_BRIDGE_URL=BRIDGE)
     for mode in (0o640, 0o604, 0o660):
@@ -112,11 +115,24 @@ def test_secret_file_readable_by_others_is_refused(env, tmp_path, caplog) -> Non
     assert load_settings().configured is True
 
 
-def test_docker_secrets_skip_the_mode_check() -> None:
-    info = os.stat_result((0o100644, 0, 0, 1, 0, 0, 64, 0, 0, 0))
-    assert _private_enough("/run/secrets/u8co_bridge_secret", info) is True
-    assert _private_enough("/config/bridge.secret", info) is False
-    assert _private_enough("/run/secrets/../../config/bridge.secret", info) is False
+@pytest.mark.skipif(sys.platform == "win32", reason="docker secrets 只在 Linux 容器里")
+def test_docker_secrets_skip_the_mode_check(tmp_path) -> None:
+    with open(_secret_file(tmp_path, mode=0o644), "rb") as handle:
+        fd = handle.fileno()
+        assert private_enough("/run/secrets/u8co_bridge_secret", fd) is True
+        assert private_enough("/config/bridge.secret", fd) is False
+        assert private_enough("/run/secrets/../../config/bridge.secret", fd) is False
+
+
+def test_audit_paths_must_be_absolute_on_this_system(env, tmp_path) -> None:
+    env(U8CO_AUDIT_DIR=str(tmp_path), U8CO_AUDIT_LOG=str(tmp_path / "audit.log"))
+    loaded = load_settings()
+    assert (loaded.audit_dir, loaded.audit_log) == (str(tmp_path), str(tmp_path / "audit.log"))
+    for name in ("U8CO_AUDIT_DIR", "U8CO_AUDIT_LOG"):
+        env(**{name: "relative/audit"})
+        with pytest.raises(SystemExit, match=name):
+            load_settings()
+        env(**{name: str(tmp_path)})
 
 
 def test_invalid_bridge_settings_stay_unconfigured(env, tmp_path) -> None:

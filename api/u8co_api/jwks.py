@@ -26,19 +26,22 @@ _MAX_BODY = 256 * 1024
 # 霰弹豁免：API 内的 HTTP 协议名单在这里，客户端与 MCP 分包发布各自保留。
 HTTP_SCHEMES = ("http", "https")
 _READERS = {"RSA": RSAAlgorithm, "EC": ECAlgorithm}
-_LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 
 def url_allowed(url: str, allow_insecure_http: bool = False) -> bool:
-    """https 总是可以；http 只给回环地址或显式放行的信任项。"""
-    parts = urlsplit(url)
+    """https 总是可以；http 只给回环地址或显式放行的信任项。写法不成地址的一律不行。"""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
     if not parts.hostname:
         return False
     if parts.scheme == "https":
         return True
     if parts.scheme != "http":
         return False
-    return allow_insecure_http or parts.hostname.lower() in _LOOPBACK
+    return allow_insecure_http or parts.hostname.lower() in LOOPBACK_HOSTS
 
 
 @dataclass(frozen=True)
@@ -180,23 +183,34 @@ def _public_key(item: object) -> Jwk | None:
 
 
 class JwksRegistry:
-    """每个来源一份缓存。共用同一来源的信任项共用缓存。"""
+    """每个来源一份缓存。共用同一来源的信任项共用缓存；运行中新增的来源在首次用到时建缓存。"""
 
     def __init__(self, sources: tuple[KeySource, ...], fetch=None, clock=None) -> None:
+        self._fetch = fetch
+        self._clock = clock
         self._items: dict[str, JwksCache] = {}
         for source in sources:
-            if source.key not in self._items:
-                self._items[source.key] = JwksCache(source, fetch=fetch, clock=clock)
+            self.for_source(source)
 
     def for_source(self, source: KeySource) -> JwksCache:
         cache = self._items.get(source.key)
         if cache is None:
-            raise unauthorized("令牌签名密钥未知")
+            cache = self._items.setdefault(source.key, JwksCache(source, fetch=self._fetch, clock=self._clock))
         return cache
 
+    def retire(self, sources: tuple[KeySource, ...]) -> None:
+        """丢掉这些来源的缓存，下次用到时重新拉取。"""
+        for source in sources:
+            self._items.pop(source.key, None)
+
     def prefetch(self) -> None:
-        for cache in self._items.values():
+        for cache in tuple(self._items.values()):
             cache.prefetch()
+
+
+def same_issuer(found: object, issuer: str) -> bool:
+    """发现文档里的 issuer 与配置的是否一致（末尾的 / 不计）。"""
+    return str(found if found is not None else "").rstrip("/") == issuer.rstrip("/")
 
 
 def discover_jwks_url(issuer: str, fetch, allow_insecure_http: bool = False) -> str:
@@ -204,7 +218,7 @@ def discover_jwks_url(issuer: str, fetch, allow_insecure_http: bool = False) -> 
     if not issuer or not url_allowed(issuer, allow_insecure_http):
         raise unavailable("认证服务未配置")
     document = fetch(issuer.rstrip("/") + "/.well-known/openid-configuration")
-    if not isinstance(document, dict) or str(document.get("issuer", "")).rstrip("/") != issuer.rstrip("/"):
+    if not isinstance(document, dict) or not same_issuer(document.get("issuer"), issuer):
         raise unavailable("OIDC 发现文档的发行者不匹配")
     url = document.get("jwks_uri")
     if not isinstance(url, str) or not url_allowed(url, allow_insecure_http):

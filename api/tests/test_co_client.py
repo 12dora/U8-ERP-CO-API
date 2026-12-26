@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from tests.support import settings
-from u8co_api.co_client import CoBridge, _arm_read, _connection, build_bridge
+from u8co_api.co_client import CLIENT_NAME, CoBridge, _arm_read, _connection, build_bridge
 from u8co_api.co_crypto import SignedRequest, derive_keys, sign
 from u8co_api.errors import (
     ApiError,
@@ -146,13 +146,20 @@ def _assert_sig(capture: _Capture) -> None:
     assert _header(capture.headers, "X-U8co-Sig") == sign(k_mac, req)
 
 
-def test_health_has_no_signature() -> None:
-    with _Running(200, b'{"ok":true,"version":"1"}') as bridge:
+def test_health_is_signed_and_reports_the_state() -> None:
+    with _Running(200, b'{"ok":true,"version":"1","auth":true}') as bridge:
         payload = CoBridge(bridge.base_url, SECRET, timeout=5).health()
-    assert payload["version"] == "1"
+    assert payload == {"ok": True, "version": "1", "bridge": "ok"}
     assert bridge.httpd.capture.method == "GET"
     assert bridge.httpd.capture.path == "/u8co/v1/health"
-    assert _header(bridge.httpd.capture.headers, "X-U8co-Sig") is None
+    _assert_sig(bridge.httpd.capture)
+    assert _header(bridge.httpd.capture.headers, "X-U8co-Client") == CLIENT_NAME
+
+
+@pytest.mark.parametrize(("auth", "state"), ((b"false", "refused"), (b"null", "ok")))
+def test_health_of_a_bridge_that_refuses_the_signature_stays_ok(auth: bytes, state: str) -> None:
+    with _Running(200, b'{"ok":true,"version":"1","auth":' + auth + b"}") as bridge:
+        assert CoBridge(bridge.base_url, SECRET, timeout=5).health() == {"ok": True, "version": "1", "bridge": state}
 
 
 def test_call_signs_raw_body_and_hides_password() -> None:

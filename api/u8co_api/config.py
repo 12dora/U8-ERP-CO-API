@@ -15,7 +15,7 @@ import json
 import logging
 import os
 import re
-import stat
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import timedelta, timezone, tzinfo
 from urllib.parse import SplitResult, urlsplit
@@ -28,28 +28,35 @@ from u8co_api.co_mgmt_bs_lines import DEFAULT_BS_LINES, BsLines, load_bs_lines  
 from u8co_api.co_mgmt_lines import DEFAULT_LINES, MgmtLines, load_mgmt_lines  # 经营管理利润表行定义
 from u8co_api.co_stats_config import StatsConfig, load_stats_config  # 调用统计
 from u8co_api.jwks import HTTP_SCHEMES
+from u8co_api.private_file import private_enough
 from u8co_api.readonly_exceptions import ReadOnlyException, parse_exceptions
-from u8co_api.trust import ENV_TRUE_VALUES, TrustEntry, load_trust
+from u8co_api.tls import TlsSettings, load_tls
+from u8co_api.trust import ENV_TRUE_VALUES, TrustEntry, load_trust, trust_path
 
 _HEX_SECRET = re.compile(r"^[0-9a-f]{64}\Z")
 _ACCOUNT = re.compile(r"^[0-9]{3}\Z")
 _OFFSET = re.compile(r"^([+-])([0-9]{2}):([0-9]{2})\Z")
 _HEADER = re.compile(r"^[A-Za-z][A-Za-z0-9-]{0,63}\Z")
 _AUDIT_TARGETS = ("stdout", "stderr", "off")
-_DOCKER_SECRETS = "/run/secrets/"
 _ROUTES_LIMIT = 65536
 _ROUTE_REQUIRED = frozenset(("accounts", "url", "secret_file"))
 _ROUTE_KEYS = _ROUTE_REQUIRED | {"timeout"}
 
 DEFAULT_TIMEZONE = "+08:00"
 DEFAULT_USER_HEADER = "X-U8co-User"
+# 监听地址 U8CO_API_HOST 没设时的值。
+DEFAULT_API_HOST = "0.0.0.0"
+# 配置文件里的相对文件名以这个目录为准（Windows 服务传入运行目录）；没设时按工作目录。
+RUNTIME_ROOT = "U8CO_RUNTIME_ROOT"
+
+
+def flag_of(raw: str, default: bool) -> bool:
+    text = raw.strip().lower()
+    return text in ENV_TRUE_VALUES if text else default
 
 
 def _flag(name: str, default: bool) -> bool:
-    raw = os.environ.get(name, "").strip().lower()
-    if raw == "":
-        return default
-    return raw in ENV_TRUE_VALUES
+    return flag_of(os.environ.get(name, ""), default)
 
 
 def allow_mixed_return_invoices() -> bool:
@@ -84,9 +91,24 @@ def bridge_url_problem(parts: SplitResult) -> str:
     return ""
 
 
+def bridge_url_error(url: str) -> str:
+    """CO 桥地址（去掉结尾 /）的完整核对：不合规的原因，合规返回空串。"""
+    # urlsplit 会悄悄去掉换行和制表符，实际使用的却是原文。
+    if _has_blank(url):
+        return "base_url 不能带空白或控制字符"
+    try:
+        parts = urlsplit(url)
+        return bridge_url_problem(parts) or ("" if _port_ok(parts) else "base_url 的端口要在 1 到 65535 之间")
+    except ValueError:
+        return "base_url 不是合法的地址"
+
+
+def _has_blank(value: str) -> bool:
+    return any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value)
+
+
 def _url_ok(value: str) -> bool:
-    parts = urlsplit(value.rstrip("/"))
-    return not bridge_url_problem(parts) and _port_ok(parts)
+    return not bridge_url_error(value.rstrip("/"))
 
 
 def _port_ok(parts) -> bool:
@@ -112,7 +134,7 @@ def parse_docs_url(raw: str) -> str:
 
 def _docs_url_ok(value: str, parts) -> bool:
     # 地址会写进每个操作的说明（单行），不能带空白、控制字符或账号口令；端口要合法。
-    if any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value):
+    if _has_blank(value):
         return False
     if parts.scheme not in HTTP_SCHEMES or not parts.hostname or parts.query or parts.fragment:
         return False
@@ -174,7 +196,7 @@ def parse_zone(raw: str) -> tzinfo:
 
 
 def _audit_target(raw: str) -> str:
-    if raw in _AUDIT_TARGETS or raw.startswith("/"):
+    if raw in _AUDIT_TARGETS or os.path.isabs(raw):
         return raw
     raise SystemExit("U8CO_AUDIT_LOG 只能是 stdout、stderr、off 或绝对路径")
 
@@ -185,7 +207,7 @@ def _user_header(raw: str) -> str:
     return raw
 
 
-def _leeway(raw: str) -> int:
+def parse_leeway(raw: str) -> int:
     try:
         value = int(raw)
     except ValueError as exc:
@@ -210,7 +232,7 @@ def _read_secret(path: str) -> tuple[str, str]:
     # 返回（密钥，问题说明）。问题说明不含文件内容。缺省桥与分流桥共用同一套检查。
     try:
         with open(path, encoding="ascii") as handle:
-            if not _private_enough(path, os.fstat(handle.fileno())):
+            if not private_enough(path, handle.fileno()):
                 return "", "对属组或其他用户可读写（应为 0400 或 0600）"
             value = handle.read(200).strip()
     except (OSError, UnicodeDecodeError):
@@ -218,16 +240,6 @@ def _read_secret(path: str) -> tuple[str, str]:
     if _HEX_SECRET.fullmatch(value) is None:
         return "", "的内容必须是 64 位小写十六进制"
     return value, ""
-
-
-def _private_enough(path: str, info: os.stat_result) -> bool:
-    # 与桥端一致：密钥文件不能给属组或其他用户任何权限。
-    # /run/secrets/ 是 docker secrets 的 tmpfs，权限由 docker 管，不查。
-    if os.path.abspath(path).startswith(_DOCKER_SECRETS):
-        return True
-    if not stat.S_ISREG(info.st_mode):
-        return True
-    return info.st_mode & 0o077 == 0
 
 
 @dataclass(frozen=True)
@@ -242,15 +254,20 @@ class BridgeRoute:
 
 def load_bridge_routes(path: str, allowed: tuple[str, ...]) -> tuple[BridgeRoute, ...]:
     """读分流文件并严格校验，任何问题都让进程起不来（不会悄悄退回缺省桥）。没设路径时返回空元组。"""
-    if not path:
-        return ()
-    data = _routes_json(path)
+    return parse_bridge_routes(_routes_text(path), allowed, _route_secret) if path else ()
+
+
+def parse_bridge_routes(
+    text: str, allowed: tuple[str, ...], secret_of: Callable[[str, str], str]
+) -> tuple[BridgeRoute, ...]:
+    """secret_of(哪一条, secret_file 的值) 给出 BridgeRoute.secret。"""
+    data = _routes_json(text)
     if not isinstance(data, dict) or set(data) != {"routes"} or not isinstance(data["routes"], list):
         raise _routes_error('顶层必须是只含 "routes" 列表的对象')
     found: list[BridgeRoute] = []
     seen: set[str] = set()
     for index, raw in enumerate(data["routes"]):
-        route = _route(f"routes[{index}]", raw, allowed)
+        route = _route(f"routes[{index}]", raw, allowed, secret_of)
         again = sorted(seen.intersection(route.accounts))
         if again:
             raise _routes_error(f"账套 {again[0]} 出现在多条路由里")
@@ -263,12 +280,15 @@ def _routes_error(message: str) -> SystemExit:
     return SystemExit(f"U8CO_BRIDGE_ROUTES_FILE: {message}")
 
 
-def _routes_json(path: str) -> object:
+def _routes_text(path: str) -> str:
     try:
         with open(path, encoding="utf-8") as handle:
-            text = handle.read(_ROUTES_LIMIT + 1)
+            return handle.read(_ROUTES_LIMIT + 1)
     except (OSError, UnicodeDecodeError) as exc:
         raise _routes_error("文件读不到") from exc
+
+
+def _routes_json(text: str) -> object:
     if len(text) > _ROUTES_LIMIT:
         raise _routes_error("文件超过 64 KiB")
     try:
@@ -277,7 +297,9 @@ def _routes_json(path: str) -> object:
         raise _routes_error(f"不是合法的 JSON（第 {exc.lineno} 行）") from exc
 
 
-def _route(where: str, raw: object, allowed: tuple[str, ...]) -> BridgeRoute:
+def _route(
+    where: str, raw: object, allowed: tuple[str, ...], secret_of: Callable[[str, str], str]
+) -> BridgeRoute:
     if not isinstance(raw, dict):
         raise _routes_error(f"{where} 必须是对象")
     unknown = sorted(set(raw) - _ROUTE_KEYS)
@@ -289,7 +311,7 @@ def _route(where: str, raw: object, allowed: tuple[str, ...]) -> BridgeRoute:
     return BridgeRoute(
         accounts=_route_accounts(where, raw["accounts"], allowed),
         url=_route_url(where, raw["url"]),
-        secret=_route_secret(where, raw["secret_file"]),
+        secret=secret_of(where, _route_secret_file(where, raw["secret_file"])),
         timeout=_route_timeout(where, raw.get("timeout", 0)),
     )
 
@@ -313,10 +335,14 @@ def _route_url(where: str, raw: object) -> str:
     return raw
 
 
-def _route_secret(where: str, raw: object) -> str:
+def _route_secret_file(where: str, raw: object) -> str:
     if not isinstance(raw, str) or not raw.strip():
         raise _routes_error(f"{where}.secret_file 必须是密钥文件路径")
-    value, problem = _read_secret(raw.strip())
+    return raw.strip()
+
+
+def _route_secret(where: str, path: str) -> str:
+    value, problem = _read_secret(os.path.join(_env_str(RUNTIME_ROOT), path))
     if problem:
         raise _routes_error(f"{where}.secret_file {problem}")
     return value
@@ -334,6 +360,10 @@ def _route_timeout(where: str, raw: object) -> int:
 @dataclass(frozen=True)
 class Settings:
     trust: tuple[TrustEntry, ...] = ()
+    # 运行中重读的信任配置文件；为空时信任项固定为 trust。
+    trust_file: str = ""
+    # 调用方密钥文件（U8CO_KEYS_FILE）。为空时不接受调用方密钥。
+    keys_file: str = ""
     enabled: bool = True
     bridge_url: str = ""
     bridge_secret: str = field(default="", repr=False)
@@ -371,6 +401,8 @@ class Settings:
     account_ops_secret: str = field(default="", repr=False)
     # 文档站点根地址（U8CO_DOCS_URL，以 / 结尾）。为空时 OpenAPI 的文档链接是相对站点根的地址。
     docs_url: str = ""
+    # HTTPS（U8CO_TLS_*）；没配时为 None。
+    tls: TlsSettings | None = None
 
     @property
     def configured(self) -> bool:
@@ -395,8 +427,8 @@ class Settings:
             found.append("U8CO_BRIDGE_LONG_TIMEOUT")
         if not self.accounts:
             found.append("U8CO_ACCOUNTS")
-        if not self.trust:
-            found.append("U8CO_TRUST_FILE 或 U8CO_OIDC_ISSUER")
+        if not self.trust and not self.keys_file:
+            found.append("U8CO_KEYS_FILE、U8CO_TRUST_FILE 或 U8CO_OIDC_ISSUER")
         return found
 
 
@@ -410,6 +442,8 @@ def load_settings() -> Settings:
     read_only = parse_read_only(_env_str("U8CO_READONLY_ACCOUNTS"), accounts)
     return Settings(
         trust=load_trust(os.environ),
+        trust_file=trust_path(os.environ),
+        keys_file=_env_str("U8CO_KEYS_FILE"),
         enabled=_flag("U8CO_ENABLED", True),
         bridge_url=_env_str("U8CO_BRIDGE_URL"),
         bridge_secret=read_secret_file(_env_str("U8CO_BRIDGE_SECRET_FILE")),
@@ -426,7 +460,7 @@ def load_settings() -> Settings:
         audit_log=_audit_target(_env_str("U8CO_AUDIT_LOG", "stdout")),
         audit_dir=parse_audit_dir(_env_str("U8CO_AUDIT_DIR")),
         audit_retention_days=parse_retention(_env_str("U8CO_AUDIT_RETENTION_DAYS")),
-        jwt_leeway=_leeway(_env_str("U8CO_JWT_LEEWAY", "60")),
+        jwt_leeway=parse_leeway(_env_str("U8CO_JWT_LEEWAY", "60")),
         bridge_routes=load_bridge_routes(_env_str("U8CO_BRIDGE_ROUTES_FILE"), accounts),
         write_policy_file=_env_str("U8CO_WRITE_POLICY_FILE"),
         ic_map=_ic_map(_env_str("U8CO_IC_MAP_FILE")),
@@ -435,6 +469,7 @@ def load_settings() -> Settings:
         stats=load_stats_config(os.environ),
         account_ops_secret=_account_ops_secret(_env_str("U8CO_ACCOUNT_OPS_SECRET_FILE")),
         docs_url=parse_docs_url(_env_str("U8CO_DOCS_URL")),
+        tls=load_tls(os.environ),
     )
 
 

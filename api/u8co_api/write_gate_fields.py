@@ -1,4 +1,4 @@
-"""写入闸门（分类器、连带写入、只读例外）在解析期读取的字段清单。
+"""写入闸门（分类器、连带写入、只读例外）在解析期读取的字段，以及只认字面 true 的放宽开关的清单。
 
 复合写入（co_compose）据此在解析期拒绝这些字段上的 $ref，避免闸门看到占位对象而跳过判定。
 与桥 ComposeRef.cs（ForbiddenTop 与嵌套路径检查）保持同一份集合（test_co_compose 逐项比对）。
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from u8co_api.co_gen_sale_out import ALLOW_OVER
 from u8co_api.write_class import CLASSIFY_FIELDS
 from u8co_api.write_implied import IMPLIED, WITH_ARAP_UNVERIFY
 from u8co_api.write_operation_ids import PRE_AUDIT
@@ -17,7 +18,7 @@ _IMPLIED_CONTAINERS = frozenset(("dispatch",))
 _IMPLIED_SCALAR_KEYS = frozenset(key for key, *_ in IMPLIED if key not in _IMPLIED_CONTAINERS)
 
 # 顶层及其任意深度都禁止出现 $ref 的闸门字段。
-FORBIDDEN_TOP: frozenset[str] = CLASSIFY_FIELDS | _IMPLIED_SCALAR_KEYS | frozenset((WITH_ARAP_UNVERIFY, PRE_AUDIT))
+FORBIDDEN_TOP: frozenset[str] = CLASSIFY_FIELDS | _IMPLIED_SCALAR_KEYS | frozenset((WITH_ARAP_UNVERIFY, PRE_AUDIT, ALLOW_OVER))
 
 # 嵌套标量路径（其下任意深度禁止 $ref）：receipt.type、ids[].type。
 FORBIDDEN_NESTED: frozenset[str] = frozenset(("receipt.type", "ids[].type"))

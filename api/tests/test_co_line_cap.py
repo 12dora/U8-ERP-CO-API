@@ -67,7 +67,6 @@ _FIXED_READS = {
     "SaleOutLink.cs": (1, "一个发货行的出库行"),
     "SaleParityProfileSql.cs": (1, "表的列名"),
     "SalePinsCheck.cs": (1, "扩展自定义项的列"),
-    "StockGenSale.cs": (1, "一张发货单的出库单"),
     "StockGenSaleExtra.cs": (1, "扩展自定义项的列"),
 }
 _DOC_FILES = re.compile(

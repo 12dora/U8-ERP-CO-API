@@ -65,9 +65,16 @@ WRITE_POLICY_HELP = (
 )
 API_POLICY_HELP = "本服务自己的写入策略（U8CO_WRITE_POLICY_FILE），形状同 write_policy。没配置时省略"
 
+BRIDGE_HELP = (
+    "与缺省桥的连接状态，取值同 /healthz：ok，或 refused（桥可达但拒绝本服务的请求：来源地址、连接密钥或时间不符，"
+    "此时其他接口都会失败）。旧版桥不报告签名检查的结论，按 ok"
+)
+API_KEYS_HELP = "调用方密钥文件（U8CO_KEYS_FILE）：ok，或 degraded（文件的新内容无效，仍用上一份）。没配置时省略"
+
 
 READ_ONLY_HELP = "缺省桥的只读账套（桥 config.json 的 readOnlyAccounts），这些账套的写路由一律 403。没配或旧版桥不报则省略"
 READ_ONLY_EXC_HELP = "缺省桥的只读例外（readOnlyExceptions）的非机密摘要：账套、操作员或调用系统，以及 open（操作编号）或原有写法的 type、op。没配或旧版桥不报则省略"
+SIMULATED_HELP = "缺省桥是模拟桥（开发用，数据是假的，不连 U8）时为 true。真实桥省略"
 REPLICATED_HELP = "桥的第二级写入总开关（enableReplicatedWrites，缺省 false）；关闭时结账、核算、期初等写入 403。旧版桥不报则省略"
 WEDGED_HELP = "缺省桥「登录状态不是 0」的自愈情况：active、count_24h、last_at、recycles_24h、restarts_24h。旧版桥不报则省略"
 API_READ_ONLY_HELP = "本服务的只读账套（U8CO_READONLY_ACCOUNTS），这些账套的写路由在访问桥之前 403 account_read_only。没配时省略"
@@ -173,6 +180,10 @@ class CoWedgedLogins(BaseModel):
         return data
 
 
+def simulated_of(value: object) -> bool | None:
+    return True if value is True else None
+
+
 def wedged_logins_of(value: object) -> CoWedgedLogins | None:
     """桥报告的「登录状态不是 0」自愈对象；形状不对时整项丢掉（健康检查不因此失败）。"""
     if not isinstance(value, dict):
@@ -189,13 +200,20 @@ class CoRouteHealth(BaseModel):
     accounts: list[str] = Field(description="这个桥服务的账套号")
     ok: bool = Field(description="这个桥是否可用")
     version: str | None = Field(None, description="桥报告的版本；不可用时省略")
-    error: str | None = Field(None, description="不可用时的错误码（如 unavailable）；可用时省略")
+    simulated: bool | None = Field(None, description="这个桥是模拟桥时为 true，含义同顶层 simulated")
+    error: str | None = Field(None, description="不可用时的错误码；可用时省略")
+    bridge: str | None = Field(None, description="与这个桥的连接状态：ok、refused、unhealthy 或 unreachable，含义同 /healthz")
     write_policy: CoWritePolicyHealth | None = Field(None, description="这个桥的写入策略，形状同顶层 write_policy")
     replicated_writes: bool | None = Field(None, description="这个桥的第二级写入总开关，含义同顶层 replicated_writes")
     wedged_logins: CoWedgedLogins | None = Field(None, description="这个桥的「登录状态不是 0」自愈，形状同顶层 wedged_logins")
     compat: str | None = Field(None, description="这个桥的兼容性自检摘要，含义同顶层 compat")
     compat_changes: int | None = Field(None, description="这个桥自检发现的差异条数，含义同顶层 compat_changes")
     compat_checked_at: str | None = Field(None, description="这个桥最近一次服务器侧探测的时间，含义同顶层 compat_checked_at")
+
+    @field_validator("simulated", mode="before")
+    @classmethod
+    def _simulated(cls, value: object) -> bool | None:
+        return simulated_of(value)
 
     @field_validator("replicated_writes", mode="before")
     @classmethod
@@ -232,6 +250,8 @@ class CoHealthOut(BaseModel):
     model_config = _OUT
     ok: bool = Field(description="桥是否可用")
     version: str = Field(description="桥报告的版本")
+    bridge: str | None = Field(None, description=BRIDGE_HELP)
+    simulated: bool | None = Field(None, description=SIMULATED_HELP)
     license: str | None = Field(
         None,
         description="U8 许可点数：ok、near（将满）、full（已满）、unknown（读不到）。旧版桥不报则省略",
@@ -248,6 +268,7 @@ class CoHealthOut(BaseModel):
     api_write_policy: CoWritePolicyHealth | None = Field(None, description=API_POLICY_HELP)
     read_only_accounts: list[str] | None = Field(None, description=READ_ONLY_HELP)
     read_only_exceptions: list[dict] | None = Field(None, description=READ_ONLY_EXC_HELP)
+    api_caller_keys: str | None = Field(None, description=API_KEYS_HELP)
     api_read_only_accounts: list[str] | None = Field(None, description=API_READ_ONLY_HELP)
     api_read_only_exceptions: list[dict] | None = Field(None, description=API_READ_ONLY_EXC_HELP)
     replicated_writes: bool | None = Field(None, description=REPLICATED_HELP)
@@ -271,6 +292,11 @@ class CoHealthOut(BaseModel):
     @classmethod
     def _compat_at(cls, value: object) -> str | None:
         return compat_at_of(value)
+
+    @field_validator("simulated", mode="before")
+    @classmethod
+    def _simulated(cls, value: object) -> bool | None:
+        return simulated_of(value)
 
     @field_validator("replicated_writes", mode="before")
     @classmethod

@@ -32,7 +32,7 @@ OFF = "off"
 OK = "ok"
 INVALID = "invalid"
 MISSING = "missing"
-_SIZE_LIMIT = 1024 * 1024
+SIZE_LIMIT = 1024 * 1024
 _GONE = "-"
 _LOG = logging.getLogger("u8co.api")
 
@@ -100,7 +100,7 @@ class WritePolicy:
         self._next = self._clock() + (2 if snap is None else snap.reload_seconds)
         try:
             with open(self.path, "rb") as handle:
-                raw = handle.read(_SIZE_LIMIT + 1)
+                raw = handle.read(SIZE_LIMIT + 1)
         except FileNotFoundError:
             self._missing()
             return
@@ -122,7 +122,7 @@ class WritePolicy:
 
     def _apply(self, raw: bytes) -> None:
         try:
-            snap = parse(_decode(raw), datetime.now(timezone.utc))
+            snap = parse(decode(raw), datetime.now(timezone.utc))
         except PolicyError as exc:
             self._state = INVALID
             _LOG.warning("写入策略无效，保留上一份有效策略: %s", str(exc)[:300])
@@ -133,8 +133,9 @@ class WritePolicy:
         _LOG.info("写入策略已加载: version %d", snap.version)
 
 
-def _decode(raw: bytes) -> str:
-    if len(raw) > _SIZE_LIMIT:
+def decode(raw: bytes) -> str:
+    """策略文件的字节 → 文本。大小按原始字节算（含 BOM），服务和管理命令同一条规则。"""
+    if len(raw) > SIZE_LIMIT:
         raise PolicyError("文件超过 1 MiB")
     try:
         return raw.decode("utf-8-sig")

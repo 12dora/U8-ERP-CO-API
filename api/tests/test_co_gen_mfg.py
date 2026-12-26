@@ -106,13 +106,12 @@ def test_update_quantity_limits(kind: str) -> None:
         line = {"op": "update", "line_id": 5, "iQuantity": qty}
         return CoUpdateIn.model_validate({**_AUTH, "type": of, "id": 1, "lines": [line]})
 
-    for good in (1.000001, "2.5", 10**12, "NaN"):
+    for good in (1.000001, 1.0000001, "2.5", 10**12, "NaN"):
         update(good)
-    for bad in (1000000000001, 1.0000001, "0", -1):
+    for bad in (1000000000001, "0", -1):
         with pytest.raises(ValidationError) as caught:
             update(bad)
         assert field_error(caught.value.errors()).field == "lines.0.iQuantity"
-    update(1.0000001, "sale_out")
 
 
 def test_substitute_only_for_material_out_from_order() -> None:

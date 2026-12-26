@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 import time
 
@@ -144,7 +145,11 @@ def test_account_in_two_routes_stops_startup(env, tmp_path) -> None:
 def test_bad_secret_files_stop_startup(env, tmp_path) -> None:
     loose = _secret(tmp_path, "loose.secret", ROUTE_SECRET, mode=0o644)
     weak = _secret(tmp_path, "weak.secret", "abc")
-    for path, needle in ((loose, "0600"), (weak, "64 位"), (str(tmp_path / "absent"), "读不到")):
+    cases = [(weak, "64 位"), (str(tmp_path / "absent"), "读不到")]
+    # Windows 上权限位造不出放宽的文件（见 test_private_file）。
+    if sys.platform != "win32":
+        cases.append((loose, "0600"))
+    for path, needle in cases:
         _routes_file(env, tmp_path, {"routes": [_route(tmp_path, secret_file=path)]})
         with pytest.raises(SystemExit, match=needle) as caught:
             load_settings()
@@ -225,11 +230,30 @@ def test_health_reports_each_routed_bridge(capsys) -> None:
         "version": "test",
         "routes": [
             {"route": "routes[0]", "accounts": ["801"], "ok": True, "version": "test"},
-            {"route": "routes[1]", "accounts": ["906"], "ok": False, "error": "unavailable"},
+            {"route": "routes[1]", "accounts": ["906"], "ok": False, "error": "unavailable", "bridge": "unreachable"},
         ],
     }
     assert audit_line(capsys.readouterr().out, "/v1/co/health")["bridge"] == "default"
     assert client.get("/healthz").json()["bridge_routes"] == 2
+
+
+@pytest.mark.parametrize(
+    ("reply", "error", "want"),
+    (
+        ({"ok": True, "version": "1", "bridge": "refused"}, None, {"ok": True, "version": "1", "bridge": "refused"}),
+        ({}, ApiError(503, "unhealthy", "CO 桥返回错误"), {"ok": False, "error": "unhealthy", "bridge": "unhealthy"}),
+        ({}, ApiError(503, "unavailable", "连不上 CO 桥"), {"ok": False, "error": "unavailable", "bridge": "unreachable"}),
+    ),
+)
+def test_health_gives_the_connection_state_of_a_routed_bridge(reply: dict, error: ApiError | None, want: dict) -> None:
+    routed = ProbeBridge()
+    routed.error = error
+    if error is None:
+        routed.health = lambda: dict(reply)
+    client = _client(FakeBridge(), co_accounts=("803", "801"))
+    client.app.state.co_routes = BridgeRoutes((("routes[0]", ("801",), routed),))
+    routes = client.get("/v1/co/health").json()["routes"]
+    assert routes == [{"route": "routes[0]", "accounts": ["801"], **want}]
 
 
 def test_hung_routed_bridges_do_not_stall_health(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -265,7 +289,25 @@ def test_probe_uses_a_short_read_timeout_and_health_keeps_the_configured_one() -
         return 200, b'{"ok":true,"version":"t"}'
 
     bridge._send = fake_send
-    assert bridge.probe() == {"ok": True, "version": "t"}
-    assert bridge.health() == {"ok": True, "version": "t"}
+    assert bridge.probe() == {"ok": True, "version": "t", "bridge": "ok"}
+    assert bridge.health() == {"ok": True, "version": "t", "bridge": "ok"}
     assert seen == [PROBE_READ_TIMEOUT, 90]
     assert PROBE_READ_TIMEOUT < 80
+
+
+def test_relative_secret_files_follow_the_runtime_root(env, tmp_path, monkeypatch) -> None:
+    root, elsewhere = tmp_path / "root", tmp_path / "app"
+    (root / "config").mkdir(parents=True)
+    elsewhere.mkdir()
+    route = _route(tmp_path)
+    (tmp_path / "route.secret").rename(root / "config/route.secret")
+    _routes_file(env, tmp_path, {"routes": [{**route, "secret_file": "config/route.secret"}]})
+    monkeypatch.chdir(elsewhere)
+    env(U8CO_RUNTIME_ROOT=str(root))
+    assert load_settings().bridge_routes[0].secret == ROUTE_SECRET
+    # 没设时按工作目录。
+    monkeypatch.delenv("U8CO_RUNTIME_ROOT")
+    with pytest.raises(SystemExit):
+        load_settings()
+    monkeypatch.chdir(root)
+    assert load_settings().bridge_routes[0].secret == ROUTE_SECRET

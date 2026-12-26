@@ -34,6 +34,8 @@ BANNED = {
     "position_adjust": _ban("Id", "cVouchCode", "chandler", "dVeriDate"),
     # 不合格品记录单（主键、单号、审核人、审核日期）；处理单同表，见文件末尾。
     "scrap_record": _ban("Id", "cSpCode", "cVerifyPerson", "dVerifyDate"),
+    # 限额领料单（主键、单号；关闭人走 vouchers/close，表头没有审核人）。
+    "limit_issue": _ban("ID", "cVouchCode", "cCloser", "intMaxCode"),
     "dispatch": _ban("DLID", "cDLCode", "cVerifier", "dverifydate"),
     "sale_out": _ban("ID", "cCode", "cHandler", "dVeriDate"),
     "purchase_in": _ban("ID", "cCode", "cHandler", "dVeriDate"),

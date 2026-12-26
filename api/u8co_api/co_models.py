@@ -232,7 +232,7 @@ class CoVoucherVerifyOut(CoVerifyOut):
     verified_at: str | None = Field(None, description="审核时间。没有则省略")
     state: CoVerifyState | None = Field(
         None,
-        description="审核后重新读到的状态，随类型而异（如收付款单、应收应付单、生产订单、发票的应收应付审核）；其它类型省略",
+        description="审核后重新读到的状态，随类型而异（如收付款单、应收应付单、生产订单、发票的应收应付审核；限额领料单只有 round_open）；其它类型省略",
     )
     generated: list[CoGenerated] | None = Field(
         None,
@@ -300,6 +300,13 @@ class CoCreateOut(BaseModel):
     )
 
 
+class CoDeletedDoc(BaseModel):
+    model_config = _OUT
+    type: str = Field(description="随单删除的下游单据类型")
+    id: int = Field(description="下游单据主键")
+    code: str = Field(description="下游单据编号；操作员没有该单据或单号字段的读取权限时为空串")
+
+
 class CoDeleteOut(BaseModel):
     model_config = _OUT
     ok: bool = Field(description="是否已删除")
@@ -307,4 +314,5 @@ class CoDeleteOut(BaseModel):
     id: int = Field(description="被删单据主键")
     deleted: bool = Field(description="删除后表头已不存在则为 true")
     code: str | None = Field(None, description="被删单据编号。桥不报则省略")
+    deleted_docs: list[CoDeletedDoc] | None = Field(None, description="限额领料单：一起删除的未审核材料出库单，没有则为空数组。其它类型省略")
     unverified: bool | None = Field(None, description="报检单（含其他报检单）：删除前先弃审了则为 true。其它类型省略")

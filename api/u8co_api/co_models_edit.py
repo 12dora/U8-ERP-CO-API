@@ -14,12 +14,13 @@ from u8co_api.co_gen_source import SourceType, lines_optional, source_of
 from u8co_api.co_gen_special import check_special
 from u8co_api.co_gen_pu_settle import SETTLE_KIND, check_settle_gen
 from u8co_api.co_models_gen_row import check_at, check_gen_row, check_signed_gen_row, distinct_keys
+from u8co_api.co_gen_limit import SPLIT_BY_HELP, SPLIT_NAMES, check_split_by
 from u8co_api.co_gen_qm import QM_GEN_KINDS, check_qm_gen
 from u8co_api.co_gen_qm_merge import check_qm_merge
 from u8co_api.co_gen_red_sale import check_red_sale_invoice
 from u8co_api.co_gen_sale_invoice import check_invoice_lines
 from u8co_api.co_gen_sources import CoGenSource, allows_negative, check_gen_sources
-from u8co_api.co_gen_sale_out import CODE_TO_HEAD_MAX, check_code_to_head, check_sale_out_gen
+from u8co_api import co_gen_sale_out as sale_out
 from u8co_api.co_gen_sale_return import check_apply_update
 from u8co_api.co_gen_mfg import check_mfg_update
 from u8co_api.co_gen_mo import check_mo_gen
@@ -40,6 +41,7 @@ from u8co_api.co_sale_pins import check_dispatch_gen_pins
 from u8co_api.co_sale_quote import check_quote_update
 from u8co_api.co_vendor_price import OverwriteFlag, check_overwrite, check_vendor_price_update
 from u8co_api.co_edit_pins import check_update_pins
+from u8co_api.errors import FieldValueError
 from u8co_api.co_sale_out_joint import SALE_OUT_JOINT_HELP, SaleOutJointDispatch, check_sale_out_joint
 from u8co_api.co_stmisc import check_stmisc_lines
 
@@ -64,6 +66,8 @@ UpdateType = Literal[
     "shape_change", "transfer_request", "stock_check", "stock_opening", "position_adjust", "sale_return_apply", "assembly", "disassembly",
     # 不合格品记录单、处理单（未审核，行可增删改）
     "scrap_record", "scrap_disposal",
+    # 限额领料单（计划；分过单后只收 iplanquantity、iplannum）
+    "limit_issue",
     # 领料申请单（未审核、未关闭、没有材料出库）；销售报价单（未审核，行可增删改）
     "material_app", "sale_quote",
     # 供应商存货调价单（未审核，行可增删改）
@@ -76,7 +80,7 @@ UpdateType = Literal[
 CloseType = Literal[
     "sale_order", "dispatch", "sale_return", "sale_return_apply", "sale_quote",
     "purchase_order", "arrival", "purchase_return", "purchase_requisition",
-    "material_app", "transfer_request", "production_order",
+    "material_app", "transfer_request", "limit_issue", "production_order",
 ]
 GenerateType = Literal[
     "dispatch", "sale_out", "purchase_in", "sale_invoice",
@@ -280,8 +284,8 @@ class CoCloseIn(CoAuth):
 
     @model_validator(mode="after")
     def _whole_only(self) -> CoCloseIn:
-        # 销售报价单表体无关闭列，调拨申请单 USERPCO 不支持按行关闭。
-        if self.type in ("sale_quote", "transfer_request") and self.line_ids is not None:
+        # 销售报价单、限额领料单表体无关闭列，调拨申请单 USERPCO 不支持按行关闭。
+        if self.type in ("sale_quote", "transfer_request", "limit_issue") and self.line_ids is not None:
             raise ValueError("该单据类型只支持整单关闭或打开")
         return self
 
@@ -320,15 +324,38 @@ class CoGenerateIn(CoAuth):
         None, min_length=1, max_length=1, description=text.GENERATE_MERGE_RULES_HELP
     )
     code_to_head: list[str] | None = Field(
-        None, min_length=1, max_length=CODE_TO_HEAD_MAX, description=text.GENERATE_CODE_TO_HEAD_HELP
+        None, min_length=1, max_length=sale_out.CODE_TO_HEAD_MAX, description=text.GENERATE_CODE_TO_HEAD_HELP
     )
+    allow_over_dispatch: StrictBool | None = Field(None, description=text.GENERATE_ALLOW_OVER_HELP)
+    split_by: list[str] | None = Field(None, min_length=1, max_length=len(SPLIT_NAMES), description=SPLIT_BY_HELP)
     dry_run: DryRunFlag = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _null_wh_omitted(cls, value: object) -> object:
+        return sale_out.drop_null_wh(value)
+
+    @field_validator("allow_over_dispatch", mode="before")
+    @classmethod
+    def _no_null_over(cls, value: object) -> object:
+        # 转发时 null 会被去掉，和省略分不清；桥也不收 null。
+        if value is None:
+            raise FieldValueError(sale_out.ALLOW_OVER, sale_out.ALLOW_OVER + " 必须是 true 或 false")
+        return value
 
     @field_validator("sources", mode="before")
     @classmethod
     def _no_null_sources(cls, value: object) -> object:
         if value is None:
             raise ValueError("sources 不能是 null")
+        return value
+
+    @field_validator("split_by", mode="before")
+    @classmethod
+    def _no_null_split(cls, value: object) -> object:
+        # 转发时 null 会被去掉，和省略分不清；桥也不收 null。
+        if value is None:
+            raise FieldValueError("split_by", "split_by 不能是 null，省略即只按仓库分单")
         return value
 
     @field_validator("source_type", mode="before")
@@ -346,7 +373,9 @@ class CoGenerateIn(CoAuth):
         nested_cells(self.type, self.head, self.lines)
         without_positions(self.type, self.lines)
         check_gen_serials(self.type, self.lines)
-        check_code_to_head(self.type, self.code_to_head, self.head)  # 只限销售出库单（co_gen_sale_out）
+        check_split_by(self.type, source, self.split_by)
+        sale_out.check_code_to_head(self.type, self.code_to_head, self.head)  # 只限销售出库单（co_gen_sale_out）
+        sale_out.check_allow_over(self.type, source == "dispatch" and self.lines is not None, self.allow_over_dispatch)
         # 多来源 sources、缺 id、红字销售发票（参照退货单 / 红冲）先判（_shape_done）。
         if self._shape_done(source):
             return self
@@ -361,7 +390,7 @@ class CoGenerateIn(CoAuth):
             check_settle_gen(self.head, self.lines, self.year, self.date)  # 采购结算参照采购发票（co_gen_pu_settle）
             return self
         if self.type == "sale_out":
-            check_sale_out_gen(source, self.head, self.lines)  # 表头另收 ccode；行另收 cbatch、cposition（co_gen_sale_out）
+            sale_out.check_sale_out_gen(source, self.head, self.lines)  # 表头另收 ccode；行另收 cbatch、cposition（co_gen_sale_out）
             return self
         self._check_head()
         if self.type == "dispatch":

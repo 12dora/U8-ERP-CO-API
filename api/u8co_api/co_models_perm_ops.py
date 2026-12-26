@@ -49,7 +49,7 @@ class PermCode(BaseModel):
 class PermNeed(BaseModel):
     model_config = _OUT
     any_of: list[PermCode] = Field(description="持有其中任一即可")
-    source: Literal["bridge", "u8"] = Field(description="bridge：桥检查；u8：按 U8 按钮权限登记，由 U8 判断")
+    source: Literal["bridge", "u8"] = Field(description="bridge：桥始终检查；u8：按 U8 按钮权限登记，桥的 writePermission 为 enforce 时检查")
 
 
 class PermOperation(BaseModel):

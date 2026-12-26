@@ -21,7 +21,7 @@
    "name": "采购"
   },
   {
-   "description": "采购入库单、销售出库单、材料出库单、领料申请单、产成品入库单、其他入库单与其他出库单、调拨单与调拨申请单、形态转换、组装与拆卸、盘点单、不合格品记录单与处理单、货位调整、库存期初、出入库调整单、现存量、货位流水、序列号查询。",
+   "description": "采购入库单、销售出库单、材料出库单、领料申请单、限额领料单、产成品入库单、其他入库单与其他出库单、调拨单与调拨申请单、形态转换、组装与拆卸、盘点单、不合格品记录单与处理单、货位调整、库存期初、出入库调整单、现存量、货位流水、序列号查询。",
    "name": "库存"
   },
   {
@@ -4575,6 +4575,7 @@
       "op-meta-fields-scrap_record",
       "op-meta-fields-scrap_disposal",
       "op-meta-fields-vendor_price_adjust",
+      "op-meta-fields-limit_issue",
       "op-meta-fields-customer",
       "op-meta-fields-vendor",
       "op-meta-fields-inventory",
@@ -4683,6 +4684,7 @@
       "scrap_record",
       "scrap_disposal",
       "vendor_price_adjust",
+      "limit_issue",
       "customer",
       "vendor",
       "inventory",
@@ -4828,7 +4830,8 @@
       "op-meta-view-material_app",
       "op-meta-view-scrap_record",
       "op-meta-view-scrap_disposal",
-      "op-meta-view-vendor_price_adjust"
+      "op-meta-view-vendor_price_adjust",
+      "op-meta-view-limit_issue"
      ],
      "example": {
       "acc": "801",
@@ -4887,7 +4890,8 @@
       "material_app",
       "scrap_record",
       "scrap_disposal",
-      "vendor_price_adjust"
+      "vendor_price_adjust",
+      "limit_issue"
      ]
     }
    ],
@@ -6022,7 +6026,8 @@
       "op-reports-doc_trace-position_adjust",
       "op-reports-doc_trace-stock_check",
       "op-reports-doc_trace-scrap_record",
-      "op-reports-doc_trace-scrap_disposal"
+      "op-reports-doc_trace-scrap_disposal",
+      "op-reports-doc_trace-limit_issue"
      ],
      "example": {
       "acc": "801",
@@ -6078,7 +6083,8 @@
       "position_adjust",
       "stock_check",
       "scrap_record",
-      "scrap_disposal"
+      "scrap_disposal",
+      "limit_issue"
      ]
     }
    ],
@@ -7535,6 +7541,22 @@
      ]
     },
     {
+     "anchor": "op-vouchers-close-limit_issue",
+     "example": {
+      "acc": "801",
+      "action": "close",
+      "id": 1000123,
+      "operator": "op001",
+      "password": "…",
+      "type": "limit_issue"
+     },
+     "page": "ref/stock/limit-issue.html",
+     "purpose": "整单关闭或打开。",
+     "values": [
+      "limit_issue"
+     ]
+    },
+    {
      "anchor": "op-vouchers-close-transfer_request",
      "example": {
       "acc": "801",
@@ -8052,6 +8074,32 @@
      "purpose": "无来源新增一张未审核的领料申请单。",
      "values": [
       "material_app"
+     ]
+    },
+    {
+     "anchor": "op-vouchers-create-limit_issue",
+     "example": {
+      "acc": "801",
+      "head": {
+       "cpspcode": "I0009",
+       "crdcode": "202",
+       "quantity": 10
+      },
+      "lines": [
+       {
+        "cinvcode": "I0001",
+        "cwhcode": "W01",
+        "iplanquantity": 20
+       }
+      ],
+      "operator": "op001",
+      "password": "…",
+      "type": "limit_issue"
+     },
+     "page": "ref/stock/limit-issue.html",
+     "purpose": "新增一张限额领料单，即材料的领用计划。",
+     "values": [
+      "limit_issue"
      ]
     },
     {
@@ -8759,6 +8807,21 @@
      ]
     },
     {
+     "anchor": "op-vouchers-delete-limit_issue",
+     "example": {
+      "acc": "801",
+      "id": 1000123,
+      "operator": "op001",
+      "password": "…",
+      "type": "limit_issue"
+     },
+     "page": "ref/stock/limit-issue.html",
+     "purpose": "删除限额领料单，连同它生成的未审核材料出库单。",
+     "values": [
+      "limit_issue"
+     ]
+    },
+    {
      "anchor": "op-vouchers-delete-product_in",
      "example": {
       "acc": "801",
@@ -9377,6 +9440,7 @@
       "lines": [
        {
         "cbatch": "B001",
+        "cwhcode": "W02",
         "quantity": 5,
         "source_line_id": 1000046
        }
@@ -9438,6 +9502,33 @@
      },
      "page": "ref/stock/material-out.html",
      "purpose": "参照已审核的领料申请单生成未审核的材料出库单。",
+     "values": [
+      "material_out"
+     ]
+    },
+    {
+     "anchor": "op-vouchers-generate-material_out-3",
+     "example": {
+      "acc": "801",
+      "id": 1000123,
+      "lines": [
+       {
+        "quantity": 2,
+        "source_line_id": 1000456
+       },
+       {
+        "cbatch": "B001",
+        "quantity": 3,
+        "source_line_id": 1000457
+       }
+      ],
+      "operator": "op001",
+      "password": "…",
+      "source_type": "limit_issue",
+      "type": "material_out"
+     },
+     "page": "ref/stock/material-out.html",
+     "purpose": "按限额领料单领一轮料：一次调用写入本次出库数量并分单，生成未审核的材料出库单，全部成功或全部不写。",
      "values": [
       "material_out"
      ]
@@ -10037,6 +10128,25 @@
      "purpose": "按条件分页列出领料申请单。",
      "values": [
       "material_app"
+     ]
+    },
+    {
+     "anchor": "op-vouchers-list-limit_issue",
+     "example": {
+      "acc": "801",
+      "filter": {
+       "closed": false,
+       "inventory": "I0001"
+      },
+      "limit": 50,
+      "operator": "op001",
+      "password": "…",
+      "type": "limit_issue"
+     },
+     "page": "ref/stock/limit-issue.html",
+     "purpose": "按条件分页列出限额领料单。",
+     "values": [
+      "limit_issue"
      ]
     },
     {
@@ -10707,6 +10817,21 @@
      "purpose": "按主键读取一张领料申请单。",
      "values": [
       "material_app"
+     ]
+    },
+    {
+     "anchor": "op-vouchers-load-limit_issue",
+     "example": {
+      "acc": "801",
+      "id": 1000123,
+      "operator": "op001",
+      "password": "…",
+      "type": "limit_issue"
+     },
+     "page": "ref/stock/limit-issue.html",
+     "purpose": "按主键读取一张限额领料单。",
+     "values": [
+      "limit_issue"
      ]
     },
     {
@@ -11669,6 +11794,28 @@
      ]
     },
     {
+     "anchor": "op-vouchers-update-limit_issue",
+     "example": {
+      "acc": "801",
+      "id": 1000123,
+      "lines": [
+       {
+        "iplanquantity": 30,
+        "line_id": 1000456,
+        "op": "update"
+       }
+      ],
+      "operator": "op001",
+      "password": "…",
+      "type": "limit_issue"
+     },
+     "page": "ref/stock/limit-issue.html",
+     "purpose": "修改一张未关闭的限额领料单。",
+     "values": [
+      "limit_issue"
+     ]
+    },
+    {
      "anchor": "op-vouchers-update-product_in",
      "example": {
       "acc": "801",
@@ -12402,6 +12549,22 @@
      "purpose": "审核或弃审领料申请单。",
      "values": [
       "material_app"
+     ]
+    },
+    {
+     "anchor": "op-vouchers-verify-limit_issue",
+     "example": {
+      "acc": "801",
+      "action": "verify",
+      "id": 1000123,
+      "operator": "op001",
+      "password": "…",
+      "type": "limit_issue"
+     },
+     "page": "ref/stock/limit-issue.html",
+     "purpose": "结束本轮领料。",
+     "values": [
+      "limit_issue"
      ]
     },
     {

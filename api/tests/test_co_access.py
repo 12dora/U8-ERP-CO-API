@@ -395,5 +395,7 @@ def test_openapi_names_the_level_of_every_route() -> None:
             ACCESS[route.action]
         ]
         assert want in text, path
-    assert "权限：只读" in spec["paths"]["/v1/co/health"]["get"]["description"]
-    assert "u8co_read" in spec["info"]["description"]
+    health = spec["paths"]["/v1/co/health"]["get"]["description"]
+    assert "权限：只读" in health and "u8co_read" in health
+    # 整份文档的说明只写认证方式；声明名在各路由的说明里。
+    assert "调用方密钥或 OIDC 令牌" in spec["info"]["description"]

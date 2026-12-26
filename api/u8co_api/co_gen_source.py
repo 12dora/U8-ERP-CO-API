@@ -45,6 +45,8 @@ SourceType = Literal[
     "sale_return_apply",
     # 材料出库单参照领料申请单。
     "material_app",
+    # 材料出库单参照限额领料单（一次领料并分单）。
+    "limit_issue",
     # 销售订单参照销售报价单。
     "sale_quote",
 ]
@@ -61,8 +63,8 @@ SOURCES = {
     "purchase_in": ("purchase_order", "qm_incoming_check", "qm_incoming_reject", "purchase_return", "arrival"),
     # 红字销售发票参照退货单（sale_return）；红冲蓝字销售发票（sale_invoice）。
     "sale_invoice": ("dispatch", "sale_return", "sale_invoice"),
-    # 材料出库另可参照领料申请单（id 是申请单 ID，source_line_id 是申请单行 AutoID）。
-    "material_out": ("production_order", "material_app"),
+    # 材料出库另可参照领料申请单、限额领料单（id 是来源单据 ID，source_line_id 是行 AutoID）。
+    "material_out": ("production_order", "material_app", "limit_issue"),
     # 产成品入库另可参照生产订单（id 是 MoId，source_line_id 是 MoDId）。
     # 霰弹豁免：单张生单的可选来源；多来源生单只收实现了多张合并的来源（co_gen_sources），两张表分别开放
     "product_in": ("qm_product_check", "qm_product_reject", "production_order"),
@@ -92,8 +94,9 @@ SOURCES.update(QM_SOURCES)
 # 出入库单表体的项目：大类和编码须同时填写（成对、存在、未关闭与权限由桥 StockProject 核对）。
 STOCK_PROJECT_KEYS = frozenset({"citem_class", "citemcode"})
 _QM_LINE = frozenset({"source_line_id", "quantity", "cbatch", "cbmemo", "cposition", "positions", "serials"}) | STOCK_PROJECT_KEYS
-# 采购入库参照到货单：行上另可带 cWhCode（表头没给时各行须一致，与桥 StockGen.OneWarehouse 一致）与单价/税率覆盖。
-_ARR_IN_LINE = _QM_LINE | {"cwhcode", "iunitcost"} | PRICE_KEYS
+# 采购入库参照到货单：行上另可带 cWhCode（表头没给时各行须一致，与桥 StockGen.OneWarehouse 一致）、单价/税率覆盖，
+# 以及收货时录入的生产、失效日期和保质期（与桥 StockLotDates.ReceivedKey 一致）。
+_ARR_IN_LINE = _QM_LINE | {"cwhcode", "iunitcost", "dmadedate", "dvdate", "imassdate", "cmassunit"} | PRICE_KEYS
 # 采购入库参照的质量单据：来源类型 → （中文名，最多行数）。与桥 StockGen.CheckQm / CheckRej 一致；
 # 来料检验单只有合并检验可多行（一个合并来源一行，由桥查库核对）。
 QM_IN_LINES = {"qm_incoming_check": ("来料检验单", 20), "qm_incoming_reject": ("来料不良品处理单", VOUCHER_LINES_MAX)}

@@ -99,7 +99,12 @@ GEN_SOURCE_TARGETS: dict[str, GenTarget] = {
     "purchase_return": GenTarget(title="采购退货单", sources=("arrival", "purchase_order"), check=check_return_sources),
     "arrival_reject": GenTarget(title="到货拒收单", sources=("arrival",), check=check_return_sources),
     "purchase_order": GenTarget(title="采购订单", sources=("purchase_requisition",), check=check_order_sources),
-    "material_out": GenTarget(title="材料出库单", sources=("production_order",), check=mfg_sources("material_out")),
+    "material_out": GenTarget(
+        title="材料出库单",
+        sources=("production_order",),
+        check=mfg_sources("material_out"),
+        signed=("limit_issue",),  # 参照限额领料单只有单张，负数是退料（co_gen_limit）
+    ),
     "product_in": GenTarget(
         title="产成品入库单",
         sources=("qm_product_check", "qm_product_reject", "production_order"),

@@ -42,6 +42,17 @@ def test_implied_pairs() -> None:
     assert implied("co:vouchers/change", {"type": "sale_out", "reverify": True}) == []
 
 
+def test_limit_issue_pairs() -> None:
+    asked = {"acc": "803", "type": "limit_issue", "id": 7}
+    assert implied("co:vouchers/delete", asked) == [("co:vouchers/delete", {"acc": "803", "type": "material_out"})]
+    made = {"acc": "803", "type": "material_out", "source_type": "limit_issue", "id": 7}
+    assert implied("co:vouchers/generate", made) == [
+        ("co:vouchers/verify", {"acc": "803", "type": "limit_issue", "action": "verify", "id": 7})
+    ]
+    assert implied("co:vouchers/generate", {**made, "source_type": "material_app"}) == []
+    assert implied("co:vouchers/delete", {**asked, "type": "material_out"}) == []
+
+
 def test_table_matches_the_bridge() -> None:
     src = (Path(__file__).resolve().parents[2] / "co/bridge/src/SaleOutJointReq.cs").read_text(encoding="utf-8")
     table = src[src.index("Table = new string[][]"):]

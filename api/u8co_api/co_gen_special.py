@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from u8co_api.co_gen_limit import check_limit_gen, is_limit_gen
 from u8co_api.co_gen_mfg import MFG_KINDS, check_mfg_gen
 from u8co_api.co_gen_order import ORDER_KIND, check_order_gen
 from u8co_api.co_gen_purchase import check_arrival, check_invoice, check_return
@@ -22,6 +23,13 @@ def _check_purchase_in(source: str, head: dict | None, lines: list[dict]) -> Non
         check_order_in(head, lines)
 
 
+def _check_mfg(kind: str, source: str, head: dict | None, lines: list[dict]) -> None:
+    if is_limit_gen(kind, source):
+        check_limit_gen(head, lines)
+    else:
+        check_mfg_gen(kind, source, head, lines)
+
+
 def check_special(kind: str, source: str, head: dict | None, lines: list[dict]) -> None:
     if kind == "purchase_invoice":
         check_invoice(source, head, lines)
@@ -40,4 +48,4 @@ def check_special(kind: str, source: str, head: dict | None, lines: list[dict]) 
     if kind == "sale_return":
         check_sale_return(head, lines)
     if kind in MFG_KINDS:
-        check_mfg_gen(kind, source, head, lines)
+        _check_mfg(kind, source, head, lines)

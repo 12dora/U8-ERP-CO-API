@@ -2,7 +2,7 @@
 
 有写权限：全部 READ、WRITE 路由。只有读权限：只能调 READ 路由。没登记的动作按写处理。
 读、写权限来自令牌里信任项配置的声明（缺省 u8co_read、u8co_write）或 scope，见 auth.py。
-MGMT（经营管理查询，/v1/co/mgmt/*）只认经营管理权限（信任项的 mgmt_claim / mgmt_scope），读、写权限都不代替它。
+MGMT（经营管理查询，/v1/co/mgmt/*）只认经营管理权限（信任项的 mgmt_claim / mgmt_scope / mgmt_role），读、写权限都不代替它。
 多账套汇总、合并报表、公司间对账（reports/aggregate、consolidation、intercompany_match）按账套返回金额，同样归 MGMT。
 PERM_EVALUATE（perm/evaluate、perm/check_operations，查别的操作员的权限）只给信任项写了 perm_evaluate: true 的调用方，且令牌要有读或写权限。
 STATS（调用统计，/v1/co/stats/*）只给信任项写了 stats: true 的调用方，同样要有读或写权限；由 may_read_stats 判定。
@@ -268,7 +268,7 @@ MGMT_ACTIONS = frozenset(action for action, level in ACCESS.items() if level == 
 _NOTE = {
     READ: "**令牌权限：只读**（读或写权限均可，缺省声明 u8co_read / u8co_write）。",
     WRITE: "**令牌权限：写**（缺省声明 u8co_write）；只有读权限返回 403。",
-    MGMT: "**令牌权限：经营管理**（信任项的 mgmt_claim / mgmt_scope，读、写权限不能代替）；没有时 403 mgmt_forbidden。",
+    MGMT: "**令牌权限：经营管理**（信任项的 mgmt_claim / mgmt_scope / mgmt_role，读、写权限不能代替）；没有时 403 mgmt_forbidden。",
     PERM_EVALUATE: "**令牌权限：权限评估**（信任项写了 perm_evaluate: true，且有读或写权限）；否则 403 forbidden。",
     STATS: "**令牌权限：调用统计**（信任项写了 stats: true，且有读或写权限）；否则 403 forbidden。",
     ACCOUNT_OPS: "**令牌权限：账套维护**（信任项写了 account_ops: true，且有读或写权限）；否则 403 forbidden。",

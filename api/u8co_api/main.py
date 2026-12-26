@@ -8,21 +8,27 @@ import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from importlib.metadata import PackageNotFoundError, version
 
 from fastapi import FastAPI, Request
 
+from u8co_api.bridge_state import HealthReply
 from u8co_api.bridge_watch import BridgeWatch
+from u8co_api.build_info import product_version
+from u8co_api.caller_keys import open_store
 from u8co_api.calllog import configure_audit, install_audit
 from u8co_api.co_client import PROBE_READ_TIMEOUT, BridgeRoutes, build_bridge, build_routes
 from u8co_api.co_clock import set_zone
 from u8co_api.co_line_cap import VOUCHER_LINES_MAX, warn_if_cap_differs
 from u8co_api.co_routes import register_co_routes
 from u8co_api.co_stats import build_recorder
-from u8co_api.config import Settings, load_settings, parse_zone
+from u8co_api.config import DEFAULT_API_HOST, Settings, load_settings, parse_zone
 from u8co_api.http import UnicodeJSONResponse, install_errors
 from u8co_api.jwks import JwksCache, JwksRegistry
 from u8co_api.limit import Limit
+from u8co_api.tls import load_tls
+from u8co_api.trust import enabled
+from u8co_api.trust_store import TrustStore
+from u8co_api.winhost import utf8_stdio
 from u8co_api.write_policy import load_write_policy
 
 
@@ -47,7 +53,7 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
     # 公开的 /docs、/redoc、/openapi.json 关闭；文档在 /v1/openapi.json，需要令牌。
     app = FastAPI(
         title="u8co-api",
-        version=_version(),
+        version=product_version(),
         default_response_class=UnicodeJSONResponse,
         lifespan=_lifespan,
         docs_url=None,
@@ -96,7 +102,7 @@ def _check_bridge_line_cap(app: FastAPI) -> None:
 def healthz(request: Request) -> dict:
     # 只说明进程活着，不访问桥，也不访问身份提供方：bridge 是后台线程最近一次探测缺省桥的结果。
     settings = request.app.state.settings
-    body = {"ok": True, "configured": settings.enabled and settings.configured}
+    body = {"ok": True, "version": request.app.version, "configured": settings.enabled and settings.configured}
     watch = request.app.state.bridge_watch
     if watch is not None:
         body["bridge"], body["bridge_checked_at"] = watch.snapshot()
@@ -104,16 +110,33 @@ def healthz(request: Request) -> dict:
     routed = len(request.app.state.co_routes.entries)
     if routed:
         body["bridge_routes"] = routed
+    keys = request.app.state.caller_keys
+    if keys is not None:
+        body["caller_keys"] = keys.health()
+    # 没用 OIDC 时不报。
+    trust = request.app.state.trust.health()
+    if trust is not None:
+        body["oidc_trust"] = trust
     # 调用统计只报状态（ok、degraded），停用时不报；原因等细节见 /v1/co/health。
     state = request.app.state.stats.health()["state"]
     if state != "disabled":
         body["stats"] = state
+    # HTTPS 证书 30 天内到期或已到期时才报。
+    if settings.tls is not None:
+        body.update(settings.tls.health())
     return body
 
 
 def _install_state(app: FastAPI, settings: Settings, chosen: AppDeps) -> None:
     app.state.settings = settings
+    # OIDC 信任项（运行中重读信任配置文件）与调用方密钥（U8CO_KEYS_FILE；没配时为 None），两边的 name 不能相同。
+    app.state.trust = TrustStore(settings.trust_file, settings.trust)
+    app.state.caller_keys = open_store(settings.keys_file, app.state.trust.names)
+    if app.state.caller_keys is not None:
+        app.state.trust.use_keys(app.state.caller_keys.entries)
     app.state.jwks = chosen.jwks if chosen.jwks is not None else _registry(settings)
+    if isinstance(app.state.jwks, JwksRegistry):
+        app.state.trust.use_retire(app.state.jwks.retire)
     app.state.co_bridge = chosen.co_bridge if chosen.co_bridge is not None else build_bridge(settings)
     # 按账套分流的桥（U8CO_BRIDGE_ROUTES_FILE）；没配时为空，所有账套走 co_bridge。
     app.state.co_routes = chosen.co_routes if chosen.co_routes is not None else build_routes(settings)
@@ -141,10 +164,10 @@ def _watch(app: FastAPI, settings: Settings, injected: BridgeWatch | None = None
     return injected if injected is not None else BridgeWatch(lambda: _probe(app))
 
 
-def _probe(app: FastAPI) -> int | None:
+def _probe(app: FastAPI) -> HealthReply:
     # 每次取当前的缺省桥，不在建应用时绑定：换了桥对象也探测新的。
     bridge = app.state.co_bridge
-    return bridge.health_status() if bridge is not None else None
+    return bridge.health_status() if bridge is not None else HealthReply(None)
 
 
 def _positive(value: int) -> int:
@@ -160,20 +183,13 @@ def _prefetch(keys) -> None:
 
 
 def _registry(settings: Settings) -> JwksRegistry:
-    return JwksRegistry(tuple(item.key_source for item in settings.trust))
+    return JwksRegistry(tuple(item.key_source for item in enabled(settings.trust)))
 
 
 def _warn_missing(settings: Settings) -> None:
     missing = settings.missing()
     if missing:
         logging.getLogger("u8co.api").warning("配置不完整，相关调用会被拒绝: %s", ", ".join(missing))
-
-
-def _version() -> str:
-    try:
-        return version("u8co-api")
-    except PackageNotFoundError:
-        return "0.0.0"
 
 
 SHUTDOWN_GRACE_DEFAULT = 100
@@ -199,8 +215,11 @@ def shutdown_grace() -> int:
 def main() -> None:
     import uvicorn
 
-    host = os.environ.get("U8CO_API_HOST", "").strip() or "0.0.0.0"
+    utf8_stdio()
+    host = os.environ.get("U8CO_API_HOST", "").strip() or DEFAULT_API_HOST
     port = int(os.environ.get("U8CO_API_PORT", "").strip() or "8080")
+    # 证书有问题时在这里就退出，不让 uvicorn 起一半。
+    tls = load_tls(os.environ)
     # 停机时给在途的写操作留足时间（见 shutdown_grace）。
     uvicorn.run(
         "u8co_api.main:create_app",
@@ -208,4 +227,13 @@ def main() -> None:
         host=host,
         port=port,
         timeout_graceful_shutdown=shutdown_grace(),
+        **_peer_options(),
+        **(tls.uvicorn_options() if tls is not None else {}),
     )
+
+
+def _peer_options() -> dict:
+    # 调用方密钥的来源限制按 TCP 对端判断，不采信 X-Forwarded-For；没启用密钥时保持 uvicorn 缺省。
+    if os.environ.get("U8CO_KEYS_FILE", "").strip():
+        return {"proxy_headers": False}
+    return {}

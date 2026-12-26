@@ -1,6 +1,6 @@
 [project]
 name = "u8co-api"
-version = "0.1.0"
+version = "0.2.0"
 description = "用友 U8+ CO 桥的独立 HTTP 服务（/v1/co）"
 license = "Apache-2.0"
 requires-python = ">=3.12"
@@ -8,11 +8,12 @@ dependencies = [
     "cryptography==50.0.1",
     "fastapi==0.141.1",
     "pyjwt[crypto]==2.15.0",
+    "tzdata; sys_platform == 'win32'",
     "uvicorn==0.54.0",
 ]
 
 [project.scripts]
-u8co-api = "u8co_api.main:main"
+u8co-api = "u8co_api.cli:main"
 
 [dependency-groups]
 dev = [

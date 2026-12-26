@@ -6,6 +6,7 @@ import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any
 
+from u8co_api.bridge_state import UNREACHABLE, state_of_error
 from u8co_api.errors import ApiError
 
 # 所有分流桥合计最多等这么久；单个桥的读取超时见 co_client.PROBE_READ_TIMEOUT（建连 5 秒）。
@@ -36,15 +37,17 @@ class RouteProbes:
         try:
             reply = future.result(timeout=max(0.0, self._deadline - time.monotonic()))
         except ApiError as exc:
-            item.update(ok=False, error=exc.code)
+            item.update(ok=False, error=exc.code, bridge=state_of_error(exc.code))
             return item
         except Exception:
             # 含超过总时限（TimeoutError）和传输异常。
-            item.update(ok=False, error="unavailable")
+            item.update(ok=False, error="unavailable", bridge=UNREACHABLE)
             return item
         version = reply.get("version") if isinstance(reply, dict) else None
         ok = isinstance(reply, dict) and reply.get("ok") is True
         item.update(ok=ok, version=version if isinstance(version, str) else None)
+        if isinstance(reply, dict) and "bridge" in reply:
+            item["bridge"] = reply["bridge"]
         # 桥的写入策略状态原样带上（形状由 CoRouteHealth 校验，不认的丢掉）。
         policy = reply.get("write_policy") if isinstance(reply, dict) else None
         if isinstance(policy, dict):
@@ -60,4 +63,5 @@ class RouteProbes:
         # 桥的兼容性自检摘要；值由 CoRouteHealth 校验，不认的丢掉。
         if isinstance(reply, dict):
             item.update({key: reply[key] for key in COMPAT_KEYS if key in reply})
+            item["simulated"] = reply.get("simulated")
         return item

@@ -24,7 +24,7 @@ GENERATE_HEAD_HELP = (
     "目标表头覆盖。值为字符串、数字或布尔，不能填主键、单号、审核人（参照发货单生成销售出库单可用 ccode 指定单号）；"
     "检验单的 items 是检验项目列表；各目标可填字段见接口页"
 )
-GENERATE_LINES_HELP = f"来源明细，1 到 {VOUCHER_LINES_MAX} 行；每行要有 source_line_id 和大于 0 的 quantity，其余键随目标类型，见接口页"
+GENERATE_LINES_HELP = f"来源明细，1 到 {VOUCHER_LINES_MAX} 行；每行要有 source_line_id 和大于 0 的 quantity（参照限额领料单时负数是退料），其余键随目标类型，见接口页"
 GENERATE_SOURCES_HELP = (
     f"参照多张来源单据，每项 {{id, lines}}，1 到 {SOURCES_MAX} 项；与 id、lines 互斥。用于销售发票、采购订单、采购发票、采购入库单、到货单、采购退货单、到货拒收单、材料出库单、产成品入库单，"
     "各张须能合成一张单据，可用的来源和条件见接口页"
@@ -34,6 +34,10 @@ GENERATE_MERGE_RULES_HELP = "合并检验的合并规则编码，一项，只与
 GENERATE_CODE_TO_HEAD_HELP = (
     "只用于销售出库单：接收最终单号的表头扩展自定义项（chdefine1–chdefine99，1 到 99 个，不重复，不能同时在 head 里）；"
     "生成多张时各写自己的单号。列须是账套里有的文本列，放不下单号 409"
+)
+GENERATE_ALLOW_OVER_HELP = (
+    "只用于参照发货单按行（lines）生成销售出库单：缺省 false，出库数量不能超过发货数量；"
+    "true 时上限按库存选项 bOverDispOut 和存货的 fOutExcess 计算，超过上限 409"
 )
 
 # 销售报价单与调拨申请单只能整单关闭或打开；其余可关闭类型支持整单或按行。

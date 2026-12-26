@@ -51,6 +51,8 @@ VoucherType = Literal[
     "assembly", "disassembly",
     # 不合格品记录单、不合格品处理单（同表 ScrapVouch，U8 单据类型 45 / 46）
     "scrap_record", "scrap_disposal",
+    # 限额领料单（库存卡片 0310，U8 单据类型 39）
+    "limit_issue",
     # 期初结存单（库存期初，U8 单据类型 34）
     "stock_opening",
     # 其他报检单（QM11）、其他检验单（QM15），无来源、没有审批流，只读
@@ -106,6 +108,8 @@ VerifyType = Literal[
     "assembly", "disassembly",
     # 不合格品记录单、不合格品处理单（同表 ScrapVouch，U8 单据类型 45 / 46）
     "scrap_record", "scrap_disposal",
+    # 限额领料单（库存卡片 0310，U8 单据类型 39）
+    "limit_issue",
     # 期初结存单只有审核、弃审，没有记账
     "stock_opening",
     # 不良品处理单（未受审批流控制时）
@@ -153,6 +157,8 @@ CreateType = Literal[
     "assembly", "disassembly",
     # 不合格品记录单、不合格品处理单（同表 ScrapVouch，U8 单据类型 45 / 46）
     "scrap_record", "scrap_disposal",
+    # 限额领料单（库存卡片 0310，U8 单据类型 39）
+    "limit_issue",
     # 无来源发货单、无来源退货单、先开票销售发票、无来源到货单、无来源采购退货单、无来源材料出库单、产成品入库单（co_srcless）
     "dispatch",
     "sale_return",
@@ -221,6 +227,8 @@ DeleteType = Literal[
     "assembly", "disassembly",
     # 不合格品记录单、不合格品处理单（同表 ScrapVouch，U8 单据类型 45 / 46）
     "scrap_record", "scrap_disposal",
+    # 限额领料单（库存卡片 0310，U8 单据类型 39）
+    "limit_issue",
     # 期初结存单（未审核，存货核算尚未期初记账）
     "stock_opening",
     # 不良品处理单（未审核、无下游）

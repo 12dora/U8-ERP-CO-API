@@ -70,10 +70,14 @@ def check_qty(value: object, key: str) -> None:
     check_qty_bounds(qty, qty, key)
 
 
-def check_qty_bounds(number: Decimal, written: object, key: str) -> None:
-    """number 用于比较范围，written（请求里的写法）用于数小数位。"""
+def check_qty_range(number: Decimal, key: str) -> None:
     if number <= 0 or number > _QTY_MAX:
         raise ValueError(key + " 必须大于 0 且不超过 1000000000000")
+
+
+def check_qty_bounds(number: Decimal, written: object, key: str) -> None:
+    """number 用于比较范围，written（请求里的写法）用于数小数位。"""
+    check_qty_range(number, key)
     exact = Decimal(str(written))
     if exact != exact.quantize(Decimal("0.000001")):
         raise ValueError(key + " 最多 6 位小数")

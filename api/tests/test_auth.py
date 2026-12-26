@@ -45,9 +45,13 @@ def _registry(trust, documents: dict[str, dict]) -> JwksRegistry:
     return JwksRegistry(tuple(item.key_source for item in trust), fetch=Fetcher(documents))
 
 
+def _verify(token: str, config, keys):
+    return verify_bearer(token, config.trust, keys, config.jwt_leeway)
+
+
 def _status(token: str, config, keys) -> int:
     with pytest.raises(ApiError) as caught:
-        verify_bearer(token, config, keys)
+        _verify(token, config, keys)
     return caught.value.status
 
 
@@ -55,9 +59,9 @@ def test_two_issuers_each_use_their_own_keys() -> None:
     trust = (entry(name="app-a"), entry(name="app-b", issuer=ISS_B, jwks_url=JWKS_B))
     keys = _registry(trust, {JWKS_URL: {"keys": [JWK]}, JWKS_B: {"keys": [JWK2]}})
     config = settings(trust=trust)
-    first = verify_bearer(sign(base_claims(u8co_write=True)), config, keys)
+    first = _verify(sign(base_claims(u8co_write=True)), config, keys)
     assert (first.name, first.write, first.read) == ("app-a", True, False)
-    second = verify_bearer(sign(base_claims(iss=ISS_B, u8co_read=True), KEY2, "k2"), config, keys)
+    second = _verify(sign(base_claims(iss=ISS_B, u8co_read=True), KEY2, "k2"), config, keys)
     assert (second.name, second.write, second.read) == ("app-b", False, True)
     forged = sign(base_claims(iss=ISS_B, u8co_write=True), KEY, "k1")
     assert _status(forged, config, keys) == 401
@@ -68,7 +72,7 @@ def test_discovery_resolves_jwks_uri_once() -> None:
     fetch = Fetcher({DISCOVERY_B: {"issuer": ISS_B, "jwks_uri": JWKS_B}, JWKS_B: {"keys": [JWK2]}})
     keys = JwksRegistry(tuple(item.key_source for item in trust), fetch=fetch)
     keys.prefetch()
-    caller = verify_bearer(sign(base_claims(iss=ISS_B, u8co_write=True), KEY2, "k2"), settings(trust=trust), keys)
+    caller = _verify(sign(base_claims(iss=ISS_B, u8co_write=True), KEY2, "k2"), settings(trust=trust), keys)
     assert caller.write is True
     assert fetch.urls == [DISCOVERY_B, JWKS_B]
 
@@ -89,7 +93,7 @@ def test_discovery_rejects_a_plain_http_jwks_uri() -> None:
     assert plain not in fetch.urls
     opted = (entry(name="app-b", issuer=ISS_B, jwks_url="", allow_insecure_http=True),)
     keys = JwksRegistry((opted[0].key_source,), fetch=fetch)
-    assert verify_bearer(token, settings(trust=opted), keys).write is True
+    assert _verify(token, settings(trust=opted), keys).write is True
 
 
 def test_plain_http_jwks_url_is_refused_at_fetch_time() -> None:
@@ -134,7 +138,7 @@ def test_es256_when_the_entry_allows_it() -> None:
     trust = (entry(algorithms=("ES256",)),)
     keys = JwksCache(JWKS_URL, fetch=lambda _url: {"keys": [public_jwk(EC_KEY, "e1", "ES256"), JWK]})
     config = settings(trust=trust)
-    caller = verify_bearer(sign(base_claims(u8co_read=True), EC_KEY, "e1", "ES256"), config, keys)
+    caller = _verify(sign(base_claims(u8co_read=True), EC_KEY, "e1", "ES256"), config, keys)
     assert caller.read is True
     assert _status(sign(base_claims(u8co_read=True)), config, keys) == 401
 
@@ -145,7 +149,7 @@ def test_algorithm_must_match_the_key() -> None:
     assert _status(sign(base_claims(), EC_KEY, "k1", "ES256"), config, keys) == 401
     assert _status(sign(base_claims(), KEY, "k1", "PS256"), config, keys) == 401
     loose = JwksCache(JWKS_URL, fetch=lambda _url: {"keys": [public_jwk(KEY, "k1", None)]})
-    assert verify_bearer(sign(base_claims(), KEY, "k1", "PS256"), config, loose).write is False
+    assert _verify(sign(base_claims(), KEY, "k1", "PS256"), config, loose).write is False
 
 
 def test_symmetric_and_unknown_tokens_are_401() -> None:
@@ -163,36 +167,36 @@ def test_symmetric_and_unknown_tokens_are_401() -> None:
 def test_audience_list_and_leeway() -> None:
     keys = JwksCache(JWKS_URL, fetch=lambda _url: {"keys": [JWK]})
     listed = sign(base_claims(aud=["other", AUD], u8co_write=True))
-    assert verify_bearer(listed, settings(), keys).write is True
+    assert _verify(listed, settings(), keys).write is True
     late = sign(base_claims(exp=int(time.time()) - 30))
-    assert verify_bearer(late, settings(), keys).client_id == "tool-a"
+    assert _verify(late, settings(), keys).client_id == "tool-a"
     assert _status(late, settings(jwt_leeway=0), keys) == 401
 
 
 def test_scopes_and_compat_claims() -> None:
     keys = JwksCache(JWKS_URL, fetch=lambda _url: {"keys": [JWK]})
     scoped = settings(trust=(entry(write_scope="u8co.write", read_scope="u8co.read"),))
-    by_scope = verify_bearer(sign(base_claims(scope="openid u8co.write")), scoped, keys)
+    by_scope = _verify(sign(base_claims(scope="openid u8co.write")), scoped, keys)
     assert (by_scope.write, by_scope.read) == (True, False)
-    by_scp = verify_bearer(sign(base_claims(scp=["u8co.read"])), scoped, keys)
+    by_scp = _verify(sign(base_claims(scp=["u8co.read"])), scoped, keys)
     assert (by_scp.write, by_scp.read) == (False, True)
-    unscoped = verify_bearer(sign(base_claims(scope="u8co.write")), settings(), keys)
+    unscoped = _verify(sign(base_claims(scope="u8co.write")), settings(), keys)
     assert unscoped.write is False
     compat = settings(trust=(entry(write_claim="app_write", read_claim="app_read"),))
-    legacy = verify_bearer(sign(base_claims(app_write=True, u8co_write=True)), compat, keys)
+    legacy = _verify(sign(base_claims(app_write=True, u8co_write=True)), compat, keys)
     assert (legacy.write, legacy.read) == (True, False)
-    text = verify_bearer(sign(base_claims(u8co_write="true")), settings(), keys)
+    text = _verify(sign(base_claims(u8co_write="true")), settings(), keys)
     assert text.write is False
 
 
 def test_accounts_claim_parsing() -> None:
     keys = JwksCache(JWKS_URL, fetch=lambda _url: {"keys": [JWK]})
     config = settings(trust=(entry(accounts_claim="u8co_accounts"),))
-    listed = verify_bearer(sign(base_claims(u8co_accounts=["803", "9x1", 902])), config, keys)
+    listed = _verify(sign(base_claims(u8co_accounts=["803", "9x1", 902])), config, keys)
     assert listed.accounts == frozenset({"803"})
-    text = verify_bearer(sign(base_claims(u8co_accounts="803,902 903")), config, keys)
+    text = _verify(sign(base_claims(u8co_accounts="803,902 903")), config, keys)
     assert text.accounts == frozenset({"803", "902", "903"})
-    missing = verify_bearer(sign(base_claims()), config, keys)
+    missing = _verify(sign(base_claims()), config, keys)
     assert missing.accounts == frozenset()
 
 

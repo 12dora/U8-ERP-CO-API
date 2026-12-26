@@ -1,6 +1,6 @@
-"""参照生成销售出库单时指定单号（head.ccode）和 code_to_head（接收最终单号的表头扩展自定义项）。
+"""参照生成销售出库单的可选字段：指定单号 head.ccode、code_to_head（接收最终单号的表头扩展自定义项）、allow_over_dispatch（按库存选项超发）。
 
-合法请求原样转给桥；形状、来源、字段名不对的 400 且不调桥，field 指到出错的位置；两个字段都不给时请求体不变。
+合法请求原样转给桥；形状、来源、字段名不对的 400 且不调桥，field 指到出错的位置；都不给时请求体不变。
 编号规则、占用、列宽由桥判断。不连接服务器。
 """
 
@@ -42,7 +42,16 @@ def test_request_without_the_fields_is_unchanged() -> None:
     fake = FakeBridge()
     assert _client(fake).post(_GEN, json=_body(lines=_LINES)).status_code == 200
     assert "code_to_head" not in fake.calls[0][1]
+    assert "allow_over_dispatch" not in fake.calls[0][1]
     assert "head" not in fake.calls[0][1]
+
+
+@pytest.mark.parametrize("allow", (True, False))
+def test_allow_over_dispatch_is_forwarded(allow) -> None:
+    fake = FakeBridge()
+    ok = _client(fake).post(_GEN, json=_body(lines=_LINES, allow_over_dispatch=allow))
+    assert ok.status_code == 200, ok.text
+    assert fake.calls[0][1]["allow_over_dispatch"] is allow
 
 
 def test_red_takes_names_but_no_code() -> None:
@@ -68,6 +77,12 @@ def test_red_takes_names_but_no_code() -> None:
         ({"code_to_head": ["chdefine5", "CHDEFINE5"]}, "code_to_head.1"),
         ({"code_to_head": ["chdefine5"], "head": {"cHDefine5": "文本A"}}, "code_to_head.0"),
         ({"type": "dispatch", "lines": _LINES, "code_to_head": ["chdefine5"]}, "code_to_head"),
+        ({"type": "dispatch", "lines": _LINES, "allow_over_dispatch": False}, "allow_over_dispatch"),
+        ({"source_type": "sale_return", "lines": _LINES, "allow_over_dispatch": True}, "allow_over_dispatch"),
+        ({"allow_over_dispatch": True}, "allow_over_dispatch"),
+        ({"allow_over_dispatch": 1}, "allow_over_dispatch"),
+        ({"lines": _LINES, "allow_over_dispatch": None}, "allow_over_dispatch"),
+        ({"type": "dispatch", "lines": _LINES, "allow_over_dispatch": None}, "allow_over_dispatch"),
         ({"type": "sale_invoice", "lines": _LINES, "code_to_head": ["chdefine5"]}, "code_to_head"),
     ),
 )

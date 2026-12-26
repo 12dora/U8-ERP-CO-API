@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import socket
 import threading
 import time
 import urllib.parse
 from typing import Any
 
+from u8co_api.bridge_state import HealthReply, skew_of, state_of
+from u8co_api.build_info import product_version
 from u8co_api.co_bridge import _AfterSend, to_api_error, transport_error
 from u8co_api.co_crypto import auth_headers, body_bytes, derive_keys, encrypt_password, fresh_signed
 from u8co_api.config import Settings, bridge_url_problem
@@ -31,8 +34,13 @@ UAP_RUN_TIMEOUT = 150.0
 ACCOUNT_DRY_RUN_TIMEOUT = 300.0
 # 分流桥健康探测的读取超时（秒）。缺省桥的健康检查仍用 U8CO_BRIDGE_TIMEOUT。
 PROBE_READ_TIMEOUT = 8.0
-# 后台刷新 /healthz 的 bridge 字段时探测缺省桥的超时（秒，建连和读取各自不超过它）。
+# 后台刷新 /healthz 的 bridge 字段时探测缺省桥的总时限（秒）。
 HEALTH_WATCH_TIMEOUT = 3.0
+HEALTH_PATH = "/v1/health"
+# 桥记进审计日志的程序名和版本，只许 [A-Za-z0-9./_-]。
+CLIENT_NAME = "u8co-api/" + re.sub(r"[^A-Za-z0-9._-]", "-", product_version())
+# 定时探测另带后缀：桥据此知道这台计算机应当一直有请求（co/bridge/src/Peers.cs）。
+WATCH_NAME = CLIENT_NAME + "/watch"
 
 
 def is_long_call(path: str, payload: dict) -> bool:
@@ -64,8 +72,11 @@ class CoBridge:
 
     def _health(self, timeout: float | None) -> dict[str, Any]:
         # 健康检查没有写操作。任何失败都是 503，不用 outcome_unknown。
+        # 桥对健康检查不因签名改变状态码，只在 auth 里给结论（旧版桥不给），这里换成 bridge，取值同 /healthz。
         try:
-            return self._roundtrip("GET", "/v1/health", None, signed=False, timeout=timeout)
+            reply = self._roundtrip("GET", HEALTH_PATH, None, timeout=timeout)
+            reply["bridge"] = state_of(HealthReply(200, reply.pop("auth", None)))
+            return reply
         except ApiError as exc:
             if exc.status == 503:
                 raise
@@ -73,19 +84,19 @@ class CoBridge:
 
     def meta(self, timeout: float | None = None) -> dict[str, Any]:
         # 字段元数据：要签名，但不带账套和口令，桥不登录 U8。请求体固定为 {}。
-        return self._roundtrip("POST", "/v1/meta", body_bytes({}), signed=True, timeout=timeout)
+        return self._roundtrip("POST", "/v1/meta", body_bytes({}), timeout=timeout)
 
     def compat_status(self, detail: bool = False) -> dict[str, Any]:
         # 兼容性自检状态：同 meta，签名、不带账套和口令、不登录 U8；请求体只有可选的 detail。
-        return self._roundtrip("POST", "/v1/compat/status", body_bytes({"detail": True} if detail else {}), signed=True)
+        return self._roundtrip("POST", "/v1/compat/status", body_bytes({"detail": True} if detail else {}))
 
     def account_sets(self, accounts: list[str]) -> dict[str, Any]:
         # 账套清单：同 meta，签名、不带口令、不登录 U8。
-        return self._roundtrip("POST", "/v1/meta/accounts", body_bytes({"accounts": accounts}), signed=True)
+        return self._roundtrip("POST", "/v1/meta/accounts", body_bytes({"accounts": accounts}))
 
     def check_operations(self, payload: dict[str, Any]) -> dict[str, Any]:
         # 写入操作的权限自检：同 meta，签名、不带口令、不登录 U8。
-        return self._roundtrip("POST", "/v1/perm/check_operations", body_bytes(payload), signed=True)
+        return self._roundtrip("POST", "/v1/perm/check_operations", body_bytes(payload))
 
     def account_post(self, suffix: str, payload: dict[str, Any]) -> dict[str, Any]:
         # 测试账套维护写路由：必须使用专用 accountOps 密钥签名，不带 U8 操作员口令；同步预演放大读超时避免超时占锁。
@@ -121,19 +132,19 @@ class CoBridge:
             if query.get("limit") is not None:
                 pairs.append(("limit", str(query["limit"])))
         qs = urllib.parse.urlencode(pairs)
-        return self._roundtrip("GET", f"/v1/meta/settings_fingerprint?{qs}", None, signed=True)
+        return self._roundtrip("GET", f"/v1/meta/settings_fingerprint?{qs}", None)
 
-    def health_status(self, timeout: float = HEALTH_WATCH_TIMEOUT) -> int | None:
-        """未签名的 GET /u8co/v1/health 的 HTTP 状态码；连不上、超时或中断为 None。
-        只看状态码：读到响应头就关连接，不读响应体；整个探测（建连、发送、等响应头）最多 timeout 秒，
-        不是每次读写各 timeout 秒：到点由计时器关掉套接字，卡在慢响应头上也退得出来。
+    def health_status(self, timeout: float = HEALTH_WATCH_TIMEOUT) -> HealthReply:
+        """带签名的 GET /u8co/v1/health；连不上、超时或中断时 status 为 None。
+        200 而内容不完整或不是 JSON 对象时也算没有应答；整个探测（建连、发送、读响应）最多 timeout 秒，
+        不是每次读写各 timeout 秒：到点由计时器关掉套接字，卡在慢响应上也退得出来。
         建连阶段（解析、connect）的计时器只是尽力而为：套接字建好之前关不到它，
         所以连上后先核对截止时刻，已过就不再发 GET。
         健康检查失败本身（503）不是错误。"""
         try:
             conn = _connection(self._parts, timeout)
-        except ApiError:
-            return None
+        except ApiError as exc:
+            return HealthReply(None, error=exc.message)
         timer = threading.Timer(timeout, _abort, (conn,))
         timer.daemon = True
         timer.start()
@@ -142,12 +153,21 @@ class CoBridge:
             conn.connect()
             remaining = timeout - (time.monotonic() - started)
             if remaining <= 0:
-                return None
+                raise TimeoutError
             _arm_read(conn, max(remaining, 0.05))
-            conn.request("GET", "/u8co/v1/health", headers={"Accept": "application/json", "Connection": "close"})
-            return conn.getresponse().status
-        except (http.client.HTTPException, TimeoutError, OSError):
-            return None
+            path = "/u8co" + HEALTH_PATH
+            headers = {**self._headers("GET", path, None), "X-U8co-Client": WATCH_NAME, "Connection": "close"}
+            conn.request("GET", path, headers=headers)
+            response = conn.getresponse()
+            body = _object(response.status, response.read(_limit(response.status) + 1))
+            if time.monotonic() - started > timeout:
+                raise TimeoutError
+            if body is None and response.status == 200:
+                return HealthReply(None, error="健康检查的应答不完整或不是 CO 桥的内容")
+            auth = (body or {}).get("auth")
+            return HealthReply(response.status, auth if isinstance(auth, bool) else None, skew_of(response.getheader("Date")))
+        except (http.client.HTTPException, TimeoutError, OSError) as exc:
+            return HealthReply(None, error=type(exc).__name__)
         finally:
             timer.cancel()
             conn.close()
@@ -160,18 +180,18 @@ class CoBridge:
         timeout = self._long_timeout if is_long_call(path, payload) else self._timeout
         if path == UAP_RUN:
             timeout = max(timeout, UAP_RUN_TIMEOUT)
-        return self._roundtrip("POST", path, body_bytes(sealed), signed=True, timeout=timeout)
+        return self._roundtrip("POST", path, body_bytes(sealed), timeout=timeout)
 
-    def _roundtrip(
-        self, method: str, suffix: str, body: bytes | None, signed: bool, timeout: float | None = None
-    ) -> dict[str, Any]:
-        path = "/u8co" + (suffix if suffix.startswith("/") else "/" + suffix)
-        headers = {"Accept": "application/json"}
+    def _headers(self, method: str, path: str, body: bytes | None) -> dict[str, str]:
+        headers = {"Accept": "application/json", "X-U8co-Client": CLIENT_NAME}
         if body is not None:
             headers["Content-Type"] = "application/json; charset=utf-8"
-        if signed:
-            headers.update(auth_headers(self._k_mac, fresh_signed(method, path, body or b"")))
-        status, raw, *extra = self._send(method, path, body, headers, timeout or self._timeout)
+        headers.update(auth_headers(self._k_mac, fresh_signed(method, path, body or b"")))
+        return headers
+
+    def _roundtrip(self, method: str, suffix: str, body: bytes | None, timeout: float | None = None) -> dict[str, Any]:
+        path = "/u8co" + (suffix if suffix.startswith("/") else "/" + suffix)
+        status, raw, *extra = self._send(method, path, body, self._headers(method, path, body), timeout or self._timeout)
         return _finish(status, raw, *extra, bridge_path=suffix)
 
     def _send(

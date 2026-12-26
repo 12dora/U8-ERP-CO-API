@@ -25,3 +25,5 @@ def check_verify_action(voucher_type: str, action: str) -> None:
     """arap_* 只收采购发票、销售发票；不合规抛 ValueError（API 层 400）。"""
     if action in ARAP_ACTIONS and voucher_type not in INVOICE_TYPES:
         raise ValueError(ARAP_REFUSED)
+    if voucher_type == "limit_issue" and action != "verify":
+        raise ValueError("限额领料单没有弃审")

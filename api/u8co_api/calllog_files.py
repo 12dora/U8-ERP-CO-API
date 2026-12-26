@@ -12,11 +12,15 @@ import os
 import re
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import date, datetime, tzinfo
 from pathlib import Path
 
+from u8co_api import secure_files
+
 DEFAULT_RETENTION_DAYS = 180
+# Windows 上 os.open 缺省是文本模式，会改写换行（压缩文件会损坏）。
+_BINARY = getattr(os, "O_BINARY", 0)
 _MAX_RETENTION_DAYS = 3660
 _REPORT_INTERVAL = 60.0
 _NAME = re.compile(r"^audit-(\d{4}-\d{2}-\d{2})\.jsonl(\.gz)?\Z")
@@ -24,7 +28,7 @@ _NAME = re.compile(r"^audit-(\d{4}-\d{2}-\d{2})\.jsonl(\.gz)?\Z")
 
 def parse_audit_dir(raw: str) -> str:
     """U8CO_AUDIT_DIR：空为不启用，否则必须是绝对路径。"""
-    if raw and not raw.startswith("/"):
+    if raw and not os.path.isabs(raw):
         raise SystemExit(f"U8CO_AUDIT_DIR 必须是绝对路径: {raw!r}")
     return raw
 
@@ -51,6 +55,23 @@ def _file_day(path: Path) -> tuple[date, bool] | None:
         return date.fromisoformat(match.group(1)), match.group(2) is not None
     except ValueError:
         return None
+
+
+def audit_files(directory: str, since: date) -> list[Path]:
+    """目录里日期不早于 since 的审计文件（含已压缩的），新的在前。"""
+    found = []
+    for path in Path(directory).iterdir():
+        info = _file_day(path)
+        if info is not None and info[0] >= since:
+            found.append((info[0], not info[1], path))
+    return [path for _day, _plain, path in sorted(found, reverse=True)]
+
+
+def audit_lines(path: Path) -> Iterator[str]:
+    """一个审计文件里的行。"""
+    opened = gzip.open if path.suffix == ".gz" else open
+    with opened(path, "rt", encoding="utf-8", errors="replace") as handle:
+        yield from handle
 
 
 class DailyFileHandler(logging.Handler):
@@ -89,7 +110,7 @@ class DailyFileHandler(logging.Handler):
 
     def _append(self, day: date, data: bytes) -> None:
         path = self._dir / f"audit-{day.isoformat()}.jsonl"
-        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | _BINARY
         try:
             fd = os.open(path, flags, 0o640)
         except FileNotFoundError:
@@ -132,7 +153,7 @@ class DailyFileHandler(logging.Handler):
         # 同一天已有压缩文件（时钟或时区回拨后又写了这一天）时接在它后面，成为多段 gzip，不丢原有记录。
         target = path.with_name(path.name + ".gz")
         temp = path.with_name(path.name + ".gz.tmp")
-        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640)
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _BINARY, 0o640)
         try:
             with os.fdopen(fd, "wb") as out:
                 if target.exists():
@@ -144,7 +165,7 @@ class DailyFileHandler(logging.Handler):
                         zipped.write(chunk)
                 out.flush()
                 os.fsync(out.fileno())
-            os.replace(temp, target)
+            secure_files.publish(temp, target)
         except BaseException:
             temp.unlink(missing_ok=True)
             raise

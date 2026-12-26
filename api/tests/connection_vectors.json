@@ -1,0 +1,220 @@
+{
+  "vectors": [
+    {
+      "name": "plain",
+      "password": "",
+      "plaintext": "{\"format\":\"u8co-connect\",\"version\":1,\"bridge_url\":\"http://192.0.2.10:18089/u8co\",\"secret\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"accounts\":[\"801\",\"802\"],\"read_only_accounts\":[\"802\"],\"bridge_version\":\"0.2.0\",\"created_at\":\"2026-01-01T00:00:00Z\"}\n",
+      "connection": {
+        "bridge_url": "http://192.0.2.10:18089/u8co",
+        "secret": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "accounts": [
+          "801",
+          "802"
+        ],
+        "read_only_accounts": [
+          "802"
+        ],
+        "bridge_version": "0.2.0",
+        "created_at": "2026-01-01T00:00:00Z"
+      }
+    },
+    {
+      "name": "ascii-password",
+      "password": "correct horse battery staple",
+      "plaintext": "{\"format\":\"u8co-connect\",\"version\":1,\"bridge_url\":\"http://192.0.2.10:18089/u8co\",\"secret\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"accounts\":[\"801\"],\"read_only_accounts\":[],\"bridge_version\":\"0.2.0\",\"created_at\":\"2026-01-01T00:00:00Z\"}\n",
+      "connection": {
+        "bridge_url": "http://192.0.2.10:18089/u8co",
+        "secret": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "accounts": [
+          "801"
+        ],
+        "read_only_accounts": [],
+        "bridge_version": "0.2.0",
+        "created_at": "2026-01-01T00:00:00Z"
+      },
+      "iterations": 100000,
+      "salt": "AQIDBAUGBwgJCgsMDQ4PEA==",
+      "iv": "ZWZnaGlqa2xtbm9wcXJzdA==",
+      "envelope": {
+        "format": "u8co-connect",
+        "version": 1,
+        "encryption": {
+          "kdf": "pbkdf2-sha256",
+          "iterations": 100000,
+          "salt": "AQIDBAUGBwgJCgsMDQ4PEA==",
+          "cipher": "aes-256-cbc",
+          "mac": "hmac-sha256",
+          "iv": "ZWZnaGlqa2xtbm9wcXJzdA=="
+        },
+        "data": "uNU+mu8/YFBgp7I2DYZ5vFJNLFafDeCfbvsDBLISaVTEdbu2JXdds1zn1JvmnG7MpZSaXwuwuo+KJOm/3p8LBmbTahQjMrJD7mgXu6OQxyA0KLPCYgbOh1fYs8/rgyV1unFOGAIaUDFxN34vVB92cceCWPsO7QN7TRe9/vbFufNoakSsnjwz6Koh9VToBl373MueFD+lmGZCJACveb8rIhJYwZrIrkBNSrXMR53HIYXw62pEP2l7txd3RYdN5T/MkH7cQhDQpTtCVgAlaigBc6ajWszp09xciRTVz8lzMnhpqdjwv967UMh32fSj2yA58DdxaYYfDkcnIo3AG0KYoXEh5BoXRk2W1UwFf8Kmy/o=",
+        "tag": "q8XxHOtm0P7wpT48JPhDVnICO+TRD0sMgMe86fymBUU="
+      }
+    },
+    {
+      "name": "chinese-password",
+      "password": "示例口令-张三",
+      "plaintext": "{\"format\":\"u8co-connect\",\"version\":1,\"bridge_url\":\"http://[2001:db8::10]:18089/u8co\",\"secret\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"accounts\":[\"801\",\"802\"],\"read_only_accounts\":[],\"bridge_version\":\"\",\"created_at\":\"2026-01-01T00:00:00Z\"}\n",
+      "connection": {
+        "bridge_url": "http://[2001:db8::10]:18089/u8co",
+        "secret": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "accounts": [
+          "801",
+          "802"
+        ],
+        "read_only_accounts": [],
+        "bridge_version": "",
+        "created_at": "2026-01-01T00:00:00Z"
+      },
+      "iterations": 100000,
+      "salt": "AgMEBQYHCAkKCwwNDg8QEQ==",
+      "iv": "ZmdoaWprbG1ub3BxcnN0dQ==",
+      "envelope": {
+        "format": "u8co-connect",
+        "version": 1,
+        "encryption": {
+          "kdf": "pbkdf2-sha256",
+          "iterations": 100000,
+          "salt": "AgMEBQYHCAkKCwwNDg8QEQ==",
+          "cipher": "aes-256-cbc",
+          "mac": "hmac-sha256",
+          "iv": "ZmdoaWprbG1ub3BxcnN0dQ=="
+        },
+        "data": "+dw62fLOvq/YUFsZU0PRB5yH2tPnQjSU1oQLRBEGnMItNi1HAtHr18TH3ugDey17kHXIvZ3qBQS1Q1p3K89DkhtcdRg8RlhocYergWzcJLAz02bjwYpE5fJ+8jAXuOWvozWmjx5SPiR0UmlQLvMkSjJTgmR+stjhfKnvVNMO79lq8M7+/fmpoxJqfJKnSznpygFQRS3KldwQBp7V4SdPVVbOhq6rlk+IOqdiNpZix23KZ07hR1zFIDF5iLyxDQesaVZtQeZDNiXq7zSJGrFk9TK9YtgbXHzYHwzN/kBbm5XvgS5hm/LoO8szkTIDietTGaInH+BH3ZpFOT2W0tsdaXRvXgBTokg+3nYsSaXEuCo=",
+        "tag": "Hb3OMAkXimW6/+7AHXDl40E2zG/Fzeu+uuLfCjWk1I0="
+      }
+    }
+  ],
+  "backup_vectors": [
+    {
+      "name": "backup-container",
+      "password": "示例备份口令-0001",
+      "plaintext": "{\"format\":\"u8co-backup\",\"version\":1,\"created_at\":\"2026-01-01T00:00:00Z\",\"computer\":\"HOST\",\"platform\":\"windows\",\"parts\":[{\"name\":\"api\",\"version\":\"0.2.0\",\"root\":\"C:\\\\ProgramData\\\\U8Co\\\\api\",\"settings\":{\"U8CO_ACCOUNTS\":\"801\"},\"clients\":[\"192.0.2.10\"],\"files\":[{\"path\":\"config/u8co-trust.json\",\"setting\":\"U8CO_TRUST_FILE\",\"content\":\"ZGVtbwo=\"}]}]}",
+      "iterations": 100000,
+      "salt": "AQIDBAUGBwgJCgsMDQ4PEA==",
+      "iv": "ZWZnaGlqa2xtbm9wcXJzdA==",
+      "envelope": {
+        "format": "u8co-backup",
+        "version": 1,
+        "encryption": {
+          "kdf": "pbkdf2-sha256",
+          "iterations": 100000,
+          "salt": "AQIDBAUGBwgJCgsMDQ4PEA==",
+          "cipher": "aes-256-cbc",
+          "mac": "hmac-sha256",
+          "iv": "ZWZnaGlqa2xtbm9wcXJzdA=="
+        },
+        "data": "i0rfGUmtQAekcgm+zqlskzPVM36YHhlCKpzoB5ka3k95Wdh7I5TduvVXVRbFiM+PeodDrAAgJ43OsOor23oBr8ZmhvJmIjae7tRRTaWxjcDAldWKZlXn1RQDpZ0hGRwV/NRzBYLQpnlwwoiEGaKR9E41c8EMCd6QsTgOsCAlwPTbWLgZlls9i8NQQZuwPhpM8mFYMCnHKLNx+9z6Kbyi0gAgfIx/8UDHN/efNrB0GQLkmLdCI9Kv+gGNXPsFvJ7wVtm7vanMfE70lMktGZ+Wx+fHYTVRnUx2gB70i/OwC3ftI3tW1L5wn+MtULnFJAhwmodeG+BXdiu7HSj6zLbF1AkiGl05/HkmWTsGz3WrXlJh/WwryyaY0L0fY3H1zbrjVaQI9P4rJA9ZNdHZyPtHuthp/SQJVrBeDX3LcxpnxzLrDLsyQE0nEcN7QJTGN3AdL3R4WxOoIkxcEpXxrZKMeg==",
+        "tag": "0MtD/sc8qlaK26kvBnOMmMRPmW4JyVjhEA+QPmLPPb8="
+      }
+    }
+  ],
+  "backup_layout": {
+    "file_settings": [
+      "U8CO_KEYS_FILE",
+      "U8CO_BRIDGE_SECRET_FILE",
+      "U8CO_TRUST_FILE",
+      "U8CO_WRITE_POLICY_FILE",
+      "U8CO_TLS_CERT_FILE",
+      "U8CO_TLS_KEY_FILE",
+      "U8CO_TLS_KEY_PASSWORD_FILE",
+      "U8CO_ACCOUNT_OPS_SECRET_FILE",
+      "U8CO_IC_MAP_FILE",
+      "U8CO_MGMT_LINES_FILE",
+      "U8CO_MGMT_BS_LINES_FILE",
+      "U8CO_BRIDGE_ROUTES_FILE"
+    ],
+    "machine": {
+      "bridge": [
+        "u8Server",
+        "u8Home",
+        "listenPrefix"
+      ],
+      "api": [
+        "U8CO_BRIDGE_URL",
+        "U8CO_PUBLISH",
+        "U8CO_API_HOST",
+        "U8CO_API_PORT"
+      ]
+    }
+  },
+  "widening": [
+    {
+      "name": "去掉账套声明",
+      "current": {
+        "U8CO_OIDC_ISSUER": "https://idp.example.com",
+        "U8CO_OIDC_ACCOUNTS_CLAIM": "accs"
+      },
+      "new": {
+        "U8CO_OIDC_ISSUER": "https://idp.example.com"
+      },
+      "expect": [
+        "环境变量定义的 OIDC 信任项与现在不同: U8CO_OIDC_ACCOUNTS_CLAIM"
+      ]
+    },
+    {
+      "name": "不再用环境变量定义信任项",
+      "current": {
+        "U8CO_OIDC_ISSUER": "https://idp.example.com",
+        "U8CO_OIDC_ACCOUNTS_CLAIM": "accs"
+      },
+      "new": {},
+      "expect": []
+    },
+    {
+      "name": "接口重新启用",
+      "current": {
+        "U8CO_ENABLED": "false"
+      },
+      "new": {},
+      "expect": [
+        "接口由停用变为启用（U8CO_ENABLED）"
+      ]
+    },
+    {
+      "name": "监听地址回到缺省",
+      "current": {
+        "U8CO_API_HOST": "127.0.0.1"
+      },
+      "new": {},
+      "expect": [
+        "监听地址 U8CO_API_HOST 由 127.0.0.1 改为 0.0.0.0"
+      ]
+    },
+    {
+      "name": "写明缺省的监听地址",
+      "current": {},
+      "new": {
+        "U8CO_API_HOST": "0.0.0.0"
+      },
+      "expect": []
+    },
+    {
+      "name": "监听地址收回本机",
+      "current": {},
+      "new": {
+        "U8CO_API_HOST": "127.0.0.1"
+      },
+      "expect": []
+    },
+    {
+      "name": "不再使用 HTTPS",
+      "current": {
+        "U8CO_TLS_CERT_FILE": "/config/server.crt",
+        "U8CO_TLS_KEY_FILE": "/config/server.key"
+      },
+      "new": {},
+      "expect": [
+        "不再使用 HTTPS，口令和单据内容在网络上明文传输"
+      ]
+    },
+    {
+      "name": "改用 HTTPS",
+      "current": {},
+      "new": {
+        "U8CO_TLS_CERT_FILE": "/config/server.crt",
+        "U8CO_TLS_KEY_FILE": "/config/server.key"
+      },
+      "expect": []
+    }
+  ]
+}

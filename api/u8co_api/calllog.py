@@ -16,7 +16,7 @@ from fastapi import FastAPI, Request
 
 from u8co_api.calllog_files import DEFAULT_RETENTION_DAYS, DailyFileHandler
 from u8co_api.co_stats_capture import audit_fields, record_usage
-from u8co_api.http import UNEXPECTED_MESSAGE, note_reason
+from u8co_api.http import note_unexpected
 
 _LOGGER = "u8co.audit"
 
@@ -75,8 +75,7 @@ def install_audit(app: FastAPI) -> None:
             status = response.status_code
             return response
         except Exception:
-            # 未处理的异常：500 响应由最外层的处理器生成，晚于这里写审计，先把同一条消息记下。
-            note_reason(request, UNEXPECTED_MESSAGE)
+            note_unexpected(request)
             raise
         finally:
             took = int((time.perf_counter() - started) * 1000)
@@ -110,6 +109,8 @@ def write_audit(request: Request, status: int, took_ms: int) -> None:
         "outcome": getattr(request.state, "outcome", None),
         # 非 2xx 时调用方收到的错误消息（与错误体的 message 相同，http.note_reason 统一记，最多 500 字符）；2xx 为 null。
         "reason": getattr(request.state, "audit_reason", None) if status >= 300 else None,
+        # 错误体里的 error.code；没有错误体时为 null。
+        "code": getattr(request.state, "error_code", None),
         # 只读例外放行：与 outcome 独立。桥返回错误或策略拒绝时仍为 true。
         "read_only_exception": getattr(request.state, "read_only_exception", False) is True,
         # 命中的只读例外种类：operator（按操作员的行）或 caller（按调用系统的行）；没有命中为 null。
@@ -121,6 +122,11 @@ def write_audit(request: Request, status: int, took_ms: int) -> None:
     compose_steps = getattr(request.state, "compose_steps", None)
     if compose_steps is not None:
         payload["steps"] = compose_steps
+    # 调用方密钥被拒的原因（对外只有同一个 401）与密钥编号；其它请求不写这两个键。
+    auth_reason = getattr(request.state, "auth_reason", None)
+    if auth_reason is not None:
+        payload["auth_reason"] = auth_reason
+        payload["auth_key"] = getattr(request.state, "auth_key", None)
     # 报表路由另有 report（通用报表的报表 id）、rows（返回行数）、cache_hit；没有的键不写。
     payload.update(audit_fields(request))
     line = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))

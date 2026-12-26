@@ -15,13 +15,14 @@ from u8co_api.co_dryrun import document as document_dry_run
 from u8co_api.openapi_docs import apply as document_docs
 from u8co_api.openapi_docs import HTTP_METHODS, set_base
 
+_BEARER_HELP = "调用方密钥（`u8co_` 开头，由本服务签发）或 OIDC 访问令牌（JWT）。部署方启用其中一种或两种。"
 _REF = "#/components/schemas/"
 # 整份文档的说明：只写入口，通用约定（认证、错误码、重试、写入分级、预演、幂等）在文档站「入门」模块
 # （externalDocs），各操作的细则在各自的文档页（说明末行「文档：」）。{accounts} 换成账套一行。
 DESCRIPTION = """\
 通过 HTTP 调用用友 U8 的业务组件（/v1/co）：单据、凭证、档案和报表的读写与审核。
 - {accounts}
-- 认证（`Authorization: Bearer <JWT>`，读 `u8co_read`、写 `u8co_write`）、错误码、重试与 504 `outcome_unknown`、\
+- 认证（`Authorization: Bearer`，调用方密钥或 OIDC 令牌）、错误码、重试与 504 `outcome_unknown`、\
 写入分级（403 `feature_disabled`、`test_account_only`）、预演和幂等：见文档「入门」（externalDocs）。
 - 操作按文档模块分组：[单据通用](#tag/单据通用)（按 type 区分单据的通用接口）、\
 各业务模块（如 [销售](#tag/销售)、[应收应付](#tag/应收应付)、[报表](#tag/报表)）和 [系统](#tag/系统)。
@@ -57,7 +58,7 @@ def assemble(title: str, version: str, openapi_version: str, routes: list) -> di
     document["paths"] = paths
     document["components"] = {
         "schemas": _keep_schemas(document, paths),
-        "securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}},
+        "securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer", "description": _BEARER_HELP}},
     }
     document["security"] = [{"bearerAuth": []}]
     document_dry_run(paths, document["components"]["schemas"])

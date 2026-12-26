@@ -31,7 +31,7 @@ _ACCEPTS = (
 )
 
 _REJECTS = (
-    _out([{"source_line_id": 1, "quantity": 1, "cwhcode": "01"}]),
+    _out([{"source_line_id": 1, "quantity": 1, "cwhname": "01"}]),
     _out([{"source_line_id": 1, "quantity": 1, "cbatch": 5}]),
     _out([{"source_line_id": 1, "quantity": 1, "cposition": True}]),
     _out([{"source_line_id": 1, "quantity": 1, "cbatch": "x" * 61}]),

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
+from fastapi.testclient import TestClient
 from tests.test_co_gate import _SECRET, FakeBridge, _client, _login
 from tests.test_write_policy import _CREATE, _OPEN, _sale_order, _setup
 from u8co_api.co_bridge import to_api_error
@@ -121,3 +122,13 @@ def test_note_reason_strips_control_characters_and_keeps_short_text() -> None:
     assert request.state.audit_reason == "a" * 500
     note_reason(request, "a" * 501)
     assert len(request.state.audit_reason) == 500
+
+
+def test_an_unexpected_exception_is_logged_with_the_code_the_caller_got(monkeypatch, capsys) -> None:
+    fake = FakeBridge()
+    fake.error = RuntimeError("boom")  # type: ignore[assignment]
+    client = TestClient(_client(fake).app, raise_server_exceptions=False, headers=_client(fake).headers)
+    response = client.post(_PATH, json=_login())
+    assert response.status_code == 500
+    line = _line(capsys.readouterr().out, _PATH, 500)
+    assert (line["code"], line["reason"]) == (response.json()["error"]["code"], response.json()["error"]["message"])

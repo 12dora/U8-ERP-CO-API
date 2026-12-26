@@ -68,6 +68,7 @@ TraceKind = Literal[
     "stock_check",
     "scrap_record",
     "scrap_disposal",
+    "limit_issue",
 ]
 TRACE_KINDS = get_args(TraceKind)
 

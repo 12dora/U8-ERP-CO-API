@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import string
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -83,15 +84,23 @@ class Rule:
         return "*" in self.ops or op in self.ops
 
 
+# 桥与 API 的同一条规则：去首尾空白，只忽略 ASCII 字母大小写，其他字符按原样比较（不依赖运行库的大小写表）。
+_ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
+
+def fold_operator(code: str) -> str:
+    return code.strip().translate(_ASCII_LOWER)
+
+
 @dataclass(frozen=True)
 class Operators:
-    """操作员名单：deny 优先；allow 为空表示任何操作员。去首尾空白、不区分大小写比较。"""
+    """操作员名单：deny 优先；allow 为空表示任何操作员。名单里和被查的编码都按 fold_operator 规整后比较。"""
 
     allow: frozenset[str] = frozenset()
     deny: frozenset[str] = frozenset()
 
     def permits(self, operator: str | None) -> bool:
-        who = (operator or "").strip().casefold()
+        who = fold_operator(operator or "")
         if who and who in self.deny:
             return False
         return not self.allow or (bool(who) and who in self.allow)
@@ -137,6 +146,9 @@ class Snapshot:
     accounts: dict[str, Account] = field(default_factory=dict)
     # sameMonth 段；没写为 None（不判断）。
     same_month: SameMonth | None = None
+    # license 段（只在桥上生效，这里留着供差异比较和显示）。
+    max_logins: int = 0
+    hold_states: tuple[str, ...] = ()
 
     def account(self, acc: str) -> Account | None:
         return self.accounts.get(acc)
@@ -156,6 +168,10 @@ class Snapshot:
         return any(window.contains(local) for window in self.windows)
 
 
+# 没有启用策略时的等价文档：全部放行，没有任何限制。首次冻结也从它起步。
+OPEN_DOCUMENT = '{"version": 1, "unlisted": "allow"}'
+
+
 def parse(text: str, loaded_at: datetime) -> Snapshot:
     data = _json(text)
     _keys(data, _TOP_KEYS, "")
@@ -164,7 +180,7 @@ def parse(text: str, loaded_at: datetime) -> Snapshot:
         raise PolicyError("version 必须是 1")
     freeze = _section(data, "freeze", "freeze")
     _keys(freeze, _FREEZE_KEYS, "freeze")
-    _license(data)
+    max_logins, hold_states = _license(data)
     defaults = _limits(_section(data, "defaults", "defaults"), "defaults", Limits())
     return Snapshot(
         version=1,
@@ -179,12 +195,16 @@ def parse(text: str, loaded_at: datetime) -> Snapshot:
         unlisted_allow=_unlisted(data),
         accounts=_account_map(data, defaults),
         same_month=_same_month(data),
+        max_logins=max_logins,
+        hold_states=hold_states,
     )
 
 
 def _json(text: str) -> dict:
     try:
-        data = json.loads(text, parse_constant=_no_constant)
+        data = json.loads(text, parse_constant=_no_constant, parse_float=Decimal)
+    except InvalidOperation as exc:
+        raise PolicyError("不是有效的 JSON：数字超出范围") from exc
     except (ValueError, RecursionError) as exc:
         raise PolicyError(f"不是有效的 JSON：{exc}") from exc
     if not isinstance(data, dict):
@@ -231,14 +251,16 @@ def _real_date(text: str) -> bool:
     return True
 
 
-def _license(data: dict) -> None:
-    # 只在桥上生效：同时在线的接口登录上限、按许可状态暂停写入。这里只校验，保证两边对同一份文件的判断一致。
+def _license(data: dict) -> tuple[int, tuple[str, ...]]:
+    # 只在桥上生效：同时在线的接口登录上限、按许可状态暂停写入。保证两边对同一份文件的判断一致。
     sec = _section(data, "license", "license")
     _keys(sec, _LICENSE_KEYS, "license")
-    _int(sec, "maxConcurrentLogins", "license.maxConcurrentLogins", (0, 0, 64))
-    for state in _strings(sec, "holdWritesWhen", "license.holdWritesWhen"):
+    logins = _int(sec, "maxConcurrentLogins", "license.maxConcurrentLogins", (0, 0, 64))
+    states = _strings(sec, "holdWritesWhen", "license.holdWritesWhen")
+    for state in states:
         if state not in _LICENSE_STATES:
             raise PolicyError(f"license.holdWritesWhen 只能是 near、full、unknown：'{state}'")
+    return logins, states
 
 
 def _limits(sec: dict, at: str, fallback: Limits) -> Limits:
@@ -277,8 +299,8 @@ def _account(raw: object, at: str, defaults: Limits) -> Account:
     ops = _section(sec, "operators", at + ".operators")
     _keys(ops, _OPERATOR_KEYS, at + ".operators")
     operators = Operators(
-        allow=frozenset(item.casefold() for item in _strings(ops, "allow", at + ".operators.allow")),
-        deny=frozenset(item.casefold() for item in _strings(ops, "deny", at + ".operators.deny")),
+        allow=frozenset(map(fold_operator, _strings(ops, "allow", at + ".operators.allow"))),
+        deny=frozenset(map(fold_operator, _strings(ops, "deny", at + ".operators.deny"))),
     )
     limits = _limits(_section(sec, "quotas", at + ".quotas"), at + ".quotas", defaults)
     return Account(operators=operators, limits=limits, rules=_rules(sec, at + ".allow"))
@@ -463,7 +485,7 @@ def _amount(data: dict, key: str, at: str, fallback: Decimal) -> Decimal:
     if key not in data:
         return fallback
     raw = data[key]
-    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+    if isinstance(raw, bool) or not isinstance(raw, (int, Decimal)):
         raise PolicyError(at + " 必须是数字")
     try:
         value = Decimal(str(raw))

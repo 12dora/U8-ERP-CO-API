@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from u8co_api.caller_rules import CallerScope
 from u8co_api.co_clock import login_defaults
 from u8co_api.co_compat_scope import granted_accounts
 from u8co_api.co_models import CoAuth
@@ -62,7 +63,7 @@ def run_perm_check(request, caller, action: str, bridge_path: str, body: PermChe
         allow_acc(settings, caller, acc)
     accounts = tuple(dict.fromkeys(body.accounts or sorted(granted_accounts(settings, caller))))
     ask = Ask(accounts, tuple(body.operators or ()), tuple(body.operations or ()))
-    plan = plan_of(ask, settings.read_only_exceptions, settings.trust)
+    plan = plan_of(ask, settings.read_only_exceptions, _callers(request))
     year = body.year or int(login_defaults()[1])
     out: dict[str, Any] = {"ok": True, "year": year, "accounts": []}
     request.state.accs = list(plan.checks)
@@ -73,6 +74,13 @@ def run_perm_check(request, caller, action: str, bridge_path: str, body: PermChe
         out["unscoped"] = plan.unscoped
     request.state.outcome = "ok"
     return out
+
+
+def _callers(request) -> tuple[CallerScope, ...]:
+    """全部调用方的账套和操作员范围：信任项，加上当前可用的调用方密钥。"""
+    keys = request.app.state.caller_keys
+    trust = request.app.state.trust.entries()
+    return trust if keys is None else (*trust, *keys.active())
 
 
 def _check_account(request, acc: str, payload: dict[str, Any]) -> dict[str, Any]:

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from u8co_api.co_line_cap import VOUCHER_LINES_MAX
 from u8co_api.co_models_bom_subs import FREE_KEYS, check_free
 from u8co_api.co_models_gen_row import RowValueError, check_at, distinct_keys
-from u8co_api.co_models_mo import check_qty_bounds
+from u8co_api.co_models_mo import check_qty_range
 from u8co_api.errors import FieldValueError
 
 if TYPE_CHECKING:
@@ -117,13 +117,13 @@ def _update_qty(row: dict) -> None:
     if not qty.is_finite():
         return
     try:
-        check_qty_bounds(qty, qty, name)
+        check_qty_range(qty, name)
     except ValueError as exc:
         raise RowValueError(name, str(exc)) from exc
 
 
 def check_mfg_update(kind: str, lines: list[dict]) -> None:
-    """修改材料出库、产成品入库的行数量：大于 0、不超过 10^12、最多 6 位小数，与生单同一范围（桥 MfgReq.RequireEditQty）。"""
+    """修改材料出库、产成品入库的行数量：大于 0、不超过 10^12（桥 MfgReq.RequireEditQty）；小数位由桥取整到 6 位。"""
     if kind not in MFG_KINDS:
         return
     for at, row in enumerate(lines):

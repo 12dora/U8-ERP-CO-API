@@ -24,6 +24,8 @@ _QTY_KEYS = {
     # 不合格品记录单、处理单：每行数量（U8 不收负数）。
     "scrap_record": (("iquantity", False, ""),),
     "scrap_disposal": (("iquantity", False, ""),),
+    # 限额领料单：计划出库数量可以不给，也可以是 0。
+    "limit_issue": (("iplanquantity", True, "计划出库数量必须大于或等于 0"),),
 }
 
 

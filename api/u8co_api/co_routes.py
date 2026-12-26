@@ -7,7 +7,7 @@ import threading
 from fastapi import APIRouter, Depends, FastAPI, Request
 
 from u8co_api.auth import Caller, caller_key
-from u8co_api.co_access import access_note, access_of
+from u8co_api.co_access import ACCOUNT_OPS, WRITE, access_note, access_of
 from u8co_api.co_call import COMPACT_QUERY, FIELDS_QUERY, View, call_route
 from u8co_api.co_dryrun import OPENAPI_FLAG
 from u8co_api.co_dryrun import supports as dry_run_supported
@@ -148,6 +148,18 @@ def _co_router() -> APIRouter:
         dependencies=[Depends(_caller)],
     )
     return router
+
+
+def route_catalog() -> dict[str, tuple[str, bool]]:
+    """调用统计和审计里的接口标识（co:<路由模板>） → （中文名, 是否写入）。"""
+    found = {}
+    for route in _co_router().routes:
+        if not route.path.startswith("/v1/co/"):
+            continue
+        access = (route.openapi_extra or {}).get(ACCESS_KEY)
+        write = access == WRITE or (access == ACCOUNT_OPS and "POST" in route.methods)
+        found["co:" + route.path.removeprefix("/v1/co/")] = (route.summary, write)
+    return found
 
 
 def co_slot(action: str):

@@ -113,8 +113,13 @@ def test_description_lists_the_configured_accounts():
     assert "为空" not in spec["info"]["description"]
 
 
+def test_openapi_carries_the_product_version():
+    client = make_client()
+    assert client.get("/v1/openapi.json").json()["info"]["version"] == client.app.version
+
+
 def test_healthz_needs_no_token_and_does_not_call_the_bridge():
     client = make_client(auth=False)
     ok = client.get("/healthz")
     assert ok.status_code == 200
-    assert ok.json() == {"ok": True, "configured": False}
+    assert ok.json() == {"ok": True, "version": client.app.version, "configured": False}

@@ -170,12 +170,20 @@ def clean_step_path(value: object) -> str | None:
     return value if isinstance(value, str) and _STEP_PATH.fullmatch(value) else None
 
 
+# 桥回 401（签名、时间或来源地址不对）时的说明；setup --check 按它给出排查项。
+AUTH_FAILED = "CO 桥认证失败"
+
+
+def is_auth_failed(exc: ApiError) -> bool:
+    return exc.message == AUTH_FAILED
+
+
 def to_api_error(
     status: int, body: dict | None, retry_header: str | None = None, *, bridge_path: str | None = None
 ) -> ApiError:
     """retry_header 是桥响应的 Retry-After 头：429、503 时原样沿用（秒），没有时按错误码取值。"""
     if status == 401:
-        return unavailable("CO 桥认证失败")
+        return unavailable(AUTH_FAILED)
     if not isinstance(body, dict):
         return _unparsed(status)
     code = _code(body, status)

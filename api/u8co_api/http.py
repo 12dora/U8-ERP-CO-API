@@ -21,7 +21,7 @@ _FIELD_MAX = 200
 _BARE_QUERY = frozenset({"fields", "compact", "dry_run"})
 _REASON_MAX = 500
 _CONTROL = re.compile(r"[\x00-\x1f\x7f\x85\u2028\u2029]+")
-UNEXPECTED_MESSAGE = "服务器内部错误"
+_UNEXPECTED = ("error", "服务器内部错误")
 _TYPE_TAGS = frozenset({"str", "int", "float", "bool", "none", "bytes", "decimal", "date", "datetime"})
 
 _HTTP = {
@@ -56,8 +56,16 @@ def note_reason(request, message: str) -> None:
     request.state.audit_reason = text[: _REASON_MAX - 1] + "…" if len(text) > _REASON_MAX else text
 
 
+def note_unexpected(request) -> None:
+    """未处理的异常：500 响应由最外层的处理器生成，晚于写审计，先记下同样的错误码和消息。"""
+    code, message = _UNEXPECTED
+    note_reason(request, message)
+    request.state.error_code = code
+
+
 def _body(request, status: int, detail: dict, retry_after: int | None = None) -> UnicodeJSONResponse:
     note_reason(request, detail["message"])
+    request.state.error_code = detail["code"]
     headers = dict(_AUTH) if status == 401 else {}
     if retry_after is not None:
         headers["Retry-After"] = str(retry_after)
@@ -215,4 +223,4 @@ async def _http_error(request, exc: StarletteHTTPException) -> UnicodeJSONRespon
 
 async def _unexpected(request, _exc: Exception) -> UnicodeJSONResponse:
     logging.getLogger("u8co.api").exception("unhandled")
-    return _body(request, 500, _detail(500, "error", UNEXPECTED_MESSAGE))
+    return _body(request, 500, _detail(500, *_UNEXPECTED))

@@ -274,6 +274,9 @@ def run_health(request, caller: Caller) -> dict:
         policy = getattr(request.app.state, "write_policy", None)
         if policy is not None:
             out["api_write_policy"] = policy.health()
+        keys = request.app.state.caller_keys
+        if keys is not None:
+            out["api_caller_keys"] = keys.health()
         # 本服务的只读账套（U8CO_READONLY_ACCOUNTS）；桥的 read_only_accounts 原样透传。没配时省略。
         read_only = request.app.state.settings.read_only_accounts
         if read_only:

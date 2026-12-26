@@ -25,11 +25,19 @@ _ACCEPTS = (
     _out(_LINES, head={"cMemo": "x"}),
     _out([{"source_line_id": 1, "quantity": 1}], source_type="dispatch"),
     _out([{"source_line_id": i, "quantity": 1} for i in range(1, 201)]),
+    _out([{"source_line_id": 1, "quantity": 1, "cWhCode": "W01"}]),
+    _out([{"source_line_id": 1, "quantity": 1, "cwhcode": ""}]),
+    _out([{"source_line_id": 1, "quantity": 1, "cwhcode": "W01"}, {"source_line_id": 1, "quantity": 1, "cwhcode": "W02"}]),
+    _out([{"source_line_id": 1, "quantity": 1}, {"source_line_id": 1, "quantity": 1, "cwhcode": "W02"}]),
+    _out([{"source_line_id": 1, "quantity": 1, "cwhcode": "W02"}], source_type="sale_return"),
 )
 
 _REJECTS = (
     _out([]),
-    _out([{"source_line_id": 1, "quantity": 1, "cWhCode": "01"}]),
+    _out([{"source_line_id": 1, "quantity": 1, "cwhcode": 1}]),
+    _out([{"source_line_id": 1, "quantity": 1, "cbatch": None}]),
+    _out([{"source_line_id": 1, "quantity": 1, "cwhcode": "12345678901"}]),
+    _out([{"source_line_id": 1, "quantity": 1, "cwhcode": "W01"}, {"source_line_id": 1, "quantity": 2, "cwhcode": "w01 "}]),
     _out([{"source_line_id": 1, "quantity": 1, "cBatch": 5}]),
     _out([{"source_line_id": 1}]),
     _out([{"SOURCE_LINE_ID": 1, "quantity": 2}]),
@@ -77,3 +85,25 @@ def test_sale_out_lines_are_sent_unchanged() -> None:
     assert "head" not in sent
     assert made.json()["source_type"] == "dispatch"
     assert made.json()["source_id"] == 7
+
+
+@pytest.mark.parametrize("key", ("cwhcode", "cWhCode"))
+def test_null_warehouse_is_omitted(key: str) -> None:
+    fake = FakeBridge()
+    made = _client(fake).post(_GEN, json=_out([{"source_line_id": 1, "quantity": 1, key: None}]))
+    assert made.status_code == 200, made.text
+    assert fake.calls[-1][1]["lines"] == [{"source_line_id": 1, "quantity": 1}]
+
+
+def test_repeated_warehouse_is_refused() -> None:
+    fake = FakeBridge()
+    body = _out([{"source_line_id": 1, "quantity": 1, "cwhcode": None, "CWHCODE": "W02"}])
+    assert _client(fake).post(_GEN, json=body).status_code == 400
+    assert fake.calls == []
+
+
+def test_null_warehouse_is_refused_on_other_types() -> None:
+    fake = FakeBridge()
+    body = _auth(type="dispatch", id=7, source_type="sale_order", lines=[{"source_line_id": 1, "quantity": 1, "cwhcode": None}])
+    assert _client(fake).post(_GEN, json=body).status_code == 400
+    assert fake.calls == []

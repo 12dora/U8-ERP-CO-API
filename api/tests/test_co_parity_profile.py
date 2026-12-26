@@ -148,17 +148,17 @@ def test_settings_fingerprint_account_allowlist_and_query_validation() -> None:
 
 def test_co_bridge_settings_fingerprint_signs_query() -> None:
     bridge = CoBridge("http://127.0.0.1:18089/u8co", "00" * 32)
-    seen: list[tuple[str, str, bytes | None, bool]] = []
+    seen: list[tuple[str, str, bytes | None]] = []
 
-    def fake_roundtrip(method: str, suffix: str, body: bytes | None, signed: bool, timeout: float | None = None) -> dict:
-        seen.append((method, suffix, body, signed))
+    def fake_roundtrip(method: str, suffix: str, body: bytes | None, timeout: float | None = None) -> dict:
+        seen.append((method, suffix, body))
         return {"ok": True, "acc": "801", "parts": []}
 
     bridge._roundtrip = fake_roundtrip  # type: ignore[method-assign]
     bridge.settings_fingerprint("801")
     bridge.settings_fingerprint("801", {"detail": True, "part": "bank", "offset": 5, "limit": 20})
-    assert seen[0] == ("GET", "/v1/meta/settings_fingerprint?acc=801", None, True)
-    assert seen[1] == ("GET", "/v1/meta/settings_fingerprint?acc=801&detail=1&part=bank&offset=5&limit=20", None, True)
+    assert seen[0] == ("GET", "/v1/meta/settings_fingerprint?acc=801", None)
+    assert seen[1] == ("GET", "/v1/meta/settings_fingerprint?acc=801&detail=1&part=bank&offset=5&limit=20", None)
 
 
 def test_parity_profile_forwards_and_allows_readonly() -> None:

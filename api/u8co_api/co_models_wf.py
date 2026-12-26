@@ -145,7 +145,8 @@ class CoTaskItem(BaseModel):
 class CoLoadState(_KeepMasked, CoDocState):
     verifier: str | None = Field(description="审核人" + _MASKED_NULL)
     verified_at: str | None = Field(description="审核时间" + _MASKED_NULL)
-    closed: bool | None = Field(None, description="生产订单是否已整单关闭。其它类型不返回")
+    closed: bool | None = Field(None, description="生产订单、限额领料单是否已整单关闭。其它类型不返回")
+    round_open: bool | None = Field(None, description="限额领料单：本轮已分单、还没有审核（结束本轮）。其它类型不返回")
     # 采购发票、销售发票的应付 / 应收审核状态（verified 仍是采购复核 / 销售复核）。
     arap_verified: bool | None = Field(None, description="采购发票、销售发票是否已在应付 / 应收款管理审核。其它类型不返回")
     arap_verifier: str | None = Field(None, description="应付 / 应收审核人。其它类型不返回")

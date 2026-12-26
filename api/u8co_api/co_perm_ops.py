@@ -8,8 +8,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 
+from u8co_api.caller_rules import CallerScope, OperatorRule
 from u8co_api.readonly_exceptions import ReadOnlyException, ascii_fold
-from u8co_api.trust import OperatorRule, TrustEntry
 
 # 桥 PermCheckOps 的 MaxOperators、MaxChecks：一次最多的操作员数、（操作员 × 操作编号）数。后者限定一次响应不超过约 8 MB。
 _MAX_OPERATORS = 200
@@ -44,7 +44,7 @@ class Plan:
         users.setdefault(known, set()).update(ids)
 
 
-def plan_of(ask: Ask, rules: tuple[ReadOnlyException, ...], trust: tuple[TrustEntry, ...]) -> Plan:
+def plan_of(ask: Ask, rules: tuple[ReadOnlyException, ...], trust: tuple[CallerScope, ...]) -> Plan:
     """给了操作编号又给了操作员：逐一检查，不看是否已开放。否则按只读例外展开，再按请求收窄。"""
     plan = Plan()
     if ask.operations and ask.operators:
@@ -65,12 +65,12 @@ def plan_of(ask: Ask, rules: tuple[ReadOnlyException, ...], trust: tuple[TrustEn
 
 
 def _add_rule(
-    plan: Plan, rule: ReadOnlyException, scope: tuple[list[str], list[str]], ask: Ask, trust: tuple[TrustEntry, ...]
+    plan: Plan, rule: ReadOnlyException, scope: tuple[list[str], list[str]], ask: Ask, trust: tuple[CallerScope, ...]
 ) -> bool:
     """把一条例外加进检查范围；没有账套可用（调用系统的信任项不含这些账套）时返回 False。"""
     accounts, ids = scope
     if rule.callers:
-        groups = [_caller_group(caller, accounts, ask, trust) for caller in rule.callers]
+        groups = [group for caller in rule.callers for group in _caller_groups(caller, accounts, ask, trust)]
     else:
         groups = [(None, accounts, _named(rule.operators, ask.operators))]
     groups = [group for group in groups if group[1]]
@@ -84,14 +84,18 @@ def _add_rule(
     return bool(groups)
 
 
-def _caller_group(
-    caller: str, accounts: list[str], ask: Ask, trust: tuple[TrustEntry, ...]
-) -> tuple[str, list[str], list[str] | None]:
-    """调用系统自己可用的账套（例外、请求和信任项 accounts 的交集）和操作员。"""
-    entry = next((one for one in trust if one.name == caller), None)
-    limit = None if entry is None else entry.accounts
-    own = [acc for acc in accounts if limit is None or acc in limit]
-    return caller, own, _allowed(None if entry is None else entry.operators, ask.operators)
+def _caller_groups(
+    caller: str, accounts: list[str], ask: Ask, trust: tuple[CallerScope, ...]
+) -> list[tuple[str, list[str], list[str] | None]]:
+    """调用系统自己可用的账套（例外、请求和信任项 accounts 的交集）和操作员。同名的调用方密钥可以有多把，逐把计算。"""
+    out: list[tuple[str, list[str], list[str] | None]] = []
+    for entry in [one for one in trust if one.name == caller] or [None]:
+        limit = None if entry is None else entry.accounts
+        own = [acc for acc in accounts if limit is None or acc in limit]
+        group = (caller, own, _allowed(None if entry is None else entry.operators, ask.operators))
+        if group not in out:
+            out.append(group)
+    return out
 
 
 def _named(configured: tuple[str, ...], asked: tuple[str, ...]) -> list[str]:

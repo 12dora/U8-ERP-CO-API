@@ -3,16 +3,24 @@
 #   ./.env                      从 .env.example 复制
 #   ./secrets/bridge.secret     一行 64 位小写十六进制，与桥的共享密钥相同。
 #                               容器以 uid 10001 运行：chown 10001 该文件并 chmod 0400。
-#   ./config/u8co-trust.json    信任配置（见 trust.example.json）
+#   ./keys/                     调用方密钥文件所在目录：chown 10001 并 chmod 0700，第一把密钥这样创建：
+#                               docker compose run --rm u8co-api u8co-api keys create --name key-a --accounts 801 --read
+#   ./config/u8co-trust.json    仅使用 OIDC 时：信任配置（见 trust.example.json），用 u8co-api oidc 或编辑文件修改
 services:
   u8co-api:
-    build: .
-    image: u8co-api:local
+    # 已发布的镜像，U8CO_IMAGE_OWNER 是发布仓库的 GitHub 所有者（小写），写在本目录的 .env 或环境变量里。
+    # 从源码构建时删掉这一行，改用下面两行（docker compose up -d --build）。
+    image: ghcr.io/${U8CO_IMAGE_OWNER:?未设置 U8CO_IMAGE_OWNER}/u8-erp-co-api:0.2.0
+    # build: .
+    # image: u8co-api:local
     restart: unless-stopped
     env_file: .env
     environment:
       U8CO_BRIDGE_SECRET_FILE: /run/secrets/u8co_bridge_secret
-      U8CO_TRUST_FILE: /config/u8co-trust.json
+      # 调用方密钥。只用 OIDC 时删去这一行和下面的 ./keys 卷，并去掉 .env 里的同名变量。
+      U8CO_KEYS_FILE: /keys/u8co-keys.json
+      # 可选：OIDC 信任配置，可与调用方密钥同时使用。
+      # U8CO_TRUST_FILE: /config/u8co-trust.json
       # 可选：按账套分流到别的桥（docs/configuration.md「按账套分流的桥」）。路由里的账套也要写进 U8CO_ACCOUNTS。
       # U8CO_BRIDGE_ROUTES_FILE: /config/u8co-bridge-routes.json
       # 可选：写入策略（与桥 config.json 的 writePolicyFile 同一份 JSON），没设时不启用。
@@ -31,12 +39,12 @@ services:
       - u8co_bridge_secret
       # - u8co_bridge_secret_998
     volumes:
-      - ./config/u8co-trust.json:/config/u8co-trust.json:ro
-      # - ./config/u8co-bridge-routes.json:/config/u8co-bridge-routes.json:ro
-      # - ./config/u8co-write-policy.json:/config/u8co-write-policy.json:ro
-      # - ./config/u8co-ic-map.json:/config/u8co-ic-map.json:ro
-      # - ./config/u8co-mgmt-lines.json:/config/u8co-mgmt-lines.json:ro
-      # - ./config/u8co-mgmt-bs-lines.json:/config/u8co-mgmt-bs-lines.json:ro
+      # 挂载目录，不要只挂载文件：密钥文件以替换方式更新。
+      - ./keys:/keys
+      # OIDC 信任配置、写入策略、分流桥路由、对照表等都放在 config/，.env 里写 /config/... 路径。
+      # 要在容器里用 policy、oidc 命令时目录要可写（先 mkdir -p config && chown 10001 config && chmod 0755 config），
+      # 否则挂成只读：./config:/config:ro。
+      # - ./config:/config
       # - ./data:/data
     ports:
       # 只绑本机；对外请放在反向代理（TLS）后面。
