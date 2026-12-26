@@ -2,10 +2,15 @@
 
 var
   Probe: String;
-  HasBridge, HasApi: Boolean;
+  HasBridge, HasApi, HasEvents: Boolean;
+  { 连接文件中列出的账套。 }
+  ConnectAccounts: String;
+  { 从连接文件取出的密钥所在的临时文件。 }
+  ConnectionKey: String;
   { 组件页目录框的内容，和当前检查结果对应的内容。没有显示目录框时都为空。 }
   U8HomeField, U8HomeCheckedText: String;
 
+{ 事件推送服务与 API 服务用同一个运行环境，条件相同。 }
 function ApiAvailable: Boolean;
 begin
   Result := JsonTrue(Probe, 'api_service');
@@ -79,6 +84,18 @@ begin
   Result := WizardIsComponentSelected('api');
 end;
 
+function EventsSelected: Boolean;
+begin
+  Result := WizardIsComponentSelected('events');
+end;
+
+{ 从连接文件取出的密钥只在安装期间使用。 }
+procedure DropConnectionKey;
+begin
+  if ConnectionKey <> '' then DeleteFile(ConnectionKey);
+  ConnectionKey := '';
+end;
+
 { 解开连接文件：地址和账套填入设置，密钥写进受保护的临时文件。返回错误说明。 }
 function ReadConnection: String;
 var
@@ -111,6 +128,8 @@ begin
   end;
   Result := '';
   Opt.BridgeUrl := JsonText(R.Json, 'bridge_url');
+  DropConnectionKey;
+  ConnectionKey := SecretFile;
   Opt.BridgeKeyFile := SecretFile;
   Accounts := '';
   I := 0;
@@ -120,7 +139,8 @@ begin
     Accounts := Accounts + Item + ',';
     I := I + 1;
   end;
-  if Opt.Accounts = '' then Opt.Accounts := CommaList(Accounts);
+  ConnectAccounts := CommaList(Accounts);
+  if Opt.Accounts = '' then Opt.Accounts := ConnectAccounts;
 end;
 
 { 有现成的设置就沿用，不再询问。 }
@@ -134,6 +154,11 @@ begin
   Result := FileExists(Opt.ApiRoot + '\config\api.env');
 end;
 
+function EventsConfigured: Boolean;
+begin
+  Result := FileExists(Opt.EventsRoot + '\config\config.json');
+end;
+
 function NewBridge: Boolean;
 begin
   Result := BridgeSelected and not BridgeConfigured;
@@ -144,15 +169,86 @@ begin
   Result := ApiSelected and not ApiConfigured;
 end;
 
-{ 本机没有 U8 连接服务，API 服务要连接另一台计算机。 }
+function NewEvents: Boolean;
+begin
+  Result := EventsSelected and not EventsConfigured;
+end;
+
+{ 本机没有 U8 连接服务，API 服务或事件推送服务要连接另一台计算机。 }
 function RemoteBridge: Boolean;
 begin
-  Result := NewApi and not BridgeSelected and not HasBridge;
+  Result := (NewApi or NewEvents) and not BridgeSelected and not HasBridge;
 end;
 
 function NeedAccounts: Boolean;
 begin
-  Result := NewBridge or RemoteBridge;
+  Result := NewBridge or (NewApi and RemoteBridge);
+end;
+
+{ 本机有别的服务从 127.0.0.1 访问 U8 连接服务。 }
+function LocalClients: Boolean;
+begin
+  Result := ApiSelected or HasApi or EventsSelected or HasEvents;
+end;
+
+{ 已安装的桥的设置里一个名单，逗号分隔。 }
+function BridgeConfigList(const Name: String): String;
+var
+  Config: String;
+  I: Integer;
+begin
+  Config := LoadJson(Opt.BridgeRoot + '\config.json');
+  Result := '';
+  I := 0;
+  while JsonText(Config, Name + '.' + IntToStr(I)) <> '' do begin
+    if I > 0 then Result := Result + ',';
+    Result := Result + JsonText(Config, Name + '.' + IntToStr(I));
+    I := I + 1;
+  end;
+end;
+
+{ U8 连接服务看到的本机地址。 }
+function LocalClient: String;
+begin
+  Result := PrefixClient(JsonText(LoadJson(Opt.BridgeRoot + '\config.json'), 'listenPrefix'));
+end;
+
+function LocalClientMissing: Boolean;
+begin
+  Result := LocalClientDenied(NewApi or NewEvents, BridgeSelected, BridgeConfigured, HasBridge, LocalClient, BridgeConfigList('allowedClients'));
+end;
+
+{ U8 连接服务允许访问的账套。Known 为 False 时名单不全，只供预填。 }
+function BridgeAccounts(var Known: Boolean): String;
+begin
+  Known := True;
+  if NewBridge then Result := Opt.Accounts
+  else if not RemoteBridge then Result := BridgeConfigList('allowedAccounts')
+  else if (Opt.ConnectFile <> '') and (ConnectAccounts <> '') then Result := ConnectAccounts
+  else begin
+    Known := False;
+    Result := Opt.Accounts;
+  end;
+end;
+
+{ 本机 API 服务的一项设置。 }
+function ApiSetting(const Name: String): String;
+var
+  Lines: TArrayOfString;
+  I: Integer;
+begin
+  Result := '';
+  LoadStringsFromFile(Opt.ApiRoot + '\config\api.env', Lines);
+  for I := 0 to GetArrayLength(Lines) - 1 do
+    if Pos(Name + '=', Lines[I]) = 1 then Result := TrimText(Copy(Lines[I], Length(Name) + 2, Length(Lines[I])));
+end;
+
+{ 本机的 API 服务已连接另一台计算机上的 U8 连接服务时，缺省用同一个连接。 }
+procedure UseApiConnection;
+begin
+  if HasBridge or not HasApi or (Opt.BridgeUrl <> '') or (Opt.ConnectFile <> '') then Exit;
+  Opt.BridgeUrl := ApiSetting('U8CO_BRIDGE_URL');
+  Opt.BridgeKeyFile := ApiSetting('U8CO_BRIDGE_SECRET_FILE');
 end;
 
 { 只与 U8 连接服务有关的检查，在不安装它的计算机上不显示。 }
@@ -211,6 +307,8 @@ procedure ApplyProbe;
 begin
   HasBridge := FindBridgeHere;
   HasApi := FileExists(Opt.ApiRoot + '\app\u8co-api-service.exe');
+  HasEvents := FileExists(Opt.EventsRoot + '\app\u8co-events-service.exe');
+  UseApiConnection;
   if Opt.U8Server = '' then Opt.U8Server := JsonText(Probe, 'u8_server');
   if Opt.U8Home = '' then Opt.U8Home := JsonText(Probe, 'u8_home');
   if Opt.BridgePort = '' then Opt.BridgePort := JsonText(Probe, 'port');
@@ -220,10 +318,12 @@ end;
 function CheckComponents: String;
 begin
   Result := '';
-  if not BridgeSelected and not ApiSelected and not HasBridge and not HasApi then
+  if not BridgeSelected and not HasBridge and not LocalClients then
     Result := '请至少选择一个服务。'
   else if ApiSelected and not ApiAvailable then
     Result := '本机的 Windows 版本不能运行 API 服务。请把它安装在另一台 Windows 计算机上，或使用 Docker。'
+  else if EventsSelected and not ApiAvailable then
+    Result := '本机的 Windows 版本不能运行事件推送服务。请把它安装在另一台 Windows 计算机上，或使用 Docker。'
   else if BridgeSelected and not U8Available then
     Result := '本机没有找到 U8。U8 连接服务须安装在 U8 应用服务器上。';
 end;
@@ -254,8 +354,8 @@ begin
   Result := '';
   Opt.BridgeClients := CommaList(Opt.BridgeClients);
   Opt.ApiClients := CommaList(Opt.ApiClients);
-  if NewBridge and not ApiSelected and not HasApi and (Opt.BridgeClients = '') then
-    Result := '请填写 API 服务所在计算机的 IP 地址。'
+  if NewBridge and not LocalClients and (Opt.BridgeClients = '') then
+    Result := '请填写 API 服务或事件推送服务所在计算机的 IP 地址。'
   else if NewApi and (Opt.ApiClients <> '') and (Opt.Pfx = '') then
     Result := '允许其他计算机访问时，请选择 HTTPS 证书。'
   else if NewApi and (Opt.Pfx <> '') and not FileExists(Opt.Pfx) then
@@ -285,6 +385,32 @@ begin
   if Opt.KeyAccounts = '' then Opt.KeyAccounts := 'all';
   if (Opt.KeyName <> '') and not KeyNameOk(Opt.KeyName) then
     Result := '密钥名称必须以字母开头，只含字母、数字、下划线、连字符，最多 63 个字符。';
+end;
+
+{ 推送地址的格式由脚本校验。 }
+function CheckEventsOptions: String;
+var
+  Accounts, Doc: String;
+  Port: Integer;
+  Known: Boolean;
+begin
+  Result := '';
+  if not NewEvents then Exit;
+  Port := StrToIntDef(Opt.EventsPort, 0);
+  Accounts := BridgeAccounts(Known);
+  if (Opt.EventsPort <> '') and ((Port < 1) or (Port > 65535)) then Result := '状态检查的端口须为 1 到 65535。'
+  else if WizardSilent then begin
+    if Opt.EventsSettingsFile = '' then Result := '安装事件推送服务须用 EVENTSSETTINGSFILE 指定推送设置文件。'
+    else if not FileExists(Opt.EventsSettingsFile) then Result := '找不到推送设置文件：' + Opt.EventsSettingsFile
+    else begin
+      Doc := LoadJson(Opt.EventsSettingsFile);
+      Accounts := ListWithout(SettingsAccounts(Doc), Accounts);
+      if not HasAccountList(Doc) then Result := '推送设置文件不是有效的 JSON，或其中的 accounts 不是数组。'
+      else if Known and (Accounts <> '') then Result := '推送设置文件中的账套不在 U8 连接服务允许访问的账套中：' + Accounts;
+    end;
+  end
+  else if Opt.PushUrl = '' then Result := '请填写推送地址。'
+  else Result := PushRowsProblem(Accounts, Known);
 end;
 
 function CheckValues: String;

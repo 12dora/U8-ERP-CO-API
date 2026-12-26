@@ -185,7 +185,7 @@ begin
   List := WizardForm.ComponentsList;
   WizardForm.TypesCombo.Visible := False;
   List.Top := WizardForm.TypesCombo.Top;
-  List.Height := ScaleY(84);
+  List.Height := ScaleY(106);
   BuildU8HomeRow(List.Top + List.Height + ScaleY(GapField));
   ComponentNote := ComponentText(List.Top + List.Height + ScaleY(GapField), ScaleY(80));
 end;
@@ -269,11 +269,12 @@ begin
   SetComponent(0, HasBridge, U8Available);
   if Ticked then WizardForm.ComponentsList.Checked[0] := True;
   SetComponent(1, HasApi, ApiAvailable);
-  SetComponent(2, FileExists(WizardDirValue + '\manager\u8co-manager.exe'), True);
+  SetComponent(2, HasEvents, ApiAvailable);
+  SetComponent(3, FileExists(WizardDirValue + '\manager\u8co-manager.exe'), True);
   RefreshU8Home;
   Note := '';
   if not HasApi and not ApiAvailable then
-    Note := '本机的 Windows 版本不能运行 API 服务。请把它安装在另一台 Windows 计算机上，或使用 Docker。';
+    Note := '本机的 Windows 版本不能运行 API 服务和事件推送服务。请把它们安装在另一台 Windows 计算机上，或使用 Docker。';
   ComponentNote.Caption := Note;
   PlaceComponentNote;
 end;
@@ -397,7 +398,7 @@ procedure BuildRemotePage;
 var
   Top: Integer;
 begin
-  RemotePage := CreateCustomPage(CheckPage.ID, '连接 U8 连接服务', '本机的 API 服务需要连接另一台计算机上的 U8 连接服务。');
+  RemotePage := CreateCustomPage(CheckPage.ID, '连接 U8 连接服务', '本机的服务需要连接另一台计算机上的 U8 连接服务。');
   Top := 0;
   ConnectRadio := AddRadio(RemotePage, Top, '使用连接文件（在 U8 连接服务所在的计算机上导出）', Opt.BridgeUrl = '');
   ConnectRadio.OnClick := @RemoteClick;
@@ -413,6 +414,15 @@ begin
   BridgeKeyEdit.Text := Opt.BridgeKeyFile;
   BridgeKeyButton := AddBrowse(RemotePage, BridgeKeyEdit, @BrowseBridgeKey);
   RemoteClick(nil);
+end;
+
+{ 本机的 API 服务已有连接时预先填好。 }
+procedure ShowRemotePage;
+begin
+  if (Opt.BridgeUrl = '') or (BridgeUrlEdit.Text <> '') or (ConnectEdit.Text <> '') then Exit;
+  BridgeUrlEdit.Text := Opt.BridgeUrl;
+  BridgeKeyEdit.Text := Opt.BridgeKeyFile;
+  ManualRadio.Checked := True;
 end;
 
 procedure BuildU8Page;
@@ -455,13 +465,17 @@ end;
 procedure BuildAccessPage;
 var
   Top, Variant: Integer;
+  Text: String;
 begin
   Variant := 1;
-  if NewApi then Variant := 2;
+  if NewApi then Variant := 2
+  else if LocalClients then Variant := 3;
   if not NeedRebuild(AccessPage, AccessVariant, Variant) then Exit;
   Top := 0;
   if not NewApi then begin
-    BridgeClientsEdit := AddEdit(AccessPage, 0, Top, 'API 服务所在计算机的 IP 地址（多个用逗号分隔）', False);
+    Text := 'API 服务或事件推送服务所在计算机的 IP 地址（多个用逗号分隔）';
+    if LocalClients then Text := '还要访问 U8 连接服务的其他计算机的 IP 地址（多个用逗号分隔，没有时留空）';
+    BridgeClientsEdit := AddEdit(AccessPage, 0, Top, Text, False);
     BridgeClientsEdit.Text := Opt.BridgeClients;
     Exit;
   end;
@@ -522,6 +536,7 @@ begin
   U8Page := CreateCustomPage(RemotePage.ID, 'U8 与账套', '指定要连接的 U8 和允许访问的账套。');
   AccessPage := CreateCustomPage(U8Page.ID, '访问范围', '指定哪些计算机可以访问本机的服务。');
   BuildKeyPage;
+  BuildEventsPage(KeyPage.ID);
 end;
 
 { ---- 各页「下一步」：把控件的值放进 Opt，再检查 ---- }
@@ -628,6 +643,7 @@ begin
   Result := '安装内容' + NewLine;
   if BridgeSelected then Result := Result + Space + 'U8 连接服务：' + KeepText(NewBridge) + NewLine;
   if ApiSelected then Result := Result + Space + 'API 服务：' + KeepText(NewApi) + NewLine;
+  if EventsSelected then Result := Result + Space + '事件推送服务：' + KeepText(NewEvents) + NewLine;
   if WizardIsComponentSelected('manager') then Result := Result + Space + '管理工具' + NewLine;
   if NewBridge then Result := Result + NewLine + 'U8 应用服务器' + NewLine + Space + Opt.U8Server + NewLine;
   if RemoteBridge then Result := Result + NewLine + 'U8 连接服务的地址' + NewLine + Space + Opt.BridgeUrl + NewLine;
@@ -640,4 +656,7 @@ begin
   end;
   if NewApi and (Opt.KeyName <> '') then
     Result := Result + NewLine + '调用方密钥' + NewLine + Space + Opt.KeyName + '（' + PermissionText + '）' + NewLine;
+  if NewEvents then
+    Result := Result + NewLine + '事件推送' + NewLine + Space + '推送地址：' + PublicUrl(Opt.PushUrl) + NewLine +
+      Space + '账套：' + PushedAccounts + NewLine;
 end;

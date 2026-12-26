@@ -5,13 +5,29 @@ type
     Service, BridgeRoot, ApiRoot, BridgePort, ApiPort, U8Home: String;
     U8Server, BridgeUrl, BridgeKeyFile, ConnectFile, ConnectPassword, ConnectPasswordFile, Accounts, WritableAccounts: String;
     BridgeClients, ApiClients, Pfx, PfxPassword, PfxPasswordFile: String;
+    EventsRoot, EventsPort, PushUrl, EventsSettingsFile: String;
+    AllowLocal: Boolean;
     KeyName, KeyPermissions, KeyAccounts, KeyOutFile: String;
   end;
 
 const
   ParamNames = ',SERVICE,BRIDGEROOT,APIROOT,BRIDGEPORT,APIPORT,U8HOME,U8SERVER,BRIDGEURL,BRIDGEKEYFILE,CONNECTFILE,CONNECTPASSWORDFILE,' +
-    'ACCOUNTS,WRITABLEACCOUNTS,BRIDGECLIENTS,APICLIENTS,PFX,PFXPASSWORDFILE,KEYNAME,KEYPERMISSIONS,KEYACCOUNTS,KEYOUTFILE,';
+    'ACCOUNTS,WRITABLEACCOUNTS,BRIDGECLIENTS,APICLIENTS,PFX,PFXPASSWORDFILE,KEYNAME,KEYPERMISSIONS,KEYACCOUNTS,KEYOUTFILE,' +
+    'EVENTSROOT,EVENTSPORT,PUSHURL,EVENTSSETTINGSFILE,ALLOWLOCAL,';
   DefaultService = 'u8co';
+  { 与各安装脚本的缺省端口相同。 }
+  DefaultBridgePort = 18089;
+  DefaultApiPort = 18090;
+  DefaultEventsPort = 8090;
+
+type
+  { 一项服务的运行目录和端口。Fresh：这次首次安装。 }
+  TServicePlace = record
+    Name, Root: String;
+    Port: Integer;
+    Fresh: Boolean;
+  end;
+  TServicePlaces = array of TServicePlace;
 
 var
   Opt: TOptions;
@@ -126,17 +142,65 @@ begin
   Result := Opt.Service + '-api';
 end;
 
-{ 重复安装时沿用上次的目录。 }
+function EventsService: String;
+begin
+  Result := Opt.Service + '-events';
+end;
+
+{ 管理工具按服务名选中这一套安装。 }
+function GetManagerParams(Unused: String): String;
+begin
+  Result := '--installation ' + Opt.Service;
+end;
+
+{ 装过的服务沿用上次的目录；没有装过的以参数为准。Kind 是上次安装记录里的名称。 }
+function ServiceRoot(const Kind, Default: String): String;
+begin
+  Result := GetPreviousData(Kind + 'Root', Default);
+  if GetPreviousData(Kind, '') <> '1' then Result := Param(Uppercase(Kind) + 'ROOT', Result);
+  Result := RemoveBackslash(Result);
+end;
+
+function Overlap(const A, B: String): Boolean;
+var
+  First, Second: String;
+begin
+  First := AddBackslash(AnsiUppercase(ExpandFileName(A)));
+  Second := AddBackslash(AnsiUppercase(ExpandFileName(B)));
+  Result := (Pos(First, Second) = 1) or (Pos(Second, First) = 1);
+end;
+
+{ 首次安装的服务，目录不能与另外两项相同或互相包含，端口不能与同时首次安装的相同。端口 0 表示还没有填写。返回错误说明。 }
+function PlacesProblem(const Places: TServicePlaces): String;
+var
+  I, J: Integer;
+begin
+  Result := '';
+  for I := 0 to GetArrayLength(Places) - 1 do
+    for J := 0 to GetArrayLength(Places) - 1 do begin
+      if (I = J) or not Places[I].Fresh or (Result <> '') then Continue;
+      if Overlap(Places[I].Root, Places[J].Root) then
+        Result := Format('%s与%s的运行目录相同或互相包含：%s，%s。请分别指定。', [Places[I].Name, Places[J].Name, Places[I].Root, Places[J].Root])
+      else if Places[J].Fresh and (Places[I].Port <> 0) and (Places[I].Port = Places[J].Port) then
+        Result := Format('%s与%s的端口相同：%d。请分别指定。', [Places[I].Name, Places[J].Name, Places[I].Port]);
+    end;
+end;
+
 procedure LoadOptions;
 var
-  Data, ApiName: String;
+  Data, ApiName, EventsName: String;
 begin
   Opt.Service := Param('SERVICE', DefaultService);
   ApiName := Opt.Service + '-api';
-  if ServiceSuffix('') = '' then ApiName := 'api';
+  EventsName := Opt.Service + '-events';
+  if ServiceSuffix('') = '' then begin
+    ApiName := 'api';
+    EventsName := 'events';
+  end;
   Data := ExpandConstant('{commonappdata}\U8Co\');
-  Opt.BridgeRoot := RemoveBackslash(GetPreviousData('BridgeRoot', Param('BRIDGEROOT', Data + Opt.Service)));
-  Opt.ApiRoot := RemoveBackslash(GetPreviousData('ApiRoot', Param('APIROOT', Data + ApiName)));
+  Opt.BridgeRoot := ServiceRoot('Bridge', Data + Opt.Service);
+  Opt.ApiRoot := ServiceRoot('Api', Data + ApiName);
+  Opt.EventsRoot := ServiceRoot('Events', Data + EventsName);
   Opt.BridgePort := Param('BRIDGEPORT', '');
   Opt.ApiPort := Param('APIPORT', '');
   Opt.U8Home := Param('U8HOME', '');
@@ -151,6 +215,12 @@ begin
   Opt.ApiClients := Param('APICLIENTS', '');
   Opt.Pfx := Param('PFX', '');
   Opt.PfxPasswordFile := Param('PFXPASSWORDFILE', '');
+  Opt.EventsPort := Param('EVENTSPORT', '');
+  Opt.PushUrl := Param('PUSHURL', '');
+  Opt.AllowLocal := Param('ALLOWLOCAL', '') = '1';
+  { 有界面时操作员和口令在页面填写，设置文件只用于无人值守。 }
+  Opt.EventsSettingsFile := '';
+  if WizardSilent then Opt.EventsSettingsFile := Param('EVENTSSETTINGSFILE', '');
   Opt.KeyName := Param('KEYNAME', '');
   Opt.KeyPermissions := Param('KEYPERMISSIONS', 'read');
   Opt.KeyAccounts := Param('KEYACCOUNTS', 'all');
@@ -162,6 +232,7 @@ begin
   SetPreviousData(Key, 'Service', Opt.Service);
   SetPreviousData(Key, 'BridgeRoot', Opt.BridgeRoot);
   SetPreviousData(Key, 'ApiRoot', Opt.ApiRoot);
+  SetPreviousData(Key, 'EventsRoot', Opt.EventsRoot);
 end;
 
 { 以逗号、空白、顿号、分号分隔的名单，整理成只用逗号分隔。 }

@@ -10,6 +10,29 @@ begin
   if P > 0 then Result := JsonText(Copy(Config, P, Length(Config)), 'u8Home');
 end;
 
+{ 桥看到的本机地址：监听地址写的是某个 IP 时为它，否则为 127.0.0.1。 }
+function PrefixClient(const Prefix: String): String;
+var
+  I: Integer;
+  Host: String;
+begin
+  Result := '127.0.0.1';
+  Host := Copy(Prefix, Pos('://', Prefix) + 3, Length(Prefix));
+  Host := Copy(Host, 1, Pos(':', Host + ':') - 1);
+  for I := 1 to Length(Host) do
+    if Pos(Copy(Host, I, 1), '0123456789.') = 0 then Exit;
+  if Host <> '' then Result := Host;
+end;
+
+{ 首次安装的 API 服务或事件推送服务（NewClient）要访问本机的桥，而沿用的设置不允许本机。
+  桥在这次安装时看它的设置是不是保留下来的：卸载后保留设置再安装时，服务还没有登记。不在这次安装时看服务有没有登记。 }
+function LocalClientDenied(NewClient, Selected, Kept, Registered: Boolean; const Client, Allowed: String): Boolean;
+begin
+  Result := Registered;
+  if Selected then Result := Kept;
+  Result := Result and NewClient and not InList(Client, Allowed);
+end;
+
 { 检查结果只属于检查时的目录：目录框的内容改过以后不算找到 U8。 }
 function U8Usable(const Json, Field, Checked: String): Boolean;
 begin

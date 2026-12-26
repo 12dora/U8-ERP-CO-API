@@ -8,6 +8,7 @@ const
   UptoAccounts = 2;
   UptoAccess = 3;
   UptoKey = 4;
+  UptoEvents = 5;
 
 type
   TOutcome = record
@@ -16,9 +17,9 @@ type
   end;
 
 var
-  BridgeOutcome, ApiOutcome: TOutcome;
-  KeyToken, KeyProblem, Notes: String;
-  ApiIsNew: Boolean;
+  BridgeOutcome, ApiOutcome, EventsOutcome: TOutcome;
+  PushSecret, KeyToken, KeyProblem, Notes: String;
+  ApiIsNew, EventsIsNew: Boolean;
 
 procedure ShowStep(const Text: String);
 begin
@@ -57,11 +58,11 @@ begin
     Arg('Root', Opt.ApiRoot) + Arg('ServiceName', ApiService) + Params);
 end;
 
-{ 本机的 API 服务从 127.0.0.1 访问；API 服务在另一台计算机时只放行填写的地址。 }
+{ 本机的服务从 127.0.0.1 访问；都在另一台计算机时只放行填写的地址。 }
 function BridgeClientList: String;
 begin
   Result := Opt.BridgeClients;
-  if (ApiSelected or HasApi or (Result = '')) and not InList('127.0.0.1', Result) then begin
+  if (LocalClients or (Result = '')) and not InList('127.0.0.1', Result) then begin
     if Result <> '' then Result := ',' + Result;
     Result := '127.0.0.1' + Result;
   end;
@@ -111,27 +112,16 @@ begin
   Finish(BridgeOutcome, R);
 end;
 
-{ 已有的 U8 连接服务原来只供其他计算机使用时，把本机加进允许的来源。 }
+{ 已有的 U8 连接服务原来只供其他计算机使用时，把本机加进允许的来源。开始安装前已经确认过。 }
 function AllowLocalApi: TToolResult;
 var
-  Lines: TArrayOfString;
-  Config, Clients, Item: String;
-  I: Integer;
+  Clients: String;
 begin
   Result.Ok := True;
-  if not NewApi or NewBridge or not HasBridge then Exit;
-  Config := '';
-  LoadStringsFromFile(Opt.BridgeRoot + '\config.json', Lines);
-  for I := 0 to GetArrayLength(Lines) - 1 do Config := Config + Lines[I] + ' ';
-  Clients := '127.0.0.1';
-  I := 0;
-  while True do begin
-    Item := JsonText(Config, 'allowedClients.' + IntToStr(I));
-    if Item = '127.0.0.1' then Exit;
-    if Item = '' then Break;
-    Clients := Clients + ',' + Item;
-    I := I + 1;
-  end;
+  if not LocalClientMissing then Exit;
+  Clients := BridgeConfigList('allowedClients');
+  if Clients <> '' then Clients := ',' + Clients;
+  Clients := LocalClient + Clients;
   ShowStep('正在允许本机访问 U8 连接服务…');
   Result := SetAccess(Arg('BridgeClients', Clients));
 end;
@@ -181,7 +171,6 @@ begin
   finally
     Opt.PfxPassword := '';
     if PasswordFile <> '' then DeleteFile(PasswordFile);
-    if (Opt.ConnectFile <> '') and (Opt.BridgeKeyFile <> '') then DeleteFile(Opt.BridgeKeyFile);
   end;
 end;
 
@@ -221,23 +210,61 @@ begin
   Finish(ApiOutcome, R);
 end;
 
+{ 登录不成功不妨碍安装：可能只是 U8 暂时不能登录，口令以后也能改。 }
+procedure NoteLoginProblems;
+begin
+  if not EventsIsNew then Exit;
+  if not LoginsTested then begin
+    ShowStep('正在用填写的操作员测试登录…');
+    TestLogins;
+  end;
+  if LoginFailures = '' then Exit;
+  Log('事件推送的操作员没有登录成功：' + LoginFailures);
+  Notes := Notes + '事件推送的操作员没有登录成功，请在管理工具中修改：' + #10 + LoginFailures;
+end;
+
+procedure InstallEvents;
+var
+  R: TToolResult;
+  Extra: String;
+begin
+  EventsOutcome.Planned := True;
+  EventsIsNew := NewEvents;
+  if BridgeOutcome.Planned and not BridgeOutcome.Done and EventsIsNew then begin
+    EventsOutcome.Text := '未安装：须先完成 U8 连接服务的安装。';
+    Exit;
+  end;
+  NoteLoginProblems;
+  ShowStep('正在安装事件推送服务，可能需要几分钟…');
+  Extra := '';
+  if Opt.AllowLocal then Extra := ' -AllowLocalClient';
+  R := RunInstallEvents(ExpandConstant('{app}\api\windows\install-events.ps1'), Extra);
+  if R.Ok then begin
+    AddWarnings(R.Json);
+    PushSecret := JsonText(R.Json, 'push_secret');
+  end;
+  Finish(EventsOutcome, R);
+end;
+
 procedure RunSteps;
 begin
   try
     if BridgeSelected then InstallBridge;
     if ApiSelected then InstallApi;
+    if EventsSelected then InstallEvents;
   except
     { 复制已完成，意外错误同样在结果页说明，不让安装程序中断。 }
     Notes := Notes + GetExceptionMessage + #10;
     Log('意外错误：' + GetExceptionMessage);
   end;
+  DropConnectionKey;
   WizardForm.ProgressGauge.Style := npbstNormal;
 end;
 
 function StepsFailed: Boolean;
 begin
   Result := (BridgeOutcome.Planned and not BridgeOutcome.Done) or (ApiOutcome.Planned and not ApiOutcome.Done)
-    or (ApiSelected and not ApiOutcome.Planned);
+    or (ApiSelected and not ApiOutcome.Planned) or (EventsSelected and not EventsOutcome.Done);
 end;
 
 function StepsExitCode: Integer;

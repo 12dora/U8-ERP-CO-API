@@ -26,7 +26,7 @@ trap cleanup EXIT
 mkdir -p "$work/fb"
 reset_data() {
   rm -rf "$work/preview"
-  mkdir -p "$work/preview/bridge-root" "$work/preview/api/config" "$work/preview/api/app"
+  mkdir -p "$work/preview/bridge-root" "$work/preview/api/config" "$work/preview/api/app" "$work/preview/events/app" "$work/preview/events/config"
   cp "$here"/samples/*.json "$work/preview/"
   cp "$here/samples/probe-host-u8folder-checked.json" "$work/preview/probe-host-problems.json"
   cp "$here/samples/probe-host-u8folder.json" "$work/preview/probe-host-edited.json"
@@ -38,6 +38,7 @@ reset_data() {
 mark_installed() {
   printf '{"allowedClients":["127.0.0.1"]}' >"$work/preview/bridge-root/config.json"
   touch "$work/preview/api/config/api.env" "$work/preview/api/app/u8co-api-service.exe"
+  touch "$work/preview/events/config/config.json" "$work/preview/events/app/u8co-events-service.exe"
 }
 chmod -R a+rwX "$work"
 Xvfb "$display" -screen 0 1400x1000x24 -fbdir "$work/fb" -ac -nolisten tcp >/dev/null 2>&1 &
@@ -86,14 +87,14 @@ scene() {
   local scale="$1" name="$2"
   shift 2
   docker exec -d "$box" wine /bin-setup/U8-ERP-CO-API-setup-0.0.1.exe '/PREVIEWDIR=Z:\preview' "/SCENE=$name" \
-    '/BRIDGEROOT=Z:\preview\bridge-root' '/APIROOT=Z:\preview\api' "$@"
+    '/BRIDGEROOT=Z:\preview\bridge-root' '/APIROOT=Z:\preview\api' '/EVENTSROOT=Z:\preview\events' "$@"
   sleep 3
   capture "$name-$scale" 'U8-ERP-CO-API-setup'
 }
 
 for scale in "${scales[@]}"; do
   start_box "$scale"
-  scene "$scale" full /ACCOUNTS=801,802 /WRITABLEACCOUNTS=802 /APICLIENTS=192.0.2.10 '/PFX=Z:\preview\example.pfx' /KEYNAME=app-a
+  scene "$scale" full /COMPONENTS=bridge,api,events,manager /PUSHURL=https://receiver.example.com/u8co-events /ACCOUNTS=801,802 /WRITABLEACCOUNTS=802 /APICLIENTS=192.0.2.10 '/PFX=Z:\preview\example.pfx' /KEYNAME=app-a
   mark_installed
   scene "$scale" update
   docker exec -d "$box" sh -c 'wine "$HOME/.wine/drive_c/Program Files/U8-ERP-CO-API/unins000.exe" "/PREVIEWDIR=Z:\preview"'
@@ -103,6 +104,10 @@ for scale in "${scales[@]}"; do
   scene "$scale" bridge /COMPONENTS=bridge,manager /ACCOUNTS=801 /BRIDGECLIENTS=192.0.2.20
   start_box "$scale"
   scene "$scale" remote /COMPONENTS=api,manager '/CONNECTFILE=Z:\preview\example.u8co-connect' /KEYNAME=app-a
+  # 只装事件推送服务；账套多于一页显示的行数。
+  start_box "$scale"
+  scene "$scale" events /COMPONENTS=events,manager '/PUSHURL=https://receiver.example.com/u8co-events?key=example' /EVENTSPORT=8091 \
+    /ACCOUNTS=801,802,803,998,999 /BRIDGEURL=http://192.0.2.10:18089/u8co '/BRIDGEKEYFILE=Z:\preview\example.pfx'
   start_box "$scale"
   scene "$scale" failed /ACCOUNTS=801 /KEYNAME=app-a
   start_box "$scale"

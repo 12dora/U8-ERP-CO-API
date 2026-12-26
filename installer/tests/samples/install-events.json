@@ -1,0 +1,10 @@
+{
+ "ok": true,
+ "action": "install-events",
+ "service": "u8co-events",
+ "version": "0.0.1",
+ "health_url": "http://127.0.0.1:8090/healthz",
+ "local_client": "allowed",
+ "push_secret": "whsec_RVhBTVBMRUVYQU1QTEVFWEFNUExFRVhBTVBMRUU9",
+ "warnings": []
+}

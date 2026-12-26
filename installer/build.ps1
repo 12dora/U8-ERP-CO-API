@@ -72,7 +72,7 @@ function New-Kit([string]$Kit) {
     Copy-Scripts (Join-Path $repo "co") (Join-Path $Kit "co") @("Version.ps1")
     Copy-Scripts (Join-Path $repo "co\bridge") (Join-Path $Kit "co\bridge") @("build.ps1", "test-instance.ps1")
     Copy-Scripts (Join-Path $repo "api\windows") (Join-Path $Kit "api\windows") @("build-payload.ps1", "PayloadCommon.ps1", "test-connection-file.ps1")
-    foreach ($name in @("remove-data.ps1", "read-connection.ps1")) { Copy-Into (Join-Path $here $name) (Join-Path $Kit "installer") }
+    foreach ($name in @("remove-data.ps1", "read-connection.ps1", "check-logins.ps1")) { Copy-Into (Join-Path $here $name) (Join-Path $Kit "installer") }
     Assert-File (Join-Path $Kit "api\windows\ConnectionFile.ps1") "安装程序用它读取连接文件。"
     Copy-Payload (Get-Default $ApiDir "api\windows\out\payload") (Join-Path $Kit "api\windows\out\payload")
     Copy-Into (Join-Path $repo "LICENSE") $Kit "LICENSE.txt"

@@ -131,3 +131,15 @@ function JsonTrue(const Json, Path: String): Boolean;
 begin
   Result := JsonRaw(Json, Path) = 'true';
 end;
+
+{ 文件里的 JSON，各行接成一行。读不了时为空串。 }
+function LoadJson(const Path: String): String;
+var
+  Lines: TArrayOfString;
+  I: Integer;
+begin
+  Result := '';
+  LoadStringsFromFile(Path, Lines);
+  for I := 0 to GetArrayLength(Lines) - 1 do Result := Result + Lines[I] + ' ';
+  Result := TrimText(Result);
+end;

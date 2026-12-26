@@ -16,6 +16,7 @@ Name: "zh"; MessagesFile: "..\ChineseSimplified.isl"
 [Code]
 #include "..\code\json.iss"
 #include "..\code\options.iss"
+#include "..\code\push-accounts.iss"
 #include "..\code\tools.iss"
 #include "..\code\probe.iss"
 
@@ -121,6 +122,14 @@ begin
   Found := '{"u8_home":"D:\\U8SOFT"}';
   Equal('检查过的目录', YesNo(U8Usable(Found, 'D:\U8SOFT', 'D:\U8SOFT')), 'yes');
   Equal('目录改过', YesNo(U8Usable(Found, 'D:\Other', 'D:\U8SOFT')), 'no');
+  Equal('桥看到的本机地址', PrefixClient('http://+:18089/u8co/') + PrefixClient('http://192.0.2.10:18089/u8co/') + PrefixClient('http://localhost:18089/') + PrefixClient(''),
+    '127.0.0.1192.0.2.10127.0.0.1127.0.0.1');
+  Equal('已安装的桥不允许本机', YesNo(LocalClientDenied(True, False, True, True, '127.0.0.1', '192.0.2.20')), 'yes');
+  Equal('重新安装的桥沿用设置，不允许本机', YesNo(LocalClientDenied(True, True, True, False, '127.0.0.1', '192.0.2.20')), 'yes');
+  Equal('重新安装的桥沿用设置，允许本机', YesNo(LocalClientDenied(True, True, True, False, '127.0.0.1', '192.0.2.20,127.0.0.1')), 'no');
+  Equal('首次安装的桥不用确认', YesNo(LocalClientDenied(True, True, False, False, '127.0.0.1', '')), 'no');
+  Equal('桥不在本机', YesNo(LocalClientDenied(True, False, False, False, '127.0.0.1', '')), 'no');
+  Equal('没有新装的服务', YesNo(LocalClientDenied(False, True, True, True, '127.0.0.1', '')), 'no');
   Equal('没有认出', YesNo(U8Usable('{"u8_home":null}', '', '')), 'no');
   Restore := False;
   Equal('没有 U8 时不勾', YesNo(BridgeTick(True, False, Restore)), 'no');
@@ -128,6 +137,92 @@ begin
   Equal('找到后恢复', YesNo(BridgeTick(False, True, Restore)), 'yes');
   Equal('取消后不再恢复', YesNo(BridgeTick(False, True, Restore)), 'no');
   Equal('本来没勾不代勾', YesNo(BridgeTick(False, False, Restore)) + YesNo(BridgeTick(False, True, Restore)), 'nono');
+end;
+
+procedure SetPushRow(Index: Integer; const Acc, Operator, Password: String);
+begin
+  PushRows[Index].Acc := Acc;
+  PushRows[Index].Operator := Operator;
+  PushRows[Index].Password := Password;
+end;
+
+procedure TestPushRows;
+begin
+  SyncPushRows('');
+  Equal('没有账套时留一行', IntToStr(GetArrayLength(PushRows)), '1');
+  Equal('一行都没填', PushRowsProblem('', False), '请至少填写一个账套的操作员和口令。');
+  SyncPushRows('801,802,803');
+  Equal('每个账套一行', IntToStr(GetArrayLength(PushRows)) + PushRows[2].Acc, '3803');
+  SetPushRow(1, '802', 'op001', '');
+  Equal('缺口令', PushRowsProblem('801,802,803', True), '请填写账套 802 的口令。');
+  SetPushRow(1, '802', '', 'x');
+  Equal('缺操作员', PushRowsProblem('801,802,803', True), '请填写账套 802 的操作员。');
+  SetPushRow(1, '802', 'op001', 'x');
+  Equal('空着的行不推送', PushRowsProblem('801,802,803', True) + PushedAccounts, '802');
+  Equal('不在名单中', PushRowsProblem('801', True), '账套 802 不在 U8 连接服务允许访问的账套中。');
+  Equal('名单未知时不核对', PushRowsProblem('801', False), '');
+  SyncPushRows('801,803');
+  Equal('名单改变后保留填过的行', PushRows[0].Acc + PushRows[0].Password + PushRows[1].Acc + PushRows[2].Acc, '802x801803');
+  SetPushRow(1, '802', 'op002', 'y');
+  Equal('账套重复', PushRowsProblem('', False), '账套 802 填写了两次。');
+  SetPushRow(1, '', 'op002', 'y');
+  Equal('缺账套', PushRowsProblem('', False), '第 2 行没有填写账套。');
+end;
+
+procedure TestPushSettings;
+var
+  S: String;
+begin
+  SyncPushRows('');
+  SetArrayLength(PushRows, 0);
+  AddPushRow('801', 'op001', '口"令\ 1');
+  AddPushRow('802', '', '');
+  AddPushRow('803', 'op002', 'y');
+  S := PushSettings('https://receiver.example.com/a?b="c"');
+  Equal('推送地址', JsonText(S, 'push_url'), 'https://receiver.example.com/a?b="c"');
+  Equal('口令原样写入', JsonText(S, 'accounts.0.password'), '口"令\ 1');
+  Equal('账套', JsonText(S, 'accounts.1.acc') + JsonText(S, 'accounts.1.operator'), '803op002');
+  Equal('没有多余的账套', JsonRaw(S, 'accounts.2'), '');
+  Equal('只含 ASCII', JsonString('口"'), '"\u53E3\u0022"');
+  Equal('不显示路径', PublicUrl(Param('PUSHURL', '')), 'https://receiver.example.com/…');
+  Equal('不显示问号之后', PublicUrl('http://192.0.2.20:8443?key=example'), 'http://192.0.2.20:8443/…');
+  Equal('设置文件中的账套', SettingsAccounts('{"accounts":[{"acc":"801"},{"operator":"op001","acc":"802"}]}'), '801,802');
+  Equal('设置文件没有账套', SettingsAccounts('{"push_url":"x"}') + SettingsAccounts('错误'), '');
+  Equal('账套是数组', YesNo(HasAccountList('{"accounts" : [ {"acc":"801"} ]}')), 'yes');
+  Equal('账套是单个对象', YesNo(HasAccountList('{"accounts":{"acc":"802"}}')), 'no');
+  Equal('账套是文本', YesNo(HasAccountList('{"accounts":"[802]"}')), 'no');
+  Equal('没有账套或不是 JSON', YesNo(HasAccountList('{}')) + YesNo(HasAccountList('错误')), 'nono');
+  S := WithPushUrl('{"accounts":[{"acc":"801"}]}', 'https://receiver.example.com/a?b="c"');
+  Equal('合并推送地址', JsonText(S, 'push_url') + JsonText(S, 'accounts.0.acc'), 'https://receiver.example.com/a?b="c"801');
+  Equal('以文件中的地址为准', WithPushUrl('{"push_url":"x"}', 'y') + WithPushUrl('{}', '') + WithPushUrl('错误', 'y'), '{"push_url":"x"}{}错误');
+  Equal('读设置文件', JsonText(LoadJson(ExpandConstant('{param:PUSHFILE}')), 'accounts.0.password'), '口令 1');
+end;
+
+function Places(const ApiRoot, EventsRoot: String; ApiPort, EventsPort: Integer; ApiFresh, EventsFresh: Boolean): String;
+var
+  List: TServicePlaces;
+begin
+  SetArrayLength(List, 2);
+  List[0].Name := 'A';
+  List[0].Root := ApiRoot;
+  List[0].Port := ApiPort;
+  List[0].Fresh := ApiFresh;
+  List[1].Name := 'B';
+  List[1].Root := EventsRoot;
+  List[1].Port := EventsPort;
+  List[1].Fresh := EventsFresh;
+  Result := Copy(PlacesProblem(List), 1, 7);
+end;
+
+procedure TestPlaces;
+begin
+  Equal('目录和端口都不同', Places('C:\a\x', 'C:\a\xy', 1, 2, True, True), '');
+  Equal('目录相同', Places('C:\a\X', 'c:\A\x\', 1, 2, False, True), 'B与A的运行目');
+  Equal('在另一个目录里面', Places('C:\a', 'C:\a\x', 1, 2, True, False), 'A与B的运行目');
+  Equal('写法不同的同一目录', YesNo(Overlap('C:\a\..\b', 'C:\b')), 'yes');
+  Equal('都已安装时不核对', Places('C:\a', 'C:\a', 1, 1, False, False), '');
+  Equal('端口相同', Places('C:\a', 'C:\b', 3, 3, True, True), 'A与B的端口相');
+  Equal('端口还没有填写', Places('C:\a', 'C:\b', 0, 0, True, True), '');
 end;
 
 function InitializeSetup: Boolean;
@@ -139,6 +234,9 @@ begin
     TestTools;
     TestProbe;
     TestU8Folder;
+    TestPushRows;
+    TestPushSettings;
+    TestPlaces;
   except
     Equal('意外错误', GetExceptionMessage, '');
   end;

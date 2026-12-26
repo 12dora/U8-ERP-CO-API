@@ -17,7 +17,7 @@ stub() {
 }
 for name in co/bridge/out/u8co-bridge.exe co/bridge/out/u8co-bridge.exe.config co/InstallCommon.ps1 co/bridge/install.ps1 \
   api/windows/install-api.ps1 api/windows/ConnectionFile.ps1 api/windows/out/payload/SHA256SUMS \
-  manager/u8co-manager.exe installer/remove-data.ps1 installer/read-connection.ps1 NOTICE.txt THIRD-PARTY-NOTICES.txt; do
+  manager/u8co-manager.exe installer/remove-data.ps1 installer/read-connection.ps1 installer/check-logins.ps1 NOTICE.txt THIRD-PARTY-NOTICES.txt; do
   stub "$name"
 done
 cp "$repo/LICENSE" "$work/kit/LICENSE.txt"

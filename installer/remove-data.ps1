@@ -3,11 +3,11 @@
 # 由卸载程序调用；服务还在时拒绝执行。
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][ValidateSet("Bridge", "Api")][string]$Kind,
+    [Parameter(Mandatory = $true)][ValidateSet("Bridge", "Api", "Events")][string]$Kind,
     # 运行目录，与安装时相同。
     [Parameter(Mandatory = $true)][string]$Root,
     [Parameter(Mandatory = $true)][string]$ServiceName,
-    # 设置、调用方密钥、连接密钥、证书和运行状态。
+    # 设置、调用方密钥、连接密钥、证书和运行状态（含事件推送的进度）。
     [switch]$Config,
     # 日志、操作审计和统计。
     [switch]$Logs,
@@ -26,10 +26,13 @@ $ConfigNames = @{
     Bridge = @("config.json", "secret.hex", "sql.json", "account-ops.hex", "write-quota.json",
         "sql.json.lock", "write-policy.json", "write-policy.json.prev", "write-policy.json.lock", "idem", "account-jobs", "compat", "bin", "backup")
     Api    = @("config", "keys", "backup")
+    # data 里是推送进度，不是日志：随设置一起删。
+    Events = @("config", "data", "backup")
 }
 $LogNames = @{
     Bridge = @("logs", "unhandled.log", "startup-error.txt")
     Api    = @("logs", "data")
+    Events = @("logs")
 }
 
 # 有本机桥的设置时按其中的 U8 目录做路径检查，没有时用缺省目录。

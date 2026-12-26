@@ -39,19 +39,20 @@ end;
 
 function UpdateOnly: Boolean;
 begin
-  Result := Installed and UpdateRadio.Checked and (HasBridge or HasApi);
+  Result := Installed and UpdateRadio.Checked and (HasBridge or HasApi or HasEvents);
 end;
 
 { 无人值守时不经过页面，全部检查在 PrepareToInstall 里完成。 }
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   Result := False;
-  if PageID = ModePage.ID then Result := not Installed or not (HasBridge or HasApi)
+  if PageID = ModePage.ID then Result := not Installed or not (HasBridge or HasApi or HasEvents)
   else if PageID = wpSelectComponents then Result := UpdateOnly
   else if PageID = RemotePage.ID then Result := not RemoteBridge
   else if PageID = U8Page.ID then Result := not NeedAccounts
   else if PageID = AccessPage.ID then Result := not NewApi and (not NewBridge or ApiSelected or HasApi)
-  else if PageID = KeyPage.ID then Result := not NewApi;
+  else if PageID = KeyPage.ID then Result := not NewApi
+  else if PageID = EventsPage.ID then Result := not NewEvents;
   if WizardSilent and (PageID <> wpReady) then Result := True;
 end;
 
@@ -59,6 +60,8 @@ procedure CurPageChanged(CurPageID: Integer);
 begin
   if WizardSilent then Exit;
   if CurPageID = CheckPage.ID then FillChecks
+  else if CurPageID = RemotePage.ID then ShowRemotePage
+  else if CurPageID = EventsPage.ID then ShowEventsPage
   else if CurPageID = U8Page.ID then BuildU8Page
   else if CurPageID = AccessPage.ID then BuildAccessPage
   else if CurPageID = wpFinished then ShowResult;
@@ -73,11 +76,19 @@ begin
     if Result then RefreshComponents;
   end
   else if CurPageID = wpSelectComponents then Result := ErrorBox(CheckComponents)
-  else if CurPageID = CheckPage.ID then Result := LeaveCheckPage
+  else if CurPageID = CheckPage.ID then Result := LeaveCheckPage and ConfirmLocalClient
   else if CurPageID = RemotePage.ID then Result := ValidateAfter(LeaveRemotePage, UptoRemote)
   else if CurPageID = U8Page.ID then Result := ValidateAfter(LeaveU8Page, UptoAccounts)
   else if CurPageID = AccessPage.ID then Result := ValidateAfter(LeaveAccessPage, UptoAccess)
-  else if CurPageID = KeyPage.ID then Result := ValidateAfter(LeaveKeyPage, UptoKey);
+  else if CurPageID = KeyPage.ID then Result := ValidateAfter(LeaveKeyPage, UptoKey)
+  else if CurPageID = EventsPage.ID then Result := ValidateAfter(LeaveEventsPage, UptoEvents) and ConfirmLogins;
+end;
+
+{ 返回上一页时保留已填写的操作员和口令。 }
+function BackButtonClick(CurPageID: Integer): Boolean;
+begin
+  if CurPageID = EventsPage.ID then StorePushRows;
+  Result := True;
 end;
 
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
@@ -98,7 +109,10 @@ begin
   if Result = '' then Result := CheckU8Options;
   if Result = '' then Result := CheckAccessOptions;
   if Result = '' then Result := CheckKeyOptions;
-  if Result = '' then Result := SettingsProblem(UptoKey);
+  if Result = '' then Result := CheckEventsOptions;
+  if Result = '' then Result := SettingsProblem(UptoEvents);
+  if (Result = '') and LocalClientMissing and not Opt.AllowLocal then
+    Result := 'U8 连接服务不允许本机访问。加上 ALLOWLOCAL=1 表示同意把本机加入允许访问的计算机，并重新启动 U8 连接服务。';
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -124,6 +138,7 @@ begin
   SetPreviousData(PreviousDataKey, 'Title', GetDisplayName(''));
   SetPreviousData(PreviousDataKey, 'Bridge', Flag(BridgeSelected or (GetPreviousData('Bridge', '') = '1')));
   SetPreviousData(PreviousDataKey, 'Api', Flag(ApiSelected or (GetPreviousData('Api', '') = '1')));
+  SetPreviousData(PreviousDataKey, 'Events', Flag(EventsSelected or (GetPreviousData('Events', '') = '1')));
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
