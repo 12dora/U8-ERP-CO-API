@@ -1,0 +1,14 @@
+---
+description: 编写调用 U8 CO API（用友 U8+ 的 HTTP 接口 /v1/co/*）的代码时遵守的规则
+alwaysApply: false
+---
+
+先读技能 `u8co-api` 的 `SKILL.md`（`.cursor/skills/u8co-api/`、`.agents/skills/u8co-api/` 或 `.claude/skills/u8co-api/`）及其 `references/`。找不到时读 https://12dora.github.io/U8-ERP-CO-API/llms.txt 并告诉用户技能没装。
+
+读不到技能也必须遵守：
+
+- 地址、密钥、账套、操作员、口令问用户要；密钥和口令不写进代码和仓库。
+- 先在测试账套上做；用户明确同意后才写正式账套。
+- 写入顺序：`archives/resolve`（只用 `exact`，并且命中的是用户给的那种值：名称对 `name`，编码对 `code`）→ `meta/fields` → `dry_run: true` → 给用户看 → 带 `Idempotency-Key` 写入 → 读回。
+- 504 `outcome_unknown`、超时、断线：不换键重发，先用原键调 `idempotency/get`；查不清楚就停下，保留键和正文，请用户在 U8 里核对；程序重新启动后不再发送。
+- 只有 `error.retryable` 为 true 才按 `Retry-After` 重发，有总时限。

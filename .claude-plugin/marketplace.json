@@ -1,0 +1,12 @@
+{
+  "name": "u8co",
+  "description": "U8 CO API 的编码代理技能",
+  "owner": {"name": "U8-ERP-CO-API"},
+  "plugins": [
+    {
+      "name": "u8co-api",
+      "source": "./skills/u8co-api",
+      "description": "编写调用 U8 CO API（用友 U8+ 的 HTTP 接口）的程序：读写顺序、结果未知的处理、事件推送、示例代码"
+    }
+  ]
+}
