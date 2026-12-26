@@ -1,0 +1,40 @@
+name: mcp-registry
+
+# 把 mcp/server.json 登记到官方 MCP 目录（registry.modelcontextprotocol.io），只手动运行。
+# 版本号取自 VERSION，名称按仓库所有者生成（io.github.<所有者>/u8co-mcp）。
+# 用 GitHub 的 OIDC 身份登录，不需要令牌。登记后的版本只能隐藏，不能删除；同一版本号不能重复登记。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: 登记到 MCP 目录
+    if: ${{ github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PUBLISHER_VERSION: v1.8.43
+      PUBLISHER_SHA256: e648d3fb336d7d80e3a4b3e4cdf34fd3af0aeec7c97f5e3d31ef38ef5f59b4e1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: 下载并核对 mcp-publisher
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/publisher.tar.gz" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/$PUBLISHER_VERSION/mcp-publisher_linux_amd64.tar.gz"
+          echo "$PUBLISHER_SHA256  $RUNNER_TEMP/publisher.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/publisher.tar.gz" -C "$RUNNER_TEMP" mcp-publisher
+      - name: 登记
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          jq --arg version "$(cat VERSION)" --arg name "io.github.$OWNER/u8co-mcp" \
+            '.name = $name | .version = $version' mcp/server.json > server.json
+          jq . server.json
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher" publish

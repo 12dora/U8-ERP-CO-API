@@ -1,0 +1,11 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "title": "Yonyou U8+ ERP (unofficial)",
+  "description": "Read and write Yonyou U8+ (用友 U8) ERP data. Unofficial; needs your own U8 server.",
+  "websiteUrl": "https://12dora.github.io/U8-ERP-CO-API/mcp.html",
+  "repository": {
+    "url": "https://github.com/12dora/U8-ERP-CO-API",
+    "source": "github",
+    "subfolder": "mcp"
+  }
+}
