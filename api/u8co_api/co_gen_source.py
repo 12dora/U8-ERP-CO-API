@@ -94,9 +94,10 @@ SOURCES.update(QM_SOURCES)
 # 出入库单表体的项目：大类和编码须同时填写（成对、存在、未关闭与权限由桥 StockProject 核对）。
 STOCK_PROJECT_KEYS = frozenset({"citem_class", "citemcode"})
 _QM_LINE = frozenset({"source_line_id", "quantity", "cbatch", "cbmemo", "cposition", "positions", "serials"}) | STOCK_PROJECT_KEYS
-# 采购入库参照到货单：行上另可带 cWhCode（表头没给时各行须一致，与桥 StockGen.OneWarehouse 一致）、单价/税率覆盖，
-# 以及收货时录入的生产、失效日期和保质期（与桥 StockLotDates.ReceivedKey 一致）。
-_ARR_IN_LINE = _QM_LINE | {"cwhcode", "iunitcost", "dmadedate", "dvdate", "imassdate", "cmassunit"} | PRICE_KEYS
+# 采购入库参照质量单据：另可带收货时录入的生产、失效日期和保质期（与桥 StockLotDates.ReceivedKey 一致）。
+_QM_IN_LINE = _QM_LINE | {"dmadedate", "dvdate", "imassdate", "cmassunit"}
+# 采购入库参照到货单：行上再可带 cWhCode（表头没给时各行须一致，与桥 StockGen.OneWarehouse 一致）、单价/税率覆盖。
+_ARR_IN_LINE = _QM_IN_LINE | {"cwhcode", "iunitcost"} | PRICE_KEYS
 # 采购入库参照的质量单据：来源类型 → （中文名，最多行数）。与桥 StockGen.CheckQm / CheckRej 一致；
 # 来料检验单只有合并检验可多行（一个合并来源一行，由桥查库核对）。
 QM_IN_LINES = {"qm_incoming_check": ("来料检验单", 20), "qm_incoming_reject": ("来料不良品处理单", VOUCHER_LINES_MAX)}
@@ -127,7 +128,7 @@ def check_qm_in(head: dict | None, lines: list[dict], source: str = "qm_incoming
     if not 1 <= len(lines) <= most:
         raise FieldValueError(path, f"参照{title}的表体须为 1 到 {most} 行")
     for at, row in enumerate(lines):
-        check_at(f"{path}.{at}", lambda one: _only(one, _QM_LINE), row)
+        check_at(f"{path}.{at}", lambda one: _only(one, _QM_IN_LINE), row)
 
 
 def lines_optional(kind: str, source: str) -> bool:

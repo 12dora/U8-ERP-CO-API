@@ -25,6 +25,7 @@ from u8co_api.config import DEFAULT_API_HOST, Settings, load_settings, parse_zon
 from u8co_api.http import UnicodeJSONResponse, install_errors
 from u8co_api.jwks import JwksCache, JwksRegistry
 from u8co_api.limit import Limit
+from u8co_api.metrics import Metrics, register_metrics
 from u8co_api.tls import load_tls
 from u8co_api.trust import enabled
 from u8co_api.trust_store import TrustStore
@@ -64,6 +65,7 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
     install_errors(app)
     install_audit(app)
     app.add_api_route("/healthz", healthz, methods=["GET"], include_in_schema=False)
+    register_metrics(app)
     register_co_routes(app)
     _warn_missing(settings)
     return app
@@ -154,6 +156,8 @@ def _install_state(app: FastAPI, settings: Settings, chosen: AppDeps) -> None:
     app.state.bridge_watch = _watch(app, settings, chosen.bridge_watch)
     # 调用统计（U8CO_STATS_DB）；没配时是停用的记录器。
     app.state.stats = build_recorder(settings.stats)
+    # GET /metrics 的计数，只在内存里。
+    app.state.metrics = Metrics()
     _prefetch(app.state.jwks)
 
 

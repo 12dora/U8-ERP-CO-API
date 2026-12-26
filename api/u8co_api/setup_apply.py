@@ -8,7 +8,14 @@ import os
 from u8co_api import keys_cli, managed_dir
 from u8co_api.setup_dir import COMPOSE, Layout, SetupError, Writer, decode_env, merge_env, read_bytes, read_env
 from u8co_api.setup_plan import Plan
-from u8co_api.setup_templates import COMPOSE_YML, events_config
+from u8co_api.setup_templates import (
+    COMPOSE_YML,
+    PUSH_SECRET,
+    REDIS_PROFILE,
+    events_config,
+    new_push_secret,
+    use_push,
+)
 
 _ENV_HEADER = "# 由 u8co-api setup 生成；全部变量见 docs/configuration.md。没有口令和密钥。\n"
 
@@ -81,9 +88,15 @@ def _env_values(plan: Plan, found: Layout, current: dict[str, str]) -> dict[str,
     values["U8CO_VERSION"] = plan.image_version
     values["U8CO_PUBLISH"] = f"{host}:{plan.port}"
     if plan.events:
-        profiles = [item for item in current.get("COMPOSE_PROFILES", "").split(",") if item]
-        values["COMPOSE_PROFILES"] = ",".join(dict.fromkeys([*profiles, "events"]))
+        values["COMPOSE_PROFILES"] = _profiles(current.get("COMPOSE_PROFILES", ""), plan.push)
     return values
+
+
+def _profiles(current: str, push: bool) -> str:
+    """加上事件服务要的 profile；使用者另加的保留。推送时不启动 Redis。"""
+    kept = [item for item in current.split(",") if item and not (push and item == REDIS_PROFILE)]
+    wanted = ("events",) if push else ("events", REDIS_PROFILE)
+    return ",".join(dict.fromkeys([*kept, *wanted]))
 
 
 def _events(writer: Writer, plan: Plan) -> None:
@@ -99,14 +112,33 @@ def _events(writer: Writer, plan: Plan) -> None:
         current = json.loads(read_bytes(found, found.events_config) or b"{}")
         secret = managed_dir.BRIDGE_SECRET_MOUNT if found.runtime == COMPOSE else found.secret
         config = events_config(current, plan.bridge_url, secret, files)
+        if plan.push_url:
+            use_push(config, plan.push_url, found.events_view(PUSH_SECRET))
     except (ValueError, AttributeError, TypeError):
         raise SetupError(f"现有的 {found.events_config} 不是合法的配置，改好后再运行") from None
     if found.runtime != COMPOSE:
         config.setdefault("state_path", found.path("data", "events-state.sqlite3"))
-    redis_host = "redis" if found.runtime == COMPOSE else "127.0.0.1"
-    config.setdefault("redis", {}).setdefault("url", f"redis://{redis_host}:6379/0")
+    if plan.push:
+        _push_secret(writer, plan, config)
+    else:
+        redis_host = "redis" if found.runtime == COMPOSE else "127.0.0.1"
+        config.setdefault("redis", {}).setdefault("url", f"redis://{redis_host}:6379/0")
     if config != current:
         _file(writer, found.events_config, _json(config))
+
+
+def _push_secret(writer: Writer, plan: Plan, config: dict) -> None:
+    """标准位置的验签密钥：给了推送地址而还没有时生成；已有的内容不改，只按约定调整属主和权限。"""
+    found = writer.layout
+    push = managed_dir.push_settings(_json(config)) or {}
+    if push.get("secret_file") != found.events_view(PUSH_SECRET):
+        return
+    path = found.path("events", PUSH_SECRET)
+    data = read_bytes(found, path)
+    if data is None and plan.push_url:
+        data = new_push_secret()
+    if data is not None:
+        _file(writer, path, data)
 
 
 def _json(document: dict) -> bytes:

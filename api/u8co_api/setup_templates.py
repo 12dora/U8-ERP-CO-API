@@ -5,7 +5,17 @@
 
 from __future__ import annotations
 
+import base64
 import copy
+import secrets
+
+from u8co_api.config import http_url_ok
+
+# Redis 单独一个 profile：HTTP 推送的部署不启动它。
+REDIS_PROFILE = "events-redis"
+PUSH_SECRET = "push.secret"
+# 验签密钥按 Standard Webhooks：前缀加 24 到 64 个随机字节的 base64。
+_SECRET_PREFIX = "whsec_"
 
 COMPOSE_YML = """\
 # 由 u8co-api setup 生成。地址、账套、版本都在同目录的 .env 里。
@@ -38,7 +48,8 @@ services:
       - no-new-privileges:true
     stop_grace_period: 100s
 
-  # 单据事件服务和它的 Redis：COMPOSE_PROFILES=events 时启动（u8co-api setup --events）。
+  # 单据事件服务：COMPOSE_PROFILES 含 events 时启动（u8co-api setup --events）。
+  # Redis 另要 events-redis；事件改用 HTTP 推送（--events-push-url）时不需要。
   u8co-events:
     profiles: [events]
     image: ${U8CO_IMAGE_PREFIX}/u8-erp-co-events:${U8CO_VERSION}
@@ -46,6 +57,7 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+        required: false
     secrets:
       - u8co_bridge_secret
     volumes:
@@ -64,7 +76,7 @@ services:
     stop_grace_period: 75s
 
   redis:
-    profiles: [events]
+    profiles: [events-redis]
     image: redis:7-alpine
     restart: unless-stopped
     command:
@@ -118,3 +130,33 @@ def events_config(existing: dict, base_url: str, secret_file: str, operator_file
         else:
             row["operator_file"] = path
     return config
+
+
+def use_push(config: dict, url: str, secret_file: str) -> None:
+    """事件改为 HTTP 推送。publisher.batch 不能与 kind=http 同时给出。"""
+    publisher = config.setdefault("publisher", {})
+    publisher["kind"] = "http"
+    publisher.pop("batch", None)
+    push = config.setdefault("push", {})
+    push["url"] = url
+    push["secret_file"] = push.get("secret_file") or secret_file
+
+
+def push_url_ok(url: str) -> bool:
+    """事件服务对 push.url 的要求：通用的 http(s) 地址规则，另限只用 ASCII、不带 #。"""
+    return url.isascii() and "#" not in url and http_url_ok(url)
+
+
+def new_push_secret() -> bytes:
+    return (_SECRET_PREFIX + base64.b64encode(secrets.token_bytes(32)).decode("ascii") + "\n").encode("ascii")
+
+
+def push_secret_ok(data: bytes) -> bool:
+    text = data.decode("ascii", "replace").strip()
+    if not text.startswith(_SECRET_PREFIX):
+        return False
+    try:
+        raw = base64.b64decode(text.removeprefix(_SECRET_PREFIX), validate=True)
+    except ValueError:
+        return False
+    return 24 <= len(raw) <= 64

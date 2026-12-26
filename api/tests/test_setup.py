@@ -240,7 +240,7 @@ def test_events_files_and_merge(tmp_path, bridge, owners, capsys):
     password.write_text("pw-1\n")
     options = ("--events", "--events-operator", "801:op001", "--events-password-file", str(password))
     _setup(tmp_path, *options, runtime="compose")
-    assert _env(tmp_path)["COMPOSE_PROFILES"] == "events"
+    assert _env(tmp_path)["COMPOSE_PROFILES"] == "events,events-redis"
     config_path = tmp_path / "events" / "config.json"
     config = json.loads(config_path.read_text(encoding="utf-8"))
     assert config["bridge"] == {"base_url": bridge.url, "secret_file": "/run/secrets/u8co_bridge_secret"}
@@ -278,6 +278,8 @@ def test_generated_compose_matches_examples():
     assert _block(COMPOSE_YML, "      - redis-server", "    volumes:") == _block(
         events, "      - redis-server", "    volumes:"
     )
+    for part in ("profiles: [events]\n", "profiles: [events-redis]\n", "required: false\n"):
+        assert COMPOSE_YML.count(part) == 1
     api = (ROOT / "api" / "compose.example.yml").read_text(encoding="utf-8")
     for line in ("read_only: true", "- no-new-privileges:true", "- ALL", "stop_grace_period: 100s"):
         assert line in api and line in COMPOSE_YML

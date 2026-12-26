@@ -6,7 +6,17 @@ import json
 from dataclasses import dataclass, field
 
 from u8co_api import managed_dir
-from u8co_api.backup_file import API, BRIDGE, LINUX, MACHINE, Backup, BackupError, Part, is_newer
+from u8co_api.backup_file import (
+    API,
+    BRIDGE,
+    FILE_SETTINGS,
+    LINUX,
+    MACHINE,
+    Backup,
+    BackupError,
+    Part,
+    is_newer,
+)
 from u8co_api.caller_keys_file import KeyFileError, parse_document
 from u8co_api.setup_dir import COMPOSE, NATIVE, Layout, SetupError, merge_env, parse_env, read_env
 from u8co_api.setup_plan import program_version
@@ -14,6 +24,8 @@ from u8co_api.setup_plan import program_version
 # 部署在哪个版本的镜像是这台机器的事，已有部署时总是保留。
 _INSTALLED = ("U8CO_VERSION", "U8CO_IMAGE_PREFIX")
 _KINDS = {COMPOSE: "容器部署", NATIVE: "直接部署"}
+# .env 里值是路径的设置：引用的配置文件，加上 setup 写的统计库和审计目录。
+_ENV_PATHS = (*FILE_SETTINGS, "U8CO_STATS_DB", "U8CO_AUDIT_DIR")
 
 
 @dataclass
@@ -70,15 +82,41 @@ def _usable(backup: Backup, found: Layout) -> Part:
 
 
 def _moved(path: str, data: bytes, old_root: str, new_root: str) -> bytes:
-    # 直接部署换了目录时，指向旧目录的绝对路径改指新目录；.env 里按新值重新加引号。
+    """直接部署换了目录：.env、事件配置和分流桥文件里的路径字段改指新目录，地址等其他值原样保留。"""
     old, new = old_root.rstrip("/") + "/", new_root.rstrip("/") + "/"
     if old == new:
         return data
-    if path != ".env":
-        return data.replace(old.encode("utf-8"), new.encode("utf-8"))
+    if path == ".env":
+        return _moved_env(data, old, new)
+    fields = managed_dir.event_paths if path == managed_dir.EVENTS_CONFIG else managed_dir.route_paths
+    try:
+        document = json.loads(data.decode("utf-8-sig"))
+        holders = fields(document)
+    except (ValueError, AttributeError):
+        # 写坏了的配置里没有可认的字段；服务启动时会报。
+        return data
+    return _document(document) if _remap(holders, old, new) else data
+
+
+def _moved_env(data: bytes, old: str, new: str) -> bytes:
+    # 按新值重新加引号。
     text = data.decode("utf-8-sig")
-    values = {name: value.replace(old, new) for name, value in parse_env(text).items()}
-    return merge_env(text, values).encode("utf-8")
+    paths = {name: value for name, value in parse_env(text).items() if name in _ENV_PATHS}
+    return merge_env(text, paths).encode("utf-8") if _remap([(paths, name) for name in paths], old, new) else data
+
+
+def _remap(holders: list[tuple[dict, str]], old: str, new: str) -> bool:
+    """以旧目录开头的路径改到新目录下；有改动时返回 True。"""
+    moved = False
+    for holder, key in holders:
+        value = holder.get(key)
+        if isinstance(value, str) and value.strip().startswith(old):
+            holder[key], moved = new + value.strip().removeprefix(old), True
+    return moved
+
+
+def _document(document: dict) -> bytes:
+    return (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
 def _fill(plan: Plan, part: Part, found: Layout) -> None:
@@ -125,7 +163,7 @@ def _events_bridge(plan: Plan, url: str) -> None:
         document["bridge"]["base_url"] = url
     except (ValueError, KeyError, TypeError):
         raise BackupError("备份里的 events/config.json 不是合法的配置，保留本机桥地址时改不了它") from None
-    plan.files[managed_dir.EVENTS_CONFIG] = (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    plan.files[managed_dir.EVENTS_CONFIG] = _document(document)
 
 
 def _keys(plan: Plan, found: Layout, env: dict[str, str]) -> None:

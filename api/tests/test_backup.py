@@ -338,3 +338,68 @@ def test_a_linked_compose_file_fails_the_backup(tmp_path, bridge, password_file,
     capsys.readouterr()
     assert _run("backup", root, password_file, "--out", str(tmp_path / "b")) == 1
     assert "compose.yml" in capsys.readouterr().err and not (tmp_path / "b").exists()
+
+
+def test_push_files_are_backed_up_and_a_new_address_needs_the_flag(tmp_path, bridge, password_file, capsys):
+    root = tmp_path / "site"
+    secret = tmp_path / "events.password"
+    secret.write_text("pw-1\n", encoding="utf-8")
+    url = "https://app.example.com/u8co?token=t-1"
+    options = ("--events-push-url", url, "--events-operator", "801:op001", "--events-password-file", str(secret))
+    _setup(root, bridge.url, *options)
+    config = json.loads(_read(root, "events/config.json"))
+    config["push"]["ca_file"] = "/etc/u8co-events/ca.pem"
+    (root / "events/config.json").write_text(json.dumps(config), encoding="utf-8")
+    out = str(tmp_path / "site.u8co-backup")
+    assert _run("backup", root, password_file, "--out", out) == 1
+    assert "push.ca_file" in capsys.readouterr().err
+    (root / "events/ca.pem").write_text("CA", encoding="utf-8")
+    assert _run("backup", root, password_file, "--out", out) == 0
+    signed = _read(root, "events/push.secret")
+
+    assert _run("restore", root, password_file, "--in", out) == 0
+    assert "事件推送" not in capsys.readouterr().out
+    config["push"]["url"] = "https://other.example.com/hook"
+    (root / "events/config.json").write_text(json.dumps(config), encoding="utf-8")
+    (root / "events/push.secret").unlink()
+    assert _run("restore", root, password_file, "--in", out) == 1
+    printed = capsys.readouterr()
+    assert "[放宽] 事件推送地址" in printed.out and "https://app.example.com/u8co" in printed.out
+    assert "token=" not in printed.out and "--confirm-widening" in printed.err
+    assert _run("restore", root, password_file, "--in", out, "--confirm-widening") == 0
+    assert _read(root, "events/push.secret") == signed
+    assert stat.S_IMODE(os.stat(root / "events/push.secret").st_mode) == 0o400
+    assert json.loads(_read(root, "events/config.json"))["push"]["url"] == url
+
+
+def test_a_moved_deployment_remaps_only_the_event_file_fields(tmp_path, bridge, password_file):
+    old, new = tmp_path / "site", tmp_path / "moved"
+    secret = tmp_path / "events.password"
+    secret.write_text("pw-1\n", encoding="utf-8")
+    args = ["--runtime", "native", "--non-interactive"]
+    cli.main(["setup", "--dir", str(old), *args, "--bridge-url", bridge.url, "--accounts", "801", "--no-key",
+              "--bridge-secret-file", str(_hex(tmp_path)), "--events-push-url", "https://app.example.com/a",
+              "--events-operator", "801:op001", "--events-password-file", str(secret)])
+    config = json.loads(_read(old, "events/config.json"))
+    # 地址里恰好有旧目录时不能跟着改。
+    url = f"https://app.example.com{old}/hook"
+    config["push"].update(url=url, ca_file=f"{old}/events/ca.pem")
+    config["redis"] = {"password_file": f"{old}/events/redis.password"}
+    (old / "events/config.json").write_text(json.dumps(config), encoding="utf-8")
+    (old / "events/ca.pem").write_text("CA", encoding="utf-8")
+    out = str(tmp_path / "site.u8co-backup")
+    base = ["--runtime", "native", "--password-file", password_file]
+    assert cli.main(["backup", "--dir", str(old), *base, "--out", out]) == 0
+    cli.main(["restore", "--dir", str(new), *base, "--in", out])
+    moved = json.loads(_read(new, "events/config.json"))
+    assert moved["push"] == {"url": url, "secret_file": f"{new}/events/push.secret", "ca_file": f"{new}/events/ca.pem"}
+    assert moved["accounts"][0]["operator_file"] == f"{new}/events/operator-801.json"
+    assert moved["bridge"]["secret_file"] == f"{new}/secrets/bridge.secret"
+    assert moved["redis"]["password_file"] == f"{new}/events/redis.password"
+    assert moved["state_path"] == f"{new}/data/events-state.sqlite3"
+
+
+def _hex(tmp_path: Path) -> Path:
+    path = tmp_path / "bridge.hex"
+    path.write_text(SECRET, encoding="ascii")
+    return path

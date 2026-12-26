@@ -1,7 +1,8 @@
-"""还原前核对：换成备份里的配置后哪些限制变宽了（密钥、信任项、账套、写入策略、监听地址、接口开关、HTTPS、compose.yml）。
+"""还原前核对：换成备份里的配置后哪些限制变宽了（密钥、信任项、账套、写入策略、监听地址、接口开关、HTTPS、事件推送地址、compose.yml）。
 
 Linux 的还原直接调用 for_linux；Windows 的 restore-config.ps1 经 `u8co-api restore-review` 从标准输入传两份配置。
-一份配置是 {"env": {环境变量}, "keys": 文本|null, "trust": 文本|null, "policy": 文本|null, "compose": 文本|null}。
+一份配置是 {"env": {环境变量}, "keys": 文本|null, "trust": 文本|null, "policy": 文本|null, "compose": 文本|null,
+"events": events/config.json 的文本|null}。
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ import json
 import sys
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 from u8co_api import managed_dir
 from u8co_api.caller_keys_file import ACTIVE, KeyFileError, parse_document, parse_entries
@@ -46,7 +48,7 @@ def widening(old: Mapping, new: Mapping) -> list[str]:
     """new 比 old 放宽的各项，每项一句话。"""
     found = _accounts(old["env"], new["env"]) + _settings(old["env"], new["env"])
     found += _keys(old.get("keys"), new.get("keys")) + _trust(old.get("trust"), new.get("trust"))
-    found += _policy(old, new)
+    found += _policy(old, new) + _push(old.get("events"), new.get("events"))
     if new.get("compose") and old.get("compose") and new["compose"] != old["compose"]:
         found.append("compose.yml 与现在的不同，还原后以备份的为准（可能改变端口、挂载和运行账户）")
     return found
@@ -206,6 +208,27 @@ def _policy(old: Mapping, new: Mapping) -> list[str]:
     return ["写入策略: " + text for text in wider]
 
 
+def _push_url(text: str | None) -> str:
+    push = managed_dir.push_settings(text.encode("utf-8") if text else None) or {}
+    return str(push.get("url") or "")
+
+
+def _shown(url: str) -> str:
+    """提示里的地址：查询串和账号部分可能带令牌，不显示。"""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "（写法不对的地址）"
+    return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}{parts.path}"
+
+
+def _push(old_text: str | None, new_text: str | None) -> list[str]:
+    url = _push_url(new_text)
+    if not url or url == _push_url(old_text):
+        return []
+    return [f"事件推送地址与现在的不同，单据内容将发往 {_shown(url)}"]
+
+
 def for_linux(found: Layout, files: Mapping[str, bytes]) -> list[str]:
     """部署目录现有的配置与还原后的配置 files（整套）相比放宽的各项。"""
     old = _state(found, read_env(found), managed_dir.reader(found))
@@ -215,7 +238,11 @@ def for_linux(found: Layout, files: Mapping[str, bytes]) -> list[str]:
 
 def _state(found: Layout, env: Mapping[str, str], read: managed_dir.Read) -> dict:
     paths = managed_dir.file_settings(found, env)
-    state: dict = {"env": dict(env), "compose": _text(read, "compose.yml")}
+    state: dict = {
+        "env": dict(env),
+        "compose": _text(read, "compose.yml"),
+        "events": _text(read, managed_dir.EVENTS_CONFIG),
+    }
     for key, setting in _FILE_SETTINGS.items():
         rel = managed_dir.relative(found, paths[setting]) if setting in paths else None
         state[key] = _text(read, rel) if rel and managed_dir.is_managed(rel) else None

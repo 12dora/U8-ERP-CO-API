@@ -266,6 +266,8 @@ def test_bridge_ado_open_only_in_allowed_owners() -> None:
                 "AccConnStore.cs:QueryBeginYear",
                 # 账套维护的独立维护连接（master，sysadmin 探测与维护 SQL），不参与组合写入事务。
                 "AccConnStore.cs:ProbeIsSysAdmin",
+                # 管理命令 --database：命令行进程里核对专用登录，不登录 U8，不参与组合写入。
+                "DatabaseCheck.cs:Probe",
                 "AccountSqlExec.cs:Open",
                 "ComposeWatchSql.cs:EnsureConn",
                 "GlPostSql.cs:Read",

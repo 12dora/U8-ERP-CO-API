@@ -5,10 +5,11 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import stat
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from u8co_api import keys_cli, managed_dir
+from u8co_api import keys_cli, managed_dir, setup_dir
 from u8co_api.bridge_state import (
     CLOCK_LIMIT,
     CLOCK_NOTICE,
@@ -29,6 +30,7 @@ from u8co_api.errors import ApiError
 from u8co_api.jwks import LOOPBACK_HOSTS
 from u8co_api.private_file import exposed
 from u8co_api.setup_dir import COMPOSE, SERVICE_UID, Layout, SetupError, read_bytes, read_env
+from u8co_api.setup_templates import push_secret_ok, push_url_ok
 from u8co_api.trust import TrustError, check_entry, check_unique, env_entries, parse_rows
 from u8co_api.write_policy import decode
 from u8co_api.write_policy_manage import Refused, snapshot_of
@@ -153,6 +155,28 @@ def _ownership(found: Layout, path: str) -> list[Item]:
     with open(path, "rb") as handle:
         wide = exposed(handle.fileno())
     return [Item(WARN, f"{name} 对其他账户开放，应为 0400 或 0600")] if wide else []
+
+
+def _service_uid(found: Layout) -> int | None:
+    """服务账户。直接部署没给 --owner 时是当前账户；以 root 运行则认不出来，为 None。"""
+    if found.runtime == COMPOSE:
+        return SERVICE_UID
+    if found.service:
+        return found.service[0]
+    return setup_dir.euid() or None
+
+
+def _private_for_service(found: Layout, path: str) -> list[Item]:
+    """事件服务要读的私密文件：服务账户读得了，别的账户没有任何权限，否则它拒绝启动。"""
+    if os.name == "nt" or not os.path.isfile(path):
+        return []
+    name = os.path.relpath(path, found.root)
+    with open(path, "rb") as handle:
+        info, wide = os.fstat(handle.fileno()), exposed(handle.fileno())
+    if _service_uid(found) not in (None, info.st_uid) or not info.st_mode & stat.S_IRUSR:
+        how = "docker run 加 --user 0" if found.runtime == COMPOSE else "加 --owner 服务账户"
+        return [Item(FAIL, f"{name} 服务账户读不了：以 root 重新运行 setup（{how}）")]
+    return [Item(FAIL, f"{name} 对其他账户开放，事件服务拒绝读取：应为 0400 或 0600")] if wide else []
 
 
 def _keys(found: Layout, env: dict) -> list[Item]:
@@ -332,11 +356,60 @@ def _events(found: Layout, env: dict) -> list[Item]:
     if not wanted and not (found.runtime != COMPOSE and os.path.isfile(found.events_config)):
         return []
     try:
-        accounts = json.loads(read_bytes(found, found.events_config) or b"")["accounts"]
-        names = [os.path.basename(row["operator_file"]) for row in accounts]
+        data = read_bytes(found, found.events_config) or b""
+        document = json.loads(data)
+        accounts = len(document["accounts"])
     except (ValueError, KeyError, TypeError, SetupError):
         return [Item(FAIL, "事件服务的 events/config.json 缺失或没有账套：运行 setup --events")]
-    missing = [name for name in names if not os.path.isfile(found.path("events", name))]
-    if missing or not names:
-        return [Item(FAIL, f"事件服务缺少操作员凭证文件: {', '.join(missing) or '一个账套都没有'}")]
-    return [Item(OK, f"事件服务配置了 {len(names)} 个账套")]
+    push = managed_dir.push_settings(data)
+    used = _used_files(document, push is not None)
+    checked = {label: _event_file(found, label, value) for label, value in used}
+    items = [item for problems in checked.values() for item in problems]
+    if not accounts:
+        items.append(Item(FAIL, "事件服务缺少操作员凭证文件: 一个账套都没有"))
+    elif not any(problems for label, problems in checked.items() if label.startswith("accounts[")):
+        items.append(Item(OK, f"事件服务配置了 {accounts} 个账套"))
+    if push is None:
+        return items
+    if not checked["push.secret_file"]:
+        items.append(Item(OK, "事件推送的验签密钥可用"))
+    return [*items, _push_address(push)]
+
+
+def _used_files(document: dict, pushing: bool) -> list[tuple[str, str]]:
+    """事件服务要读的文件：（配置项, 与它一样去掉首尾空白的路径）。推送的两项只在推送时用，CA 可以不设。"""
+    fields = managed_dir.event_files(document)
+    named = [(label, str(holder.get(key) or "").strip()) for label, holder, key in fields]
+    return [
+        (label, value)
+        for label, value in named
+        if not label.startswith("push.") or (pushing and (value or label == "push.secret_file"))
+    ]
+
+
+def _event_file(found: Layout, label: str, value: str) -> list[Item]:
+    """按配置里写的路径核对一个文件，返回发现的问题。除 CA 证书外都是私密文件。"""
+    if not value:
+        return [Item(FAIL, f"events/config.json 没有 {label}")]
+    what = "事件推送的验签密钥" if label == "push.secret_file" else f"events/config.json 的 {label} 指向的文件"
+    # 容器部署时别处的文件在这里可能看不到。
+    level = WARN if found.runtime == COMPOSE and managed_dir.relative(found, value) is None else FAIL
+    path = _on_disk(found, value)
+    try:
+        data = read_bytes(found, path)
+    except SetupError as exc:
+        return [Item(level, str(exc))]
+    if data is None:
+        return [Item(level, f"{what} {value} 不存在")]
+    if label == "push.ca_file":
+        return []
+    if label == "push.secret_file" and not push_secret_ok(data):
+        return [Item(FAIL, f"{what} {value} 格式不对：应为 whsec_ 加 24 到 64 字节的 base64")]
+    return _private_for_service(found, path)
+
+
+def _push_address(push: dict) -> Item:
+    """只看写法，不发请求。"""
+    if push_url_ok(str(push.get("url") or "")):
+        return Item(OK, "事件推送地址写法正确（没有发送请求）")
+    return Item(FAIL, "events/config.json 的 push.url 要是带主机名的 http(s) 地址，只用 ASCII 字符，不带账号口令和锚点")

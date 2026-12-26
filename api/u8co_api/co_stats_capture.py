@@ -127,9 +127,20 @@ def sample_of(request, status: int, took_ms: int, size: int) -> Sample | None:
     )
 
 
-def _endpoint(request) -> str | None:
+def route_template(request) -> str:
+    """匹配到的路由模板（路径参数保持 {名}）；没匹配到为空串。"""
     path = getattr(request.scope.get("route"), "path", "")
-    if not isinstance(path, str) or not path.startswith(PATH_PREFIX):
+    return path if isinstance(path, str) else ""
+
+
+def trust_of(state) -> str:
+    """认证通过的信任项或调用方密钥的 name；没有通过认证为空串。"""
+    return _text(getattr(state, "trust_name", None) or "")
+
+
+def _endpoint(request) -> str | None:
+    path = route_template(request)
+    if not path.startswith(PATH_PREFIX):
         return None
     # 路径参数保持 {名} 原样，不代入实际值：单据主键、编码进不了统计。
     return _text("co:" + path.removeprefix(PATH_PREFIX))
@@ -138,10 +149,10 @@ def _endpoint(request) -> str | None:
 def caller_of(state) -> str:
     """调用系统：信任项 name；令牌的客户端标识与 sub 不同（是应用而不是个人）时记「name/客户端」。
     客户端标识取自 sub 的令牌只记 name，统计里不留个人标识。"""
-    trust = getattr(state, "trust_name", None) or ""
+    trust = trust_of(state)
     client = getattr(state, "caller_id", None) or ""
     if client in ("", "unknown", getattr(state, "token_sub", None)):
-        return _text(trust)
+        return trust
     return _text(f"{trust}/{client}")
 
 

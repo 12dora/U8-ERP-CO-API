@@ -9,11 +9,11 @@ import argparse
 import os
 import sys
 
-from u8co_api import setup_apply, setup_check
+from u8co_api import managed_dir, setup_apply, setup_check
 from u8co_api.caller_keys_file import KeyFileError
 from u8co_api.connect_file import ConnectFileError
 from u8co_api.setup_ask import Asker
-from u8co_api.setup_dir import COMPOSE, NATIVE, Layout, SetupError, layout, read_env
+from u8co_api.setup_dir import COMPOSE, NATIVE, Layout, SetupError, layout, read_bytes, read_env
 from u8co_api.setup_plan import Plan, collect, login_request
 
 _MOUNT = "/setup"
@@ -39,7 +39,7 @@ _FLAGS = (
     ("--non-interactive", "不提问；缺少的项报错"),
     ("--delete-connect-file", "导入后删除连接文件"),
     ("--no-key", "不创建调用方密钥"),
-    ("--events", "启用单据事件服务和 Redis"),
+    ("--events", "启用单据事件服务（缺省发到 Redis）"),
     ("--allow-simulated", "开发用：允许桥地址指向模拟桥"),
 )
 
@@ -53,6 +53,8 @@ def build_parser() -> argparse.ArgumentParser:
         parser.add_argument(name, default="", metavar=metavar, help=text)
     for name, text in _FLAGS:
         parser.add_argument(name, action="store_true", help=text)
+    # 缺省 None：要分得清没给和给了空串。
+    parser.add_argument("--events-push-url", metavar="URL", help="事件用 HTTP 推送到这个地址，不用 Redis")
     return parser
 
 
@@ -143,9 +145,18 @@ def _summary(plan: Plan, found: Layout, token: str) -> None:
         print("注意：对外监听的是明文 HTTP，口令会在网络上明文传输；配 HTTPS 或反向代理后再给其他计算机用。")
     if token:
         print(f"调用方密钥（只显示这一次，请求头 Authorization: Bearer …）:\n  {token}")
+    if plan.push:
+        _push_secret_note(found)
     if found.runtime == COMPOSE:
         print("启动服务：在部署目录里执行 docker compose up -d")
     else:
         print(f"启动服务: set -a; . '{found.env}'; set +a; u8co-api")
     probe_host = "127.0.0.1" if open_to_all else host
     print(f"启动后检查: curl -s http://{probe_host}:{plan.port}/healthz")
+
+
+def _push_secret_note(found: Layout) -> None:
+    push = managed_dir.push_settings(read_bytes(found, found.events_config)) or {}
+    rel = managed_dir.relative(found, str(push.get("secret_file") or ""))
+    if rel:
+        print(f"事件推送的验签密钥在部署目录的 {rel}：接收方用它核对签名，按口令保管。")

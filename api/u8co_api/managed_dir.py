@@ -117,20 +117,60 @@ def file_settings(found: Layout, env: Mapping[str, str]) -> dict[str, str]:
     return values
 
 
-def _json(found: Layout, rel: str | None, read: Read) -> dict:
-    """引用了别的文件的配置；没有或写坏了时当作没有引用（服务启动时会报）。"""
-    if rel is None or not is_managed(rel):
-        return {}
+def _object(data: bytes | None) -> dict:
     try:
-        value = json.loads((read(rel) or b"{}").decode("utf-8-sig"))
+        value = json.loads((data or b"{}").decode("utf-8-sig"))
     except (UnicodeDecodeError, ValueError, RecursionError):
         return {}
     return value if isinstance(value, dict) else {}
 
 
+def _json(found: Layout, rel: str | None, read: Read) -> dict:
+    """引用了别的文件的配置；没有或写坏了时当作没有引用（服务启动时会报）。"""
+    return {} if rel is None or not is_managed(rel) else _object(read(rel))
+
+
+def _section(document: dict, key: str) -> dict:
+    value = document.get(key)
+    return value if isinstance(value, dict) else {}
+
+
+def _stripped(value: object) -> str:
+    # 事件服务读字符串设置时去掉首尾空白，这里的判断要与它一致。
+    return value.strip() if isinstance(value, str) else ""
+
+
+def push_settings(data: bytes | None) -> dict | None:
+    """事件服务配置（events/config.json 的内容）用 HTTP 推送时返回它的 push 一节，否则 None。"""
+    document = _object(data)
+    if _stripped(_section(document, "publisher").get("kind")) != "http":
+        return None
+    push = _section(document, "push")
+    return {**push, "url": _stripped(push.get("url"))}
+
+
 def _rows(document: dict, key: str) -> list[dict]:
     rows = document.get(key)
     return [row if isinstance(row, dict) else {} for row in rows] if isinstance(rows, list) else []
+
+
+def event_files(document: dict) -> list[tuple[str, dict, str]]:
+    """事件服务配置里引用配置文件的字段：（名称, 所在对象, 键）。"""
+    rows = enumerate(_rows(document, "accounts"))
+    fields = [(f"accounts[{index}].operator_file", row, "operator_file") for index, row in rows]
+    named = (("bridge", "secret_file"), ("push", "secret_file"), ("push", "ca_file"))
+    return fields + [(f"{name}.{key}", _section(document, name), key) for name, key in named]
+
+
+def event_paths(document: dict) -> list[tuple[dict, str]]:
+    """事件服务配置里的全部路径字段（所在对象, 键）：引用的配置文件，加上 Redis 口令文件和状态库。"""
+    others = [(_section(document, "redis"), "password_file"), (document, "state_path")]
+    return [(holder, key) for _name, holder, key in event_files(document)] + others
+
+
+def route_paths(document: dict) -> list[tuple[dict, str]]:
+    """分流桥文件里的全部路径字段（所在对象, 键）。"""
+    return [(row, "secret_file") for row in _rows(document, "routes")]
 
 
 def routes(found: Layout, env: Mapping[str, str], read: Read) -> list[dict]:
@@ -154,14 +194,8 @@ def _nested(found: Layout, env: Mapping[str, str], read: Read) -> list[tuple[str
         (f"{ROUTES} 的 routes[{i}].secret_file", row.get("secret_file"))
         for i, row in enumerate(routes(found, env, read))
     ]
-    events = _json(found, EVENTS_CONFIG, read)
-    refs += [
-        (f"{EVENTS_CONFIG} 的 accounts[{i}].operator_file", row.get("operator_file"))
-        for i, row in enumerate(_rows(events, "accounts"))
-    ]
-    bridge = events.get("bridge")
-    secret = bridge.get("secret_file") if isinstance(bridge, dict) else None
-    return [*refs, (f"{EVENTS_CONFIG} 的 bridge.secret_file", secret)]
+    events = event_files(_json(found, EVENTS_CONFIG, read))
+    return refs + [(f"{EVENTS_CONFIG} 的 {name}", holder.get(key)) for name, holder, key in events]
 
 
 def references(found: Layout, env: Mapping[str, str], read: Read) -> list[Reference]:

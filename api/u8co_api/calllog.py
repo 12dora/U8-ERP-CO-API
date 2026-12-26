@@ -70,6 +70,8 @@ def install_audit(app: FastAPI) -> None:
         started = time.perf_counter()
         status = 500
         response = None
+        metrics = request.app.state.metrics
+        counted = metrics.enter(request)
         try:
             response = await call_next(request)
             status = response.status_code
@@ -82,6 +84,9 @@ def install_audit(app: FastAPI) -> None:
             write_audit(request, status, took)
             # 调用统计（co_stats）：只写内存，出错不影响请求。
             record_usage(request, status, took, response)
+            # 监控指标（metrics）：同样只写内存；不依赖调用统计库。
+            if counted:
+                metrics.leave(request, status, took)
 
 
 def write_audit(request: Request, status: int, took_ms: int) -> None:

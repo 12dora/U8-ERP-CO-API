@@ -224,11 +224,12 @@ def test_arrival_generate_reports_the_order() -> None:
     assert made.json()["source_id"] == 3
 
 
-def test_arrival_receipt_forwards_lot_dates() -> None:
+@pytest.mark.parametrize("source", ["arrival", "qm_incoming_check", "qm_incoming_reject"])
+def test_receipt_forwards_lot_dates(source: str) -> None:
     fake = FakeBridge()
     line = {"source_line_id": 11, "quantity": 1, "cbatch": "DEMO-001", "dmadedate": "2026-12-01",
             "dvdate": "2027-12-01", "imassdate": 12, "cmassunit": 2}
-    body = _auth(type="purchase_in", source_type="arrival", id=5, head={"cwhcode": "01"}, lines=[line])
+    body = _auth(type="purchase_in", source_type=source, id=5, head={"cwhcode": "01"}, lines=[line])
     made = _client(fake).post(_GEN, json=body)
     assert made.status_code == 200, made.text
     assert fake.calls[-1][1]["lines"] == [line]

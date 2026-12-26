@@ -11,7 +11,17 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from u8co_api import backup_dir, backup_file, backup_widening, cli, managed_dir, setup_apply, setup_check, setup_dir
+from u8co_api import (
+    backup_dir,
+    backup_file,
+    backup_plan,
+    backup_widening,
+    cli,
+    managed_dir,
+    setup_apply,
+    setup_check,
+    setup_dir,
+)
 from u8co_api.private_file import private_enough
 
 from key_support import key_row
@@ -90,6 +100,20 @@ def test_native_restore_into_another_directory_moves_the_paths(tmp_path: Path) -
     text = (moved / ".env").read_text(encoding="utf-8")
     assert f"U8CO_KEYS_FILE='{moved}/keys/u8co-keys.json'\n" in text and f"{root}/" not in text
     assert _mode(moved / "data") == 0o700
+
+
+def test_a_move_remaps_file_settings_only() -> None:
+    env = "U8CO_BRIDGE_URL=http://srv/u8co\nU8CO_KEYS_FILE=/srv/keys/u8co-keys.json\nU8CO_STATS_DB=/srv/data/s.db\n"
+    moved = backup_plan._moved(".env", env.encode("utf-8"), "/srv", "/opt").decode("utf-8")
+    assert setup_dir.parse_env(moved) == {
+        "U8CO_BRIDGE_URL": "http://srv/u8co",
+        "U8CO_KEYS_FILE": "/opt/keys/u8co-keys.json",
+        "U8CO_STATS_DB": "/opt/data/s.db",
+    }
+    row = {"accounts": ["801"], "url": "http://srv/u8co", "secret_file": "/srv/config/b.secret"}
+    data = json.dumps({"routes": [row]}).encode("utf-8")
+    routes = json.loads(backup_plan._moved("config/routes.json", data, "/srv", "/opt"))["routes"]
+    assert routes == [{**row, "secret_file": "/opt/config/b.secret"}]
 
 
 def test_a_restore_that_widens_needs_the_flag(tmp_path: Path, capsys) -> None:
@@ -177,6 +201,32 @@ def test_widening_of_the_write_policy() -> None:
     assert backup_widening.widening(new, _state()) == []
     assert "当前没有可用的策略" in backup_widening.widening(_state(env), new)[0]
     assert backup_widening.widening(old, _state(env, policy="{")) == []
+
+
+def test_widening_of_the_event_push_address() -> None:
+    def events(url: str, kind: str = "http") -> str:
+        return json.dumps({"publisher": {"kind": kind}, "push": {"url": url}})
+
+    def found(old: str | None, new: str | None) -> list[str]:
+        return backup_widening.widening(_state(events=old), _state(events=new))
+
+    one, two = "https://app.example.com/a", "https://app.example.com/b"
+    for before in (None, events(one, "redis"), events(two), "{"):
+        assert found(before, events(one)) == [f"事件推送地址与现在的不同，单据内容将发往 {one}"]
+    for before, after in ((events(one), events(one)), (events(one), events(one, "redis")), (events(one), None)):
+        assert found(before, after) == []
+    hidden = found(None, events("https://u:p@app.example.com/a?token=t"))
+    assert hidden == [f"事件推送地址与现在的不同，单据内容将发往 {one}"]
+    assert "写法不对" in found(None, events("http://["))[0]
+
+
+def test_the_push_address_is_read_like_the_event_service_reads_it() -> None:
+    document = {"publisher": {"kind": " http "}, "push": {"url": " https://app.example.com/a\n"}}
+    new = json.dumps(document)
+    assert managed_dir.push_settings(new.encode("utf-8")) == {"url": "https://app.example.com/a"}
+    assert backup_widening.widening(_state(), _state(events=new)) == [
+        "事件推送地址与现在的不同，单据内容将发往 https://app.example.com/a"
+    ]
 
 
 def test_restore_review_reads_two_configurations(monkeypatch, capsys) -> None:

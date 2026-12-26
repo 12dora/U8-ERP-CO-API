@@ -17,6 +17,7 @@ from u8co_api.config import bridge_url_error, parse_accounts
 from u8co_api.readonly_exceptions import parse_exceptions
 from u8co_api.setup_ask import Asker, secret_text
 from u8co_api.setup_dir import COMPOSE, Layout, SetupError, read_bytes, read_env
+from u8co_api.setup_templates import REDIS_PROFILE, push_url_ok
 
 DEFAULT_LISTEN = "127.0.0.1:8080"
 _PASSWORD_TRIES = 3
@@ -35,6 +36,9 @@ class Plan:
     image_prefix: str = ""
     image_version: str = ""
     events: bool = False
+    # 事件用 HTTP 推送；push_url 只含这次要写的地址。
+    push: bool = False
+    push_url: str = field(default="", repr=False)
     # 账套 → (操作员, 口令)，只含这次要写的。
     operators: dict[str, tuple[str, str]] = field(default_factory=dict, repr=False)
     # 要新建的第一把调用方密钥：(名称, 权限)。
@@ -208,11 +212,32 @@ def pair(text: str, option: str) -> tuple[str, str]:
 
 
 def _events(plan: Plan, args: argparse.Namespace, env: dict, found: Layout, asker: Asker) -> None:
-    requested = args.events or bool(args.events_operator)
+    requested = args.events or bool(args.events_operator) or args.events_push_url is not None
     existing = os.path.isfile(found.events_config)
     plan.events = requested or "events" in env.get("COMPOSE_PROFILES", "").split(",") or existing
-    if not requested:
-        return
+    pushing = managed_dir.push_settings(read_bytes(found, found.events_config)) is not None
+    if requested:
+        plan.push_url = _push_url(args.events_push_url, pushing, asker)
+        _operators(plan, args, existing, asker)
+    plan.push = plan.events and (pushing or bool(plan.push_url))
+
+
+def _push_url(named: str | None, pushing: bool, asker: Asker) -> str:
+    """这次要写的推送地址；空串为不改（还没用推送的即 Redis）。"""
+    if named == "":
+        raise SetupError(
+            "--events-push-url 不能为空。改回 Redis：events/config.json 的 publisher.kind 改为 redis，"
+            f".env 的 COMPOSE_PROFILES 加上 {REDIS_PROFILE}"
+        )
+    if named is None:
+        empty = "保持现有地址" if pushing else "用 Redis"
+        named = asker.text(f"事件推送地址（http(s)://…，回车{empty}）")
+    if named and not push_url_ok(named):
+        raise SetupError("事件推送地址要是带主机名的 http:// 或 https:// 地址，只用 ASCII 字符，不带账号口令和锚点")
+    return named
+
+
+def _operators(plan: Plan, args: argparse.Namespace, existing: bool, asker: Asker) -> None:
     chosen = dict(pair(item, "--events-operator") for item in args.events_operator)
     if not chosen and not existing:
         chosen = _ask_operators(plan.accounts, asker)

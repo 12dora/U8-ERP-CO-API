@@ -126,21 +126,23 @@ def parse_docs_url(raw: str) -> str:
     value = raw.strip()
     if not value:
         return ""
-    parts = urlsplit(value)
-    if not _docs_url_ok(value, parts):
+    if not http_url_ok(value) or urlsplit(value).query:
         raise SystemExit(f"U8CO_DOCS_URL 必须是不带账号口令、查询和锚点的 http(s) 地址: {raw!r}")
     return value.rstrip("/") + "/"
 
 
-def _docs_url_ok(value: str, parts) -> bool:
-    # 地址会写进每个操作的说明（单行），不能带空白、控制字符或账号口令；端口要合法。
+def http_url_ok(value: str) -> bool:
+    """带主机名的 http(s) 地址，不带账号口令和锚点，端口合法；查询串由调用方决定收不收。"""
+    # 地址按原文使用（文档地址还写进单行的说明里），而 urlsplit 会悄悄去掉换行和制表符。
     if _has_blank(value):
         return False
-    if parts.scheme not in HTTP_SCHEMES or not parts.hostname or parts.query or parts.fragment:
+    try:
+        parts = urlsplit(value)
+    except ValueError:
         return False
-    if parts.username is not None or parts.password is not None:
+    if parts.scheme not in HTTP_SCHEMES or not parts.hostname or parts.fragment:
         return False
-    return _port_ok(parts)
+    return parts.username is None and parts.password is None and _port_ok(parts)
 
 
 def _limits_ok(timeout: int, concurrency: int, rpm: int, callers: int) -> bool:
