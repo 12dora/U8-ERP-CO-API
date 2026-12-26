@@ -12,30 +12,61 @@ namespace U8Co
     {
         const string Key = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
 
+        // 任何一处读不出就抛出：兼容性自检的整节按出错处理，少读的条目不会被当成已删除。
         public static SortedDictionary<string, object> Read()
         {
+            return Read(null);
+        }
+
+        // 给了 unreadable 时，读不出的视图或条目记进去，其余照常读。
+        public static SortedDictionary<string, object> Read(List<string> unreadable)
+        {
             SortedDictionary<string, object> items = CompatScope.NewItems();
-            ReadView(RegistryView.Registry64, "64", items);
-            ReadView(RegistryView.Registry32, "32", items);
+            Each(new string[] { "64", "32" }, delegate(string label)
+            {
+                ReadView(label == "64" ? RegistryView.Registry64 : RegistryView.Registry32, label, items, unreadable);
+            }, unreadable);
             return items;
         }
 
-        static void ReadView(RegistryView view, string label, SortedDictionary<string, object> items)
+        // 逐项单独读取。unreadable 为 null 时异常照常抛出。
+        internal static void Each(string[] names, Action<string> read, List<string> unreadable)
+        {
+            foreach (string name in names)
+            {
+                try
+                {
+                    read(name);
+                }
+                catch (Exception)
+                {
+                    if (unreadable == null)
+                    {
+                        throw;
+                    }
+                    unreadable.Add(name);
+                }
+            }
+        }
+
+        static void ReadView(RegistryView view, string label, SortedDictionary<string, object> items, List<string> unreadable)
         {
             using (RegistryKey hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view))
             using (RegistryKey root = hive.OpenSubKey(Key, false))
             {
                 string[] names = root == null ? new string[0] : root.GetSubKeyNames();
-                for (int i = 0; i < names.Length; i++)
+                Each(names, delegate(string name) { ReadEntry(root, name, label, items); }, unreadable);
+            }
+        }
+
+        static void ReadEntry(RegistryKey root, string name, string label, SortedDictionary<string, object> items)
+        {
+            using (RegistryKey k = root.OpenSubKey(name, false))
+            {
+                if (k != null && Value(k, "DisplayName").Length > 0)
                 {
-                    using (RegistryKey k = root.OpenSubKey(names[i], false))
-                    {
-                        if (k != null && Value(k, "DisplayName").Length > 0)
-                        {
-                            items[label + "|" + names[i]] = Row(Value(k, "DisplayName"), Value(k, "Publisher"),
-                                Value(k, "DisplayVersion"), Value(k, "InstallDate"));
-                        }
-                    }
+                    items[label + "|" + name] = Row(Value(k, "DisplayName"), Value(k, "Publisher"),
+                        Value(k, "DisplayVersion"), Value(k, "InstallDate"));
                 }
             }
         }

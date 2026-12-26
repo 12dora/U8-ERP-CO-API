@@ -30,7 +30,12 @@ namespace U8Co
         public string U8Server;
         public string LicenseServer;
         public List<object> Products = new List<object>();
+        // 读不出的项目：U8 登录组件的注册表登记；安装记录的项数。
+        public bool RegistrationUnread;
+        public int ProductsUnread;
         public Dictionary<string, object> Signatures;
+        // 签名自检逐行结果（兼容报告用）。
+        public List<SigEntry> SigEntries;
         public int Port;
         public List<HostBridge> Bridges = new List<HostBridge>();
     }
@@ -73,8 +78,8 @@ namespace U8Co
                 facts.LicenseServer = LicenseServer.TryFromBoConfig(facts.U8Home);
                 facts.LoginFileVersion = U8Version.LoginFileVersion(facts.U8Home);
             }
-            facts.Products = Products();
-            facts.Signatures = SigCheck.RunReport();
+            facts.Products = Products(facts);
+            facts.Signatures = SigCheck.RunReport(out facts.SigEntries);
             facts.Port = FreePort(ListeningPorts(), DefaultPort);
             facts.Bridges = Bridges();
             return facts;
@@ -114,7 +119,7 @@ namespace U8Co
                 facts.HomeProblem = facts.U8Home == null ? HomeProblem(Paths.U8Home) : null;
                 return;
             }
-            string registered = RegisteredHome();
+            string registered = RegisteredHome(facts, delegate { return SigReg.Lookup("U8Login.clsLogin"); });
             string fallback = IsHome(Paths.DefaultU8Home) ? Paths.DefaultU8Home : null;
             facts.U8Home = registered ?? fallback;
             if (registered != null && fallback != null && !string.Equals(registered, fallback, StringComparison.OrdinalIgnoreCase))
@@ -133,12 +138,12 @@ namespace U8Co
             return Directory.Exists(dir) ? dir + " 下没有 EAI\\XML\\RsXml，不是 U8 安装目录" : "目录不存在：" + dir;
         }
 
-        static string RegisteredHome()
+        internal static string RegisteredHome(HostFacts facts, Func<SigComp> lookup)
         {
-            SigComp comp = SigReg.Lookup("U8Login.clsLogin");
-            string file = comp.Managed ? comp.CodeBase : comp.Server;
             try
             {
+                SigComp comp = lookup();
+                string file = comp.Managed ? comp.CodeBase : comp.Server;
                 if (string.IsNullOrEmpty(file) || !Path.IsPathRooted(file))
                 {
                     return null;
@@ -153,14 +158,18 @@ namespace U8Co
             }
             catch (Exception)
             {
+                facts.RegistrationUnread = true;
             }
             return null;
         }
 
-        static List<object> Products()
+        static List<object> Products(HostFacts facts)
         {
             List<object> list = new List<object>();
-            foreach (object row in CompatPatches.Read().Values)
+            List<string> unreadable = new List<string>();
+            SortedDictionary<string, object> records = CompatPatches.Read(unreadable);
+            facts.ProductsUnread = unreadable.Count;
+            foreach (object row in records.Values)
             {
                 if (!CompatPatches.Relevant(CompatRules.DefaultVendors, row))
                 {

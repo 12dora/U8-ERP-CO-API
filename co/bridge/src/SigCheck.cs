@@ -173,12 +173,20 @@ namespace U8Co
         // 在后台 STA 线程上核对一遍；出错或超时时只有 summary=unknown 和 error。
         internal static Dictionary<string, object> RunReport()
         {
+            List<SigEntry> entries;
+            return RunReport(out entries);
+        }
+
+        // 同上，另给逐行结果；没有得出结果时为 null。
+        internal static Dictionary<string, object> RunReport(out List<SigEntry> entries)
+        {
             CliRun run = new CliRun();
             Thread t = new Thread(run.Execute);
             t.IsBackground = true;
             t.SetApartmentState(ApartmentState.STA);
             t.Start();
             Dictionary<string, object> report = t.Join(CliWaitMs) ? run.Report : null;
+            entries = report == null ? null : run.Entries;
             if (report == null)
             {
                 report = new Dictionary<string, object>();
@@ -191,13 +199,15 @@ namespace U8Co
         sealed class CliRun
         {
             public volatile Dictionary<string, object> Report;
+            public volatile List<SigEntry> Entries;
             public volatile string Error;
 
             public void Execute()
             {
                 try
                 {
-                    Report = SigReport.Build(RunAll(), DateTime.UtcNow);
+                    Entries = RunAll();
+                    Report = SigReport.Build(Entries, DateTime.UtcNow);
                 }
                 catch (Exception ex)
                 {

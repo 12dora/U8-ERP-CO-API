@@ -10,6 +10,7 @@ namespace U8Co
             "用法: u8co-bridge.exe [--console|--selftest|--check-config [--json]|--check-signatures [--strict]|--check-compat [--strict]|--compat-accept [--note <备注>]|--dump-meta [--out <文件>]] [--root <运行目录>] [--service-name <服务名>] [--u8-home <U8 安装目录>]\r\n"
             + "管理命令（均可加 --json）: --probe-host | --login-check --acc <账套> --year <年度> --operator <操作员> [--date <日期>] | "
             + "--set-access | --diagnose --out <文件.zip> | --errors --last <条数> | --peers\r\n"
+            + "  | --compat-report --out <文件.json> [--api-version <版本>] [--manager-version <版本>]\r\n"
             + "  | --write-policy show|check|set [--confirm <项,项>] [--expect <SHA-256>|none] | --write-policy draft --freeze all|<账套,账套>|none [--reason <原因>]\r\n"
             + "  | --database show|test | --database clear [--expect <SHA-256>|none] | --database set [--force] [--expect <SHA-256>|none]"
             + "  | --database script [--user <登录名>]";
@@ -94,7 +95,7 @@ namespace U8Co
             return -1;
         }
 
-        // --u8-home 只给 --selftest、--check-signatures、--dump-meta、--check-compat、--compat-accept、--probe-host 用
+        // --u8-home 只给 --selftest、--check-signatures、--dump-meta、--check-compat、--compat-accept、--probe-host、--compat-report 用
         // （服务和 --check-config 用 config.json 的 u8Home）。
         static bool ApplyU8Home(string dir)
         {
@@ -141,7 +142,7 @@ namespace U8Co
         public bool Strict;
         // --compat-accept 的 --note：写进基线的备注（至多 200 字）
         public string Note;
-        // --dump-meta 的 --out：快照写到这个文件（缺省写标准输出）；--diagnose 的 --out：诊断包
+        // --dump-meta 的 --out：快照写到这个文件（缺省写标准输出）；--diagnose 的 --out：诊断包；--compat-report 的 --out：兼容报告
         public string Out;
         // 管理命令的 --json
         public bool Json;
@@ -154,6 +155,7 @@ namespace U8Co
         {
             { "--acc", "--login-check" }, { "--year", "--login-check" }, { "--operator", "--login-check" },
             { "--date", "--login-check" }, { "--last", "--errors" },
+            { CompatReport.ApiFlag, CompatReport.Mode }, { CompatReport.ManagerFlag, CompatReport.Mode },
             { WritePolicyCli.Mode, WritePolicyCli.Mode }, { "--confirm", WritePolicyCli.Mode },
             { "--freeze", WritePolicyCli.Mode }, { "--reason", WritePolicyCli.Mode },
             { DatabaseCli.Mode, DatabaseCli.Mode }, { "--user", DatabaseCli.Mode },
@@ -186,12 +188,13 @@ namespace U8Co
             {
                 return null;
             }
-            // --out 只跟 --dump-meta、--diagnose。
-            if (opts.Out != null && opts.Mode != "--dump-meta" && opts.Mode != "--diagnose")
-            {
-                return null;
-            }
-            return opts.AdminFlagsFit() ? opts : null;
+            return opts.OutFits() && opts.AdminFlagsFit() ? opts : null;
+        }
+
+        // --out 只跟这几个命令。
+        bool OutFits()
+        {
+            return Out == null || Mode == "--dump-meta" || Mode == "--diagnose" || Mode == CompatReport.Mode;
         }
 
         bool AdminFlagsFit()

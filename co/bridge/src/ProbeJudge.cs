@@ -61,6 +61,10 @@ namespace U8Co
 
         static void AddU8(HostFacts facts, List<object> list)
         {
+            if (facts.RegistrationUnread)
+            {
+                list.Add(Check("u8_registration", "warn", "U8 登录组件的注册表登记读不出，按缺省位置查找安装目录"));
+            }
             list.Add(Home(facts));
             if (facts.U8Home != null)
             {
@@ -72,6 +76,10 @@ namespace U8Co
             list.Add(facts.LicenseServer != null
                 ? Check("license_server", "ok", "加密服务器 " + facts.LicenseServer)
                 : Check("license_server", "warn", "应用服务器配置里没有读到加密服务器"));
+            if (facts.ProductsUnread > 0)
+            {
+                list.Add(Check("u8_install_records", "warn", facts.ProductsUnread + " 项安装记录读不出，清单不全"));
+            }
             list.Add(facts.Products.Count > 0
                 ? Check("u8_products", "ok", "U8 产品和补丁安装记录 " + facts.Products.Count + " 项")
                 : Check("u8_products", "warn", "没有找到 U8 产品或补丁的安装记录"));

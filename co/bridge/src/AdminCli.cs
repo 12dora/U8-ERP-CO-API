@@ -8,7 +8,7 @@ using System.Web.Script.Serialization;
 
 namespace U8Co
 {
-    // 安装程序和管理工具用的命令行：--probe-host、--login-check、--set-access、--diagnose、--errors、--peers、--write-policy、--database。
+    // 安装程序和管理工具用的命令行：--probe-host、--login-check、--set-access、--diagnose、--compat-report、--errors、--peers、--write-policy、--database。
     // --json 时标准输出恰好一行纯 ASCII JSON，否则是简短中文。
     // 退出码：0 成功，1 意外错误（命令行写法错误也是 1），2 执行了但结果为否，3 需要管理员身份或无权读写。
     internal static class AdminCli
@@ -20,7 +20,8 @@ namespace U8Co
 
         public static readonly string[] Modes = new string[]
         {
-            "--probe-host", "--login-check", "--set-access", "--diagnose", "--errors", Peers.Mode, WritePolicyCli.Mode, DatabaseCli.Mode
+            "--probe-host", "--login-check", "--set-access", "--diagnose", "--errors", Peers.Mode, WritePolicyCli.Mode, DatabaseCli.Mode,
+            CompatReport.Mode
         };
 
         public static bool Owns(string mode)
@@ -93,6 +94,8 @@ namespace U8Co
                     return SetAccess.Run(opts);
                 case "--diagnose":
                     return Diagnose.Run(opts);
+                case CompatReport.Mode:
+                    return CompatReport.Run(opts);
                 case Peers.Mode:
                     return Peers.Run(opts);
                 case WritePolicyCli.Mode:

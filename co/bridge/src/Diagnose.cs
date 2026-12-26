@@ -126,23 +126,26 @@ namespace U8Co
         }
 
         // 兼容性探测按 config.json 的 u8Home 看文件；写错时按缺省目录。
-        static void SetHome(Dictionary<string, object> config)
+        // 换用了返回真。
+        internal static bool SetHome(Dictionary<string, object> config)
         {
             object home;
             if (config == null || !config.TryGetValue("u8Home", out home))
             {
-                return;
+                return false;
             }
             try
             {
                 Paths.SetU8Home(home as string);
+                return true;
             }
             catch (InvalidOperationException)
             {
+                return false;
             }
         }
 
-        static string[] Vendors(Dictionary<string, object> config)
+        internal static string[] Vendors(Dictionary<string, object> config)
         {
             BridgeConfig cfg = new BridgeConfig();
             try

@@ -26,6 +26,8 @@ namespace U8Co
             PeersSelfTest.Run();
             // 主机探测里的 U8 版本、目录说明和签名问题清单。
             ProbeU8SelfTest.Run();
+            // 兼容报告的字段取舍和大小上限。
+            CompatReportSelfTest.Run();
         }
 
         static void Expect(string name, bool ok)

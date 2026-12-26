@@ -84,7 +84,7 @@ namespace U8Co
             return row;
         }
 
-        static Dictionary<string, string> FeatureStatus(List<SigEntry> entries)
+        internal static Dictionary<string, string> FeatureStatus(List<SigEntry> entries)
         {
             Dictionary<string, string> map = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 0; i < entries.Count; i++)
