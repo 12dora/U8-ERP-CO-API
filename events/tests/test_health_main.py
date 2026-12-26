@@ -430,7 +430,8 @@ def test_all_threads_share_one_stop_limit(tmp_path):
     runner.stop.set()
     assert runner.wait() == main.EXIT_OK
     [first], [second] = threads["outbox"].limits, threads["poller"].limits
-    assert second < first <= cfg.bridge.timeout_seconds + main.STOP_MARGIN
+    limit = cfg.bridge.timeout_seconds + main.STOP_MARGIN
+    assert first == pytest.approx(limit, abs=1) and second < first
 
 
 def test_windows_host_uses_the_same_stop_limit():
