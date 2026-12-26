@@ -1,0 +1,240 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:U8CoManager">
+  <!-- 放行表：列宽只在这里定，表头和各行相同 -->
+  <GridLength x:Key="CellWidth">56</GridLength>
+  <GridLength x:Key="RestWidth">80</GridLength>
+
+  <DataTemplate x:Key="GrantBox">
+    <CheckBox IsChecked="{Binding On}" HorizontalAlignment="Center" Visibility="{Binding Exists, Converter={StaticResource Show}}" AutomationProperties.Name="{Binding Name}"/>
+  </DataTemplate>
+
+  <DataTemplate x:Key="GrantRowView">
+    <Border Style="{StaticResource ItemLine}">
+      <StackPanel>
+        <Grid Height="36" Margin="0,0,12,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="{StaticResource CellWidth}"/><ColumnDefinition Width="{StaticResource CellWidth}"/><ColumnDefinition Width="{StaticResource CellWidth}"/>
+            <ColumnDefinition Width="{StaticResource CellWidth}"/><ColumnDefinition Width="{StaticResource CellWidth}"/><ColumnDefinition Width="{StaticResource CellWidth}"/>
+            <ColumnDefinition Width="{StaticResource RestWidth}"/>
+          </Grid.ColumnDefinitions>
+          <CheckBox Content="{Binding Type.Label}" IsChecked="{Binding All.On}" VerticalAlignment="Center" Margin="12,0,0,0" ToolTip="{Binding Type.Label}"/>
+          <ContentPresenter Grid.Column="1" Content="{Binding Cells[0]}" ContentTemplate="{StaticResource GrantBox}" VerticalAlignment="Center"/>
+          <ContentPresenter Grid.Column="2" Content="{Binding Cells[1]}" ContentTemplate="{StaticResource GrantBox}" VerticalAlignment="Center"/>
+          <ContentPresenter Grid.Column="3" Content="{Binding Cells[2]}" ContentTemplate="{StaticResource GrantBox}" VerticalAlignment="Center"/>
+          <ContentPresenter Grid.Column="4" Content="{Binding Cells[3]}" ContentTemplate="{StaticResource GrantBox}" VerticalAlignment="Center"/>
+          <ContentPresenter Grid.Column="5" Content="{Binding Cells[4]}" ContentTemplate="{StaticResource GrantBox}" VerticalAlignment="Center"/>
+          <ContentPresenter Grid.Column="6" Content="{Binding Cells[5]}" ContentTemplate="{StaticResource GrantBox}" VerticalAlignment="Center"/>
+          <StackPanel Grid.Column="7" Orientation="Horizontal" HorizontalAlignment="Center" Visibility="{Binding RestCell.Exists, Converter={StaticResource Show}}">
+            <ContentPresenter Content="{Binding RestCell}" ContentTemplate="{StaticResource GrantBox}" VerticalAlignment="Center"/>
+            <Button Style="{StaticResource IconButton}" Tag="Down" Command="{Binding Toggle}" ToolTip="逐项选择其他操作" AutomationProperties.Name="逐项选择其他操作" Margin="4,0,0,0"/>
+          </StackPanel>
+        </Grid>
+        <Border Background="{StaticResource Back}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="38,4,12,4" Visibility="{Binding Open, Converter={StaticResource Show}}">
+          <ItemsControl ItemsSource="{Binding Rest}" Focusable="False">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate><DataTemplate><CheckBox Content="{Binding Text}" IsChecked="{Binding On}" ToolTip="{Binding Hint}"/></DataTemplate></ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Border>
+      </StackPanel>
+    </Border>
+  </DataTemplate>
+
+  <Style x:Key="GroupItem" TargetType="ListBoxItem">
+    <Setter Property="Height" Value="34"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+    <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ListBoxItem">
+          <Border x:Name="B" Background="Transparent" CornerRadius="{StaticResource Radius}" Padding="12,0">
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Right" Style="{StaticResource Small}" Text="{Binding Count}"/>
+              <TextBlock x:Name="T" Style="{StaticResource Body}" Text="{Binding Name}"/>
+            </DockPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{StaticResource SurfaceHover}"/></Trigger>
+            <Trigger Property="IsSelected" Value="True"><Setter TargetName="B" Property="Background" Value="{StaticResource AccentSoft}"/><Setter TargetName="T" Property="FontWeight" Value="SemiBold"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- 一周里的一天 -->
+  <Style x:Key="DayButton" TargetType="CheckBox">
+    <Setter Property="Width" Value="32"/>
+    <Setter Property="Height" Value="{StaticResource ControlHeight}"/>
+    <Setter Property="Margin" Value="0,0,4,0"/>
+    <Setter Property="FontSize" Value="{StaticResource Size.Body}"/>
+    <Setter Property="Foreground" Value="{StaticResource Text2}"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <Border x:Name="B" Background="{StaticResource Surface}" BorderBrush="{StaticResource ControlLine}" BorderThickness="1" CornerRadius="{StaticResource Radius}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="{StaticResource ControlLineHover}"/></Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="B" Property="Background" Value="{StaticResource Accent}"/><Setter TargetName="B" Property="BorderBrush" Value="{StaticResource Accent}"/>
+              <Setter Property="Foreground" Value="White"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="HeadCell" TargetType="TextBlock" BasedOn="{StaticResource Small}"><Setter Property="HorizontalAlignment" Value="Center"/></Style>
+
+  <DataTemplate DataType="{x:Type local:PolicyDialog}">
+    <DockPanel>
+      <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Margin="0,-8,0,16">
+        <StackPanel Orientation="Horizontal">
+          <RadioButton Style="{StaticResource TabButton}" Content="单据和操作" IsChecked="{Binding ShowOps}"/>
+          <RadioButton Style="{StaticResource TabButton}" Content="上限和操作员" IsChecked="{Binding ShowLimits}"/>
+        </StackPanel>
+      </Border>
+      <Grid>
+        <DockPanel Visibility="{Binding ShowOps, Converter={StaticResource Show}}">
+          <DockPanel DockPanel.Dock="Top" Height="32" Margin="0,0,0,12">
+            <ComboBox DockPanel.Dock="Left" Width="200" SelectedIndex="{Binding Mode}" AutomationProperties.Name="允许的写入">
+              <ComboBoxItem Content="允许全部写入"/><ComboBoxItem Content="只允许勾选的操作"/><ComboBoxItem Content="全部只读"/>
+            </ComboBox>
+            <Button DockPanel.Dock="Right" Content="清空" Command="{Binding Clear}" ToolTip="取消下面列出的全部勾选" Margin="8,0,0,0" Visibility="{Binding Choosing, Converter={StaticResource Show}}"/>
+            <TextBox DockPanel.Dock="Right" Width="200" HorizontalAlignment="Right" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Tag="搜索单据" Visibility="{Binding Choosing, Converter={StaticResource Show}}" AutomationProperties.Name="搜索单据"/>
+          </DockPanel>
+          <Grid>
+            <TextBlock Text="{Binding ModeText}" Margin="0,8,0,0">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock" BasedOn="{StaticResource Para}">
+                  <Setter Property="Foreground" Value="{StaticResource Text2}"/>
+                  <Style.Triggers><DataTrigger Binding="{Binding Choosing}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+            <Grid Visibility="{Binding Choosing, Converter={StaticResource Show}}">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="136"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <ListBox ItemsSource="{Binding Groups}" SelectedItem="{Binding SelectedGroup}" ItemContainerStyle="{StaticResource GroupItem}" Background="Transparent" BorderThickness="0" Margin="0,0,16,0" AutomationProperties.Name="单据分类">
+                <ListBox.Template><ControlTemplate TargetType="ListBox"><ScrollViewer><ItemsPresenter/></ScrollViewer></ControlTemplate></ListBox.Template>
+              </ListBox>
+              <Border Grid.Column="1" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="{StaticResource Radius}">
+                <DockPanel>
+                  <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+                    <Grid Height="32" Margin="0,0,12,0">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="{StaticResource CellWidth}"/><ColumnDefinition Width="{StaticResource CellWidth}"/><ColumnDefinition Width="{StaticResource CellWidth}"/>
+                        <ColumnDefinition Width="{StaticResource CellWidth}"/><ColumnDefinition Width="{StaticResource CellWidth}"/><ColumnDefinition Width="{StaticResource CellWidth}"/>
+                        <ColumnDefinition Width="{StaticResource RestWidth}"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Style="{StaticResource Small}" Text="单据" Margin="12,0,0,0"/>
+                      <TextBlock Grid.Column="1" Style="{StaticResource HeadCell}" Text="新增"/>
+                      <TextBlock Grid.Column="2" Style="{StaticResource HeadCell}" Text="修改"/>
+                      <TextBlock Grid.Column="3" Style="{StaticResource HeadCell}" Text="审核"/>
+                      <TextBlock Grid.Column="4" Style="{StaticResource HeadCell}" Text="弃审"/>
+                      <TextBlock Grid.Column="5" Style="{StaticResource HeadCell}" Text="删除"/>
+                      <TextBlock Grid.Column="6" Style="{StaticResource HeadCell}" Text="生单"/>
+                      <TextBlock Grid.Column="7" Style="{StaticResource HeadCell}" Text="其他"/>
+                    </Grid>
+                  </Border>
+                  <TextBlock DockPanel.Dock="Top" Style="{StaticResource Body}" Foreground="{StaticResource Text2}" Text="没有找到这种单据。" Margin="12,16" Visibility="{Binding NoRows, Converter={StaticResource Show}}"/>
+                  <ScrollViewer><ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource GrantRowView}" Focusable="False"/></ScrollViewer>
+                </DockPanel>
+              </Border>
+            </Grid>
+          </Grid>
+        </DockPanel>
+        <ScrollViewer Visibility="{Binding ShowLimits, Converter={StaticResource Show}}">
+          <StackPanel MaxWidth="544" HorizontalAlignment="Left" Width="544">
+            <local:Field Label="每天写入次数"><TextBox Text="{Binding PerDay, UpdateSourceTrigger=PropertyChanged}" Tag="不限"/></local:Field>
+            <local:Field Label="单张金额（元）" Hint="单据合计金额超过时拒绝写入"><TextBox Text="{Binding Amount, UpdateSourceTrigger=PropertyChanged}" Tag="不限"/></local:Field>
+            <Expander Header="高级" IsExpanded="{Binding More}">
+              <StackPanel Margin="0,8,0,0">
+                <local:Field Label="每分钟次数"><TextBox Text="{Binding PerMinute, UpdateSourceTrigger=PropertyChanged}" Tag="不限"/></local:Field>
+                <local:Field Label="单张行数"><TextBox Text="{Binding Lines, UpdateSourceTrigger=PropertyChanged}" Tag="不限"/></local:Field>
+                <local:Field Label="允许的操作员"><TextBox Text="{Binding AllowOperators, UpdateSourceTrigger=PropertyChanged}" Tag="不填为不限，多个用逗号分隔"/></local:Field>
+                <local:Field Label="禁止的操作员" Hint="同时出现在两处时，以禁止为准" Margin="0"><TextBox Text="{Binding DenyOperators, UpdateSourceTrigger=PropertyChanged}" Tag="操作员编码，多个用逗号分隔"/></local:Field>
+              </StackPanel>
+            </Expander>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </DockPanel>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type local:PolicyReviewDialog}">
+    <StackPanel>
+      <StackPanel Visibility="{Binding HasWidening, Converter={StaticResource Show}}" Margin="0,0,0,8">
+        <DockPanel Margin="0,0,0,8">
+          <TextBlock DockPanel.Dock="Right" Style="{StaticResource Small}" Text="{Binding CountText}"/>
+          <TextBlock Style="{StaticResource Heading}" Text="以下改动放宽了写入权限，请逐项确认"/>
+        </DockPanel>
+        <Border Background="{StaticResource WarnSoft}" CornerRadius="{StaticResource Radius}" Padding="12,4">
+          <ItemsControl ItemsSource="{Binding Widening}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate><CheckBox IsChecked="{Binding On}" ><TextBlock Style="{StaticResource Para}" MaxWidth="488" Text="{Binding Text}" Margin="0,5"/></CheckBox></DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Border>
+      </StackPanel>
+      <StackPanel Visibility="{Binding HasNarrowing, Converter={StaticResource Show}}">
+        <TextBlock Style="{StaticResource Heading}" Text="其他改动" Margin="0,8,0,4"/>
+        <ItemsControl ItemsSource="{Binding Narrowing}" ItemTemplate="{StaticResource BulletLine}" Focusable="False"/>
+      </StackPanel>
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type local:PauseDialog}">
+    <StackPanel>
+      <TextBlock Style="{StaticResource Para}" Text="{Binding Effect}" Margin="0,0,0,12"/>
+      <local:Field Label="范围">
+        <StackPanel>
+          <StackPanel Orientation="Horizontal">
+            <RadioButton Content="全部账套" IsChecked="{Binding All}" Margin="0,0,24,0"/>
+            <RadioButton Content="指定账套" IsChecked="{Binding Some}"/>
+          </StackPanel>
+          <ItemsControl ItemsSource="{Binding Accounts}" Focusable="False" Visibility="{Binding Some, Converter={StaticResource Show}}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate><DataTemplate><CheckBox Content="{Binding Text}" IsChecked="{Binding On}" Width="80"/></DataTemplate></ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </local:Field>
+      <local:Field Label="原因" Hint="写入被拒绝时一并告诉调用方" Margin="0"><TextBox Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}" Tag="例如 月末结账"/></local:Field>
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type local:PolicyTimesDialog}">
+    <StackPanel>
+      <TextBlock Style="{StaticResource Para}" Text="对全部账套有效。不在时段内的写入会被拒绝，查询不受影响。" Margin="0,0,0,12"/>
+      <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+        <RadioButton Content="不限" IsChecked="{Binding Always}" Margin="0,0,24,0"/>
+        <RadioButton Content="只在以下时段" IsChecked="{Binding Limited}"/>
+      </StackPanel>
+      <StackPanel Visibility="{Binding Limited, Converter={StaticResource Show}}" Margin="0,0,0,12">
+        <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <DockPanel Margin="0,0,0,8">
+                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Tag="Close" Command="{Binding Remove}" ToolTip="移除" AutomationProperties.Name="移除时段"/>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,8,0">
+                  <TextBox Width="64" Text="{Binding Start}" AutomationProperties.Name="开始时间"/>
+                  <TextBlock Style="{StaticResource Body}" Text="至" Margin="8,0"/>
+                  <TextBox Width="64" Text="{Binding End}" AutomationProperties.Name="结束时间"/>
+                </StackPanel>
+                <ItemsControl ItemsSource="{Binding Days}" Focusable="False">
+                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate><DataTemplate><CheckBox Style="{StaticResource DayButton}" Content="{Binding Text}" IsChecked="{Binding On}"/></DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </DockPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Tag="Add" Content="添加时段" Command="{Binding Add}" HorizontalAlignment="Left"/>
+      </StackPanel>
+      <local:Field Label="禁止写入日期" Hint="这些日期全天不能写入，例如盘点日" Margin="0"><TextBox Text="{Binding DenyDates, UpdateSourceTrigger=PropertyChanged}" Tag="例如 2026-12-31，多个用逗号分隔"/></local:Field>
+    </StackPanel>
+  </DataTemplate>
+</ResourceDictionary>

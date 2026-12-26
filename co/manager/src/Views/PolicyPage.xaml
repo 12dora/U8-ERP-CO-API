@@ -1,0 +1,53 @@
+<UserControl x:Class="U8CoManager.PolicyPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:U8CoManager">
+  <local:PageFrame>
+    <local:PageFrame.Actions>
+      <StackPanel Orientation="Horizontal">
+        <Button Content="撤销上次修改" Command="{Binding Undo}" Margin="0,0,8,0" Visibility="{Binding CanUndo, Converter={StaticResource Show}}"/>
+        <Button Tag="Lock" Content="暂停写入" Command="{Binding Pause}" Visibility="{Binding CanPause, Converter={StaticResource Show}}"/>
+      </StackPanel>
+    </local:PageFrame.Actions>
+    <StackPanel>
+      <ContentControl Style="{StaticResource Banner}" Content="{Binding Banner}"/>
+      <ContentControl Style="{StaticResource Banner}" Content="{Binding ReadOnlyNote}"/>
+      <local:Section Header="账套">
+        <Grid>
+          <TextBlock Text="还没有开放账套。请先在「账套与访问」中添加。" Style="{StaticResource Body}" Foreground="{StaticResource Text2}" Margin="16,20" Visibility="{Binding NoRows, Converter={StaticResource Show}}"/>
+          <local:PlainGrid ItemsSource="{Binding Rows}" RowHeight="60">
+            <local:PlainGrid.Style>
+              <Style TargetType="local:PlainGrid" BasedOn="{StaticResource {x:Type local:PlainGrid}}">
+                <Style.Triggers><DataTrigger Binding="{Binding NoRows}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+              </Style>
+            </local:PlainGrid.Style>
+            <local:PlainGrid.Columns>
+              <DataGridTextColumn Header="账套" Width="64" Binding="{Binding Account}" ElementStyle="{StaticResource Cut}"/>
+              <DataGridTemplateColumn Header="允许写入和上限" Width="*">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <StackPanel Background="Transparent">
+                      <TextBlock Style="{StaticResource Body}" TextTrimming="CharacterEllipsis" Text="{Binding Allowed}" ToolTip="{Binding Allowed}"/>
+                      <TextBlock Style="{StaticResource Small}" TextTrimming="CharacterEllipsis" Text="{Binding Limits}" ToolTip="{Binding Limits}" Margin="0,4,0,0"/>
+                    </StackPanel>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTextColumn Header="今日写入" Width="80" Binding="{Binding Used}" ElementStyle="{StaticResource Cut}"/>
+              <DataGridTemplateColumn Header="状态" Width="128">
+                <DataGridTemplateColumn.CellTemplate><DataTemplate><local:Badge Level="{Binding Level}" Text="{Binding StateText}"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTemplateColumn Width="60" CellStyle="{StaticResource ActionCell}">
+                <DataGridTemplateColumn.CellTemplate><DataTemplate><Button Style="{StaticResource LinkButton}" Content="修改" Command="{Binding Edit}"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+            </local:PlainGrid.Columns>
+          </local:PlainGrid>
+        </Grid>
+      </local:Section>
+      <local:Section Header="共用设置" Margin="0">
+        <StackPanel>
+          <local:SettingRow Icon="Clock" Title="允许写入的时间" Text="{Binding TimesText}"><Button Content="修改" Command="{Binding EditTimes}"/></local:SettingRow>
+          <Border Style="{StaticResource RowLine}"/>
+          <local:SettingRow Icon="Blocks" Title="没有单独设置的账套" Text="{Binding UnlistedText}"><Button Content="{Binding UnlistedAction}" Command="{Binding SwitchUnlisted}"/></local:SettingRow>
+        </StackPanel>
+      </local:Section>
+    </StackPanel>
+  </local:PageFrame>
+</UserControl>

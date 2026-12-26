@@ -1,0 +1,72 @@
+{
+ "ok": false,
+ "state": "fail",
+ "windows": "10.0.20348",
+ "api_service": true,
+ "dotnet_release": 528449,
+ "powershell": "5.1.20348.1",
+ "u8_home": null,
+ "u8_server": null,
+ "license_server": null,
+ "port": 18089,
+ "signatures": "ok",
+ "products": [],
+ "installations": [],
+ "checks": [
+  {
+   "id": "windows",
+   "state": "ok",
+   "text": "Windows Server 2022\uff0810.0.20348\uff09"
+  },
+  {
+   "id": "os64",
+   "state": "ok",
+   "text": "64 \u4f4d\u64cd\u4f5c\u7cfb\u7edf"
+  },
+  {
+   "id": "dotnet",
+   "state": "ok",
+   "text": ".NET Framework 4.8"
+  },
+  {
+   "id": "powershell",
+   "state": "ok",
+   "text": "Windows PowerShell 5.1"
+  },
+  {
+   "id": "u8_home",
+   "state": "fail",
+   "text": "\u6ca1\u6709\u627e\u5230 U8 \u5b89\u88c5\u76ee\u5f55"
+  },
+  {
+   "id": "u8_server",
+   "state": "ok",
+   "text": "U8 \u5e94\u7528\u670d\u52a1\u5668 APPHOST"
+  },
+  {
+   "id": "license_server",
+   "state": "ok",
+   "text": "\u52a0\u5bc6\u670d\u52a1\u5668 APPHOST"
+  },
+  {
+   "id": "u8_products",
+   "state": "ok",
+   "text": "U8+ V18.0"
+  },
+  {
+   "id": "signatures",
+   "state": "warn",
+   "text": "2 \u4e2a\u7ec4\u4ef6\u7684\u7b7e\u540d\u4e0e\u5df2\u9a8c\u8bc1\u7684\u7248\u672c\u4e0d\u540c\uff0c\u5b89\u88c5\u540e\u8bf7\u8fd0\u884c\u7b7e\u540d\u81ea\u68c0"
+  },
+  {
+   "id": "port",
+   "state": "ok",
+   "text": "\u7aef\u53e3 18089 \u53ef\u7528"
+  },
+  {
+   "id": "existing",
+   "state": "ok",
+   "text": "\u6ca1\u6709\u5df2\u5b89\u88c5\u7684\u670d\u52a1"
+  }
+ ]
+}

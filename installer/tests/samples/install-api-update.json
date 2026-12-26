@@ -1,0 +1,9 @@
+{
+ "ok": true,
+ "action": "install-api",
+ "service": "u8co-api",
+ "version": "0.0.1",
+ "url": "http://127.0.0.1:18090",
+ "upgraded": true,
+ "warnings": []
+}

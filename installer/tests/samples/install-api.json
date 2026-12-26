@@ -1,0 +1,9 @@
+{
+ "ok": true,
+ "action": "install-api",
+ "service": "u8co-api",
+ "version": "0.0.1",
+ "url": "https://APPHOST:18090",
+ "token": "u8co_0123456789abcdef_EXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEE",
+ "warnings": []
+}

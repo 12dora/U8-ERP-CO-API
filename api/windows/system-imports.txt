@@ -1,0 +1,58 @@
+# 离线包引入的系统函数：DLL 名，后接函数名或 #序号。逐个对照过 Windows Server 2012 R2（内部版本 9600）的系统文件。
+# 只列离线包用到的；Universal CRT 的函数不在这里（由包里自带的文件提供）。不要手工增删，重新生成：
+# python check_imports.py <离线包目录> --reference <放 2012 R2 系统文件的目录>
+advapi32.dll AdjustTokenPrivileges ConvertStringSecurityDescriptorToSecurityDescriptorW CryptAcquireContextW CryptGenRandom CryptReleaseContext
+advapi32.dll DeregisterEventSource GetUserNameW LookupPrivilegeValueA OpenProcessToken RegCloseKey RegConnectRegistryW RegCreateKeyExW RegCreateKeyW
+advapi32.dll RegDeleteKeyExW RegDeleteKeyW RegDeleteValueW RegEnumKeyExW RegEnumValueW RegFlushKey RegLoadKeyW RegOpenKeyExW RegQueryInfoKeyW
+advapi32.dll RegQueryValueExW RegSaveKeyW RegSetValueExW RegisterEventSourceW ReportEventW
+api-ms-win-core-path-l1-1-0.dll PathCchCombineEx PathCchSkipRoot
+api-ms-win-core-synch-l1-2-0.dll WaitOnAddress WakeByAddressAll WakeByAddressSingle
+bcrypt.dll BCryptGenRandom
+bcryptprimitives.dll ProcessPrng
+cabinet.dll #10 #11 #13 #14
+crypt32.dll CertAddStoreToCollection CertCloseStore CertEnumCRLsInStore CertEnumCertificatesInStore CertFindCertificateInStore CertFreeCRLContext
+crypt32.dll CertFreeCertificateContext CertGetEnhancedKeyUsage CertOpenStore CertOpenSystemStoreW
+iphlpapi.dll ConvertInterfaceLuidToNameW FreeMibTable GetIfTable2Ex if_indextoname if_nametoindex
+kernel32.dll AcquireSRWLockExclusive AcquireSRWLockShared AddDllDirectory AddVectoredExceptionHandler AreFileApisANSI Beep CancelIoEx CloseHandle
+kernel32.dll CompareStringOrdinal ConnectNamedPipe ConvertFiberToThread ConvertThreadToFiberEx CopyFile2 CreateDirectoryW CreateEventA CreateEventW
+kernel32.dll CreateFiberEx CreateFileMappingW CreateFileW CreateHardLinkW CreateIoCompletionPort CreateMutexA CreateNamedPipeW CreatePipe
+kernel32.dll CreateProcessW CreateSemaphoreA CreateSymbolicLinkW CreateThread CreateWaitableTimerExW DeleteCriticalSection DeleteFiber DeleteFileW
+kernel32.dll DeleteProcThreadAttributeList DeviceIoControl DisableThreadLibraryCalls DuplicateHandle EncodePointer EnterCriticalSection ExitProcess
+kernel32.dll ExpandEnvironmentStringsW FileTimeToDosDateTime FileTimeToLocalFileTime FindClose FindFirstFileW FindFirstVolumeW FindNextFileW
+kernel32.dll FindNextVolumeW FindVolumeClose FlsAlloc FlsFree FlsSetValue FlushFileBuffers FlushViewOfFile FormatMessageA FormatMessageW FreeLibrary
+kernel32.dll GenerateConsoleCtrlEvent GetACP GetActiveProcessorCount GetComputerNameExW GetConsoleCP GetConsoleMode GetConsoleOutputCP
+kernel32.dll GetConsoleScreenBufferInfo GetCurrentDirectoryW GetCurrentProcess GetCurrentProcessId GetCurrentThread GetCurrentThreadId
+kernel32.dll GetDiskFreeSpaceExW GetDriveTypeW GetEnvironmentVariableW GetErrorMode GetExitCodeProcess GetExitCodeThread GetFileAttributesExW
+kernel32.dll GetFileAttributesW GetFileInformationByHandle GetFileInformationByHandleEx GetFileSize GetFileSizeEx GetFileType GetFinalPathNameByHandleW
+kernel32.dll GetFullPathNameW GetHandleInformation GetLastError GetLocaleInfoA GetLogicalDriveStringsW GetLongPathNameW GetModuleFileNameW
+kernel32.dll GetModuleHandleExW GetModuleHandleW GetNamedPipeHandleStateW GetNumberOfConsoleInputEvents GetOverlappedResult GetProcAddress
+kernel32.dll GetProcessHeap GetProcessTimes GetQueuedCompletionStatus GetShortPathNameW GetStartupInfoW GetStdHandle GetStringTypeW GetSystemDirectoryA
+kernel32.dll GetSystemInfo GetSystemTime GetSystemTimeAdjustment GetSystemTimeAsFileTime GetSystemTimePreciseAsFileTime GetTempPathW GetThreadTimes
+kernel32.dll GetTickCount GetTickCount64 GetTimeZoneInformation GetVersion GetVersionExW GetVolumePathNameW GetVolumePathNamesForVolumeNameW HeapAlloc
+kernel32.dll HeapCompact HeapCreate HeapDestroy HeapFree HeapReAlloc HeapSize HeapValidate InitializeCriticalSection
+kernel32.dll InitializeCriticalSectionAndSpinCount InitializeProcThreadAttributeList InitializeSListHead InitializeSRWLock InterlockedFlushSList
+kernel32.dll InterlockedPushEntrySList IsDebuggerPresent IsProcessorFeaturePresent IsThreadAFiber LCMapStringEx LeaveCriticalSection LoadLibraryA
+kernel32.dll LoadLibraryExA LoadLibraryExW LoadLibraryW LocalFree LockFileEx MapViewOfFile MoveFileExW MultiByteToWideChar
+kernel32.dll NeedCurrentDirectoryForExePathW OpenFileMappingW OpenProcess OutputDebugStringA OutputDebugStringW PeekNamedPipe
+kernel32.dll PostQueuedCompletionStatus PssCaptureSnapshot PssFreeSnapshot PssQuerySnapshot QueryPerformanceCounter QueryPerformanceFrequency
+kernel32.dll RaiseException ReadConsoleA ReadConsoleW ReadFile RegisterWaitForSingleObject ReleaseMutex ReleaseSRWLockExclusive ReleaseSRWLockShared
+kernel32.dll ReleaseSemaphore RemoveDirectoryW RemoveDllDirectory RemoveVectoredExceptionHandler ResetEvent RtlCaptureContext RtlLookupFunctionEntry
+kernel32.dll RtlPcToFileHeader RtlUnwind RtlUnwindEx RtlVirtualUnwind SetConsoleMode SetCurrentDirectoryW SetEndOfFile SetEnvironmentVariableW
+kernel32.dll SetErrorMode SetEvent SetFileAttributesW SetFilePointerEx SetFileTime SetHandleInformation SetLastError SetNamedPipeHandleState
+kernel32.dll SetUnhandledExceptionFilter SetWaitableTimerEx Sleep SleepEx SwitchToFiber SystemTimeToFileTime TerminateProcess TlsAlloc TlsFree
+kernel32.dll TlsGetValue TlsSetValue TryAcquireSRWLockExclusive TryEnterCriticalSection UnhandledExceptionFilter UnlockFileEx UnmapViewOfFile
+kernel32.dll UnregisterWait UnregisterWaitEx UpdateProcThreadAttribute VerSetConditionMask VerifyVersionInfoA VirtualAlloc VirtualFree VirtualLock
+kernel32.dll VirtualProtect VirtualQuery WaitForMultipleObjects WaitForMultipleObjectsEx WaitForSingleObject WaitForSingleObjectEx WaitNamedPipeW
+kernel32.dll WideCharToMultiByte WriteConsoleW WriteFile lstrlenW
+msi.dll #115 #116 #118 #121 #123 #125 #148 #149 #151 #152 #153 #158 #159 #160 #163 #166 #167 #17 #170 #20 #32 #48 #77 #8 #92
+ntdll.dll NtWriteFile RtlNtStatusToDosError
+ole32.dll CoCreateInstance CoInitializeEx CoInitializeSecurity CoSetProxyBlanket CoUninitialize ProgIDFromCLSID
+oleaut32.dll #2 #200 #4 #6 #7 #9
+propsys.dll VariantToString
+rpcrt4.dll RpcStringFreeW UuidCreate UuidCreateSequential UuidFromStringW UuidToStringW
+user32.dll GetProcessWindowStation GetUserObjectInformationW MessageBeep MessageBoxW
+version.dll GetFileVersionInfoSizeW GetFileVersionInfoW VerQueryValueW
+winmm.dll PlaySoundW
+ws2_32.dll #1 #10 #11 #111 #112 #115 #116 #12 #13 #14 #15 #151 #16 #17 #18 #19 #2 #20 #21 #22 #23 #3 #4 #5 #51 #52 #53 #55 #56 #6 #7 #8 #9 WSAConnect
+ws2_32.dll WSADuplicateSocketW WSAIoctl WSARecv WSARecvFrom WSASend WSASendTo WSASocketA WSASocketW WSAStringToAddressW freeaddrinfo getaddrinfo
+ws2_32.dll getnameinfo inet_ntop inet_pton

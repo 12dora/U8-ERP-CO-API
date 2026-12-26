@@ -1,5 +1,4 @@
-#Requires -Version 7.4
-#Requires -PSEdition Core
+﻿#Requires -Version 5.1
 # 路径断言。调用方先保存自己的目录，再 dot-source，然后 Initialize-Staging。
 # 运行目录（-RuntimeRoot）是桥读写 config.json、secret.hex、日志的地方；U8 安装目录（-U8Home）只读不写。
 
@@ -80,8 +79,11 @@ function Assert-UnderStaging([string]$Path) {
 
 function Assert-UnderRuntime([string]$Path) {
     if ([string]::IsNullOrWhiteSpace($script:RuntimeRoot)) { throw "尚未初始化运行目录" }
+    return (Assert-UnderRoot $script:RuntimeRoot $Path)
+}
+
+function Assert-UnderRoot([string]$Root, [string]$Path) {
     $full = [System.IO.Path]::GetFullPath($Path)
-    $root = $script:RuntimeRoot
     if ($full.Equals($root, [System.StringComparison]::OrdinalIgnoreCase)) { return $full }
     $prefix = $root.TrimEnd("\") + "\"
     if ($full.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) { return $full }
@@ -95,39 +97,41 @@ function Assert-NoReparse([string]$Path) {
 }
 
 function Get-OwnerSid([string]$Path) {
-    # pwsh 7(.NET 8)的 FileInfo/DirectoryInfo 没有实例方法 GetAccessControl;Get-Acl -LiteralPath 两边都能用。
+    # PowerShell 7(.NET 8)的 FileInfo/DirectoryInfo 没有实例方法 GetAccessControl;Get-Acl -LiteralPath 两边都能用。
     $owner = (Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier])
     return [string]$owner.Value
 }
 
-function Assert-OneOwner([string]$Path) {
+# $ExtraSids：除 SYSTEM、Administrators 外还接受的所有者（API 服务的数据和日志归它的服务账户）。
+function Assert-OneOwner([string]$Path, [string[]]$ExtraSids = @()) {
     $sid = Get-OwnerSid $Path
     if ($sid -eq "S-1-5-18") { return }
     if ($sid -eq "S-1-5-32-544") { return }
+    if ($ExtraSids -contains $sid) { return }
     # 常见于别的管理员账号手工放进来的文件。核对内容无误后把整棵树的所有者改回 Administrators 再重跑。
     throw ("拒绝继续：所有者不是 SYSTEM 或 Administrators " + $Path + " " + $sid + "。核对这些文件确实是自己放的之后，以管理员身份执行 icacls.exe `"" + $script:RuntimeRoot + "`" /setowner *S-1-5-32-544 /T /C 再重跑")
 }
 
-function Assert-TreeItem([string]$Path) {
+function Assert-TreeItem([string]$Path, [string[]]$ExtraSids = @()) {
     Assert-NoReparse $Path
-    Assert-OneOwner $Path
+    Assert-OneOwner $Path $ExtraSids
 }
 
-function Push-Child($Pending, [string]$Child) {
-    Assert-TreeItem $Child
+function Push-Child($Pending, [string]$Child, [string[]]$ExtraSids = @()) {
+    Assert-TreeItem $Child $ExtraSids
     if (-not [System.IO.Directory]::Exists($Child)) { return }
     $Pending.Enqueue($Child)
 }
 
-function Assert-ExistingOwners([string]$Root) {
+function Assert-ExistingOwners([string]$Root, [string[]]$ExtraSids = @()) {
     if (-not [System.IO.Directory]::Exists($Root)) { return }
     $pending = New-Object System.Collections.Generic.Queue[string]
     $pending.Enqueue($Root)
     while ($pending.Count -gt 0) {
         $dir = $pending.Dequeue()
-        Assert-TreeItem $dir
+        Assert-TreeItem $dir $ExtraSids
         foreach ($child in [System.IO.Directory]::GetFileSystemEntries($dir)) {
-            Push-Child $pending $child
+            Push-Child $pending $child $ExtraSids
         }
     }
 }
@@ -214,16 +218,20 @@ function Lock-NewLevel([string]$Dir) {
 # 抓住检查与新建之间别人抢先建出的上级目录或放进来的东西（所有者会是他自己）。
 # 本次新建的各级先改好所有者再复查，最后才递归改整棵树的所有者，免得复查前把别人放进来的东西也改成 Administrators。
 function Lock-U8CoRoot {
+    Lock-RootDir
+    Set-RootOwner
+}
+
+function Lock-RootDir([string[]]$ExtraSids = @()) {
     Assert-SafeAncestors $script:RuntimeRoot
-    Assert-ExistingOwners $script:RuntimeRoot
+    Assert-ExistingOwners $script:RuntimeRoot $ExtraSids
     $created = Get-MissingLevels $script:RuntimeRoot
     [void][System.IO.Directory]::CreateDirectory($script:RuntimeRoot)
     foreach ($dir in $created) { Lock-NewLevel $dir }
     & icacls.exe $script:RuntimeRoot /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"
     if ($LASTEXITCODE -ne 0) { throw "icacls 授权失败" }
     Assert-SafeAncestors $script:RuntimeRoot
-    Assert-ExistingOwners $script:RuntimeRoot
-    Set-RootOwner
+    Assert-ExistingOwners $script:RuntimeRoot $ExtraSids
 }
 
 function Set-RootOwner {
@@ -283,11 +291,153 @@ function Get-ServiceExe([string]$PathName) {
 }
 
 # 返回服务是否已存在。调用方先校验过服务名的字符集，拼进 WQL 是安全的。
-function Assert-BridgeService([string]$Name) {
+function Assert-ServiceExe([string]$Name, [string]$Want, [string]$Label) {
     $svc = Get-CimInstance -ClassName Win32_Service -Filter ("Name='" + $Name + "'")
     if ($null -eq $svc) { return $false }
-    $want = Join-Path $script:RuntimeRoot "bin\u8co-bridge.exe"
     $exe = Get-ServiceExe ([string]$svc.PathName)
-    if ($exe.Equals($want, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
-    throw ("服务 " + $Name + " 已存在但不是这个运行目录的桥（" + $svc.PathName + "），拒绝停止、改配置或删除。核对 -ServiceName 和 -Root")
+    if ($exe.Equals($Want, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+    $script:FailureCode = "foreign_service"
+    throw ("服务 " + $Name + " 已存在但不是这个运行目录的" + $Label + "（" + $svc.PathName + "），拒绝停止、改配置或删除。核对 -ServiceName 和 -Root")
+}
+
+function Assert-BridgeService([string]$Name) {
+    return (Assert-ServiceExe $Name (Join-Path $script:RuntimeRoot "bin\u8co-bridge.exe") "桥")
+}
+
+# ---- 写文件 ----
+# 以管理员身份写配置、密钥、备份和连接文件都经下面这组函数：新内容先写进同目录的暂存目录，再整个换上；
+# 换不上时原文件不变。不写链接。Stop-Script、Set-AdminOwner 在 InstallCommon.ps1。
+
+# 不继承、只给 $Grants 里各 SID 的访问权限。$Grants：SID = 权限名；目录的子项继承同样的权限。
+function New-ClosedAcl($Grants, [bool]$Directory) {
+    $acl = New-Object System.Security.AccessControl.FileSecurity
+    $spread = "None"
+    if ($Directory) {
+        $acl = New-Object System.Security.AccessControl.DirectorySecurity
+        $spread = "ContainerInherit, ObjectInherit"
+    }
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($sid in $Grants.Keys) {
+        $who = New-Object System.Security.Principal.SecurityIdentifier($sid)
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($who, $Grants[$sid], $spread, "None", "Allow")))
+    }
+    return $acl
+}
+
+# SYSTEM、Administrators 和当前账户完全控制。
+function Get-PrivateGrants {
+    $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $grants = @{ "S-1-5-18" = "FullControl"; "S-1-5-32-544" = "FullControl" }
+    # 以 SYSTEM 运行时当前账户已在表里，写进字面量会因键重复报错。
+    $grants[$user] = "FullControl"
+    return $grants
+}
+
+# 建出来就只有这三个账户能进：先建再收紧时，别人可以抢在中间放进文件。
+function New-PrivateDir([string]$Path) {
+    $acl = New-ClosedAcl (Get-PrivateGrants) $true
+    $info = New-Object System.IO.DirectoryInfo $Path
+    # 带权限建目录的方法在 .NET Framework 上属于 DirectoryInfo，在 PowerShell 7 上是扩展方法。
+    if ($PSVersionTable.PSVersion.Major -ge 6) { [System.IO.FileSystemAclExtensions]::Create($info, $acl) }
+    else { $info.Create($acl) }
+    Assert-NoReparse $Path
+    $owner = Get-OwnerSid $Path
+    if ($script:TrustedSids -notcontains $owner -and $owner -ne [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value) {
+        throw ("拒绝继续：暂存目录的所有者是 " + $owner + "，可能被别人抢先建出 " + $Path)
+    }
+}
+
+function Set-PrivateFile([string]$Path) {
+    Set-Acl -LiteralPath $Path -AclObject (New-ClosedAcl (Get-PrivateGrants) $false)
+}
+
+# 只写新文件，已经有同名文件时报错，不沿用。
+function Write-NewBytes([string]$Path, [byte[]]$Bytes) {
+    $stream = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+    try { $stream.Write($Bytes, 0, $Bytes.Length) } finally { $stream.Dispose() }
+}
+
+function Move-IntoPlace([string]$New, [string]$Path, [string]$Old, [bool]$Private) {
+    if (-not [System.IO.File]::Exists($Path)) { [System.IO.File]::Move($New, $Path); return }
+    # File.Replace 保留原文件的访问权限。
+    if (-not $Private) { [System.IO.File]::Replace($New, $Path, [NullString]::Value); return }
+    # 私密文件不能沿用原文件上别的授权：移开原文件再换上，换不上时移回。
+    [System.IO.File]::Move($Path, $Old)
+    try { [System.IO.File]::Move($New, $Path) } catch { [System.IO.File]::Move($Old, $Path); throw }
+}
+
+# 原文件没能移回时留在暂存目录里。
+function Remove-Stage([string]$Stage, [string]$Path) {
+    $names = @("new")
+    if ([System.IO.File]::Exists($Path)) { $names += "old" }
+    try {
+        foreach ($name in $names) { [System.IO.File]::Delete((Join-Path $Stage $name)) }
+        [System.IO.Directory]::Delete($Stage)
+    } catch { Write-Warning ("临时目录没能删掉，请手工核对后删除：" + $Stage) }
+}
+
+# $Private：只给 SYSTEM、Administrators、当前账户；否则已有文件沿用它的访问权限，新文件继承目录的。
+function Write-SafeFile([string]$Path, [byte[]]$Bytes, [switch]$Private) {
+    if ([System.IO.File]::Exists($Path)) { Assert-NoReparse $Path }
+    $stage = Join-Path ([System.IO.Path]::GetDirectoryName($Path)) (".u8co-stage-" + [guid]::NewGuid().ToString("n"))
+    if ($Private) { New-PrivateDir $stage } else { [void][System.IO.Directory]::CreateDirectory($stage) }
+    $new = Join-Path $stage "new"
+    try {
+        Write-NewBytes $new $Bytes
+        # 换到目标位置后不再受暂存目录的保护，文件自己也要收紧。
+        if ($Private) { Set-PrivateFile $new }
+        Move-IntoPlace $new $Path (Join-Path $stage "old") ([bool]$Private)
+    } finally {
+        Remove-Stage $stage $Path
+    }
+}
+
+function Write-PrivateText([string]$Path, [string]$Content) {
+    Write-SafeFile $Path ((New-Object System.Text.UTF8Encoding $false).GetBytes($Content)) -Private
+}
+
+# Windows 上的访问权限（SDDL），放回文件时一起复原；其他系统为空串。
+function Get-AccessSddl([string]$Path) {
+    if ($env:OS -ne "Windows_NT") { return "" }
+    return (Get-Acl -LiteralPath $Path).GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access)
+}
+
+function Set-AccessSddl([string]$Path, [string]$Sddl) {
+    if ($Sddl -eq "") { return }
+    $acl = Get-Acl -LiteralPath $Path
+    $acl.SetSecurityDescriptorSddlForm($Sddl, [System.Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+# 一组文件的原样（内容和访问权限）；原来没有的记 $null。
+function Save-FileState([string]$Root, [string[]]$Names) {
+    foreach ($name in $Names) {
+        $path = Assert-UnderRoot $Root (Join-Path $Root $name)
+        $bytes = $null
+        $sddl = ""
+        if ([System.IO.File]::Exists($path)) {
+            $bytes = [System.IO.File]::ReadAllBytes($path)
+            $sddl = Get-AccessSddl $path
+        }
+        [pscustomobject]@{ Root = $Root; Path = $path; Bytes = $bytes; Sddl = $sddl }
+    }
+}
+
+function Restore-OneFile($State) {
+    $path = Assert-UnderRoot $State.Root $State.Path
+    if ($null -eq $State.Bytes) {
+        if ([System.IO.File]::Exists($path)) { [System.IO.File]::Delete($path) }
+        return
+    }
+    Write-SafeFile $path $State.Bytes
+    Set-AdminOwner $path
+    Set-AccessSddl $path ([string]$State.Sddl)
+}
+
+# 逐个换回（原来没有的删掉）；换不回的最后一起报告。
+function Restore-FileState($States) {
+    $failed = @(foreach ($state in @($States)) {
+            try { Restore-OneFile $state } catch { $state.Path + "（" + $_.Exception.Message + "）" }
+        })
+    if ($failed.Count -gt 0) { throw ("这些文件没能写回：" + ($failed -join "、")) }
 }

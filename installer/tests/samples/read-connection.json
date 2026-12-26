@@ -1,0 +1,1 @@
+{"ok": true, "action": "read-connection", "bridge_url": "http://192.0.2.10:18089/u8co", "accounts": ["801", "802"], "read_only_accounts": ["801"]}

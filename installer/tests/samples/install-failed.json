@@ -1,0 +1,11 @@
+{
+ "ok": false,
+ "action": "install",
+ "service": "u8co",
+ "error": {
+  "code": "failed",
+  "message": "\u5065\u5eb7\u68c0\u67e5\u5931\u8d25"
+ },
+ "warnings": [],
+ "log": "C:\\Program Files\\U8-ERP-CO-API\\co\\bridge\\results\\u8co-install-20260101-090000.log"
+}

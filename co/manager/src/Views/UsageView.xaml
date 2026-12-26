@@ -1,0 +1,70 @@
+<UserControl x:Class="U8CoManager.UsageView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:U8CoManager">
+  <local:PageFrame>
+    <local:PageFrame.Actions>
+      <StackPanel Orientation="Horizontal" Visibility="{Binding ShowPeriod, Converter={StaticResource Show}}">
+        <ComboBox Width="136" SelectedIndex="{Binding Period}" Margin="0,0,8,0" AutomationProperties.Name="期间">
+          <ComboBoxItem Content="最近 24 小时"/><ComboBoxItem Content="最近 7 天"/><ComboBoxItem Content="最近 30 天"/>
+        </ComboBox>
+        <Button Content="刷新" Tag="Refresh" Command="{Binding Refresh}"/>
+      </StackPanel>
+    </local:PageFrame.Actions>
+    <StackPanel>
+      <Border Margin="0,0,0,16" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="{StaticResource CardRadius}">
+        <local:PlainGrid ItemsSource="{Binding Rows}">
+          <local:PlainGrid.RowStyle>
+            <Style TargetType="DataGridRow" BasedOn="{StaticResource PlainRow}">
+              <Style.Triggers><DataTrigger Binding="{Binding Selected}" Value="True"><Setter Property="Background" Value="{StaticResource AccentSoft}"/></DataTrigger></Style.Triggers>
+            </Style>
+          </local:PlainGrid.RowStyle>
+          <local:PlainGrid.Columns>
+            <DataGridTextColumn Header="调用方" Width="*" Binding="{Binding Name}" ElementStyle="{StaticResource Cut}"/>
+            <DataGridTextColumn Header="类型" Width="104" Binding="{Binding Caller.Kind}" ElementStyle="{StaticResource Cut}"/>
+            <DataGridTextColumn Header="调用" Width="80" Binding="{Binding Caller.Calls}" ElementStyle="{StaticResource Cut}"/>
+            <DataGridTextColumn Header="写入" Width="72" Binding="{Binding Caller.Writes}" ElementStyle="{StaticResource Cut}"/>
+            <DataGridTextColumn Header="失败" Width="72" Binding="{Binding Caller.Failures}" ElementStyle="{StaticResource Cut}"/>
+            <DataGridTextColumn Header="最近调用" Width="136" Binding="{Binding Caller.LastCall}" ElementStyle="{StaticResource Cut}"/>
+            <DataGridTemplateColumn Width="60" CellStyle="{StaticResource ActionCell}">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate><Button Style="{StaticResource LinkButton}" Content="查看" Command="{Binding Select}"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+          </local:PlainGrid.Columns>
+        </local:PlainGrid>
+      </Border>
+      <local:Section Header="{Binding OperationsTitle}" Margin="0,0,0,16">
+        <ItemsControl ItemsSource="{Binding Selected.Caller.Operations}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Style="{StaticResource ItemLine}">
+                <DockPanel Height="36" Margin="16,0">
+                  <TextBlock DockPanel.Dock="Right" Style="{StaticResource Body}" Foreground="{StaticResource Text2}" Text="{Binding Calls}"/>
+                  <TextBlock Style="{StaticResource Cut}" Text="{Binding Title}" Margin="0,0,16,0"/>
+                </DockPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </local:Section>
+      <local:Section Header="{Binding FailuresTitle}" Margin="0">
+        <Grid>
+          <TextBlock Text="{Binding FailuresText}" Margin="16,20" TextWrapping="Wrap">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock" BasedOn="{StaticResource Body}">
+                <Setter Property="Foreground" Value="{StaticResource Text2}"/>
+                <Style.Triggers><DataTrigger Binding="{Binding HasFailures}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+          <local:PlainGrid ItemsSource="{Binding Failures}" RowHeight="36" Visibility="{Binding HasFailures, Converter={StaticResource Show}}">
+            <local:PlainGrid.Columns>
+              <DataGridTextColumn Header="时间" Width="168" Binding="{Binding Time}" ElementStyle="{StaticResource Cut}"/>
+              <DataGridTemplateColumn Header="原因" Width="4*">
+                <DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Style="{StaticResource Cut}" Text="{Binding Reason}" ToolTip="{Binding Details}"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTextColumn Header="操作" Width="3*" Binding="{Binding Operation}" ElementStyle="{StaticResource Cut}"/>
+              <DataGridTextColumn Header="账套" Width="72" Binding="{Binding Account}" ElementStyle="{StaticResource Cut}"/>
+            </local:PlainGrid.Columns>
+          </local:PlainGrid>
+        </Grid>
+      </local:Section>
+    </StackPanel>
+  </local:PageFrame>
+</UserControl>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="164" height="314" viewBox="0 0 164 314">
+  <!-- 向导左侧图。图标与管理工具相同（co/manager 的 AppIcon），颜色取自管理工具的强调色。 -->
+  <rect width="164" height="314" fill="#0F5FB4"/>
+  <g transform="translate(50,112) scale(2)">
+    <rect width="32" height="32" rx="6" fill="#FFFFFF"/>
+    <path fill="#0F5FB4" d="M8,9 H13 V12 H17 V14.5 H13 V17.5 H17 V20 H13 V23 H8 A2,2 0 0 1 6,21 V11 A2,2 0 0 1 8,9 Z"/>
+    <path fill="#0F5FB4" d="M19,9 H24 A2,2 0 0 1 26,11 V21 A2,2 0 0 1 24,23 H19 Z"/>
+  </g>
+</svg>

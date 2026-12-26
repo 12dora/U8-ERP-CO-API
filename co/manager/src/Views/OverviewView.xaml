@@ -1,0 +1,102 @@
+<UserControl x:Class="U8CoManager.OverviewView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:U8CoManager">
+  <local:PageFrame>
+    <local:PageFrame.Actions>
+      <Button Content="刷新" Tag="Refresh" Command="{Binding Refresh}"/>
+    </local:PageFrame.Actions>
+    <StackPanel>
+      <ContentControl Style="{StaticResource Banner}" Content="{Binding PauseNotice}"/>
+      <ContentControl Style="{StaticResource Banner}" Content="{Binding StartError}"/>
+      <local:Section Header="服务">
+        <ItemsControl ItemsSource="{Binding Services}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Style="{StaticResource ItemLine}">
+                <local:SettingRow Icon="{Binding Icon}" Title="{Binding Name}" Text="{Binding Text}">
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="192"/></Grid.ColumnDefinitions>
+                    <local:Badge Level="{Binding Level}" Text="{Binding StateText}"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                      <Button Content="启动" Command="{Binding Start}" Visibility="{Binding Stopped, Converter={StaticResource Show}}"/>
+                      <Button Content="重新启动" Command="{Binding Restart}" Visibility="{Binding NotStopped, Converter={StaticResource Show}}" MinWidth="96" Margin="0,0,8,0"/>
+                      <Button Content="停止" Command="{Binding Stop}" Visibility="{Binding NotStopped, Converter={StaticResource Show}}"/>
+                    </StackPanel>
+                  </Grid>
+                </local:SettingRow>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </local:Section>
+      <local:Section Header="{Binding Connections.Title}">
+        <Grid>
+          <TextBlock Text="{Binding Connections.Text}" Style="{StaticResource Body}" Foreground="{StaticResource Text2}" Margin="16,20" TextWrapping="Wrap"
+                     Visibility="{Binding Connections.HasText, Converter={StaticResource Show}}"/>
+          <ItemsControl ItemsSource="{Binding Connections.Rows}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Style="{StaticResource ItemLine}">
+                  <local:SettingRow Title="{Binding Name}" Text="{Binding Text}">
+                    <local:Badge Level="{Binding Level}" Text="{Binding StateText}" MinWidth="176"/>
+                  </local:SettingRow>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Grid>
+      </local:Section>
+      <local:Section Header="访问信息">
+        <StackPanel>
+          <DockPanel Height="44" Margin="16,0,8,0">
+            <DockPanel.Style>
+              <Style TargetType="DockPanel"><Style.Triggers><DataTrigger Binding="{Binding ApiAddress}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style>
+            </DockPanel.Style>
+            <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Text2}" Width="152" Text="API 服务地址"/>
+            <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Tag="Copy" Content="复制" Command="{Binding CopyAddress}" CommandParameter="{Binding ApiAddress}"/>
+            <TextBlock Style="{StaticResource Cut}" Text="{Binding ApiAddress}"/>
+          </DockPanel>
+          <DockPanel Height="44" Margin="16,0,8,0">
+            <DockPanel.Style>
+              <Style TargetType="DockPanel"><Style.Triggers><DataTrigger Binding="{Binding BridgeAddress}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style>
+            </DockPanel.Style>
+            <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Text2}" Width="152" Text="U8 连接服务地址"/>
+            <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Tag="Copy" Content="复制" Command="{Binding CopyAddress}" CommandParameter="{Binding BridgeAddress}"/>
+            <TextBlock Style="{StaticResource Cut}" Text="{Binding BridgeAddress}"/>
+          </DockPanel>
+          <DockPanel Height="44" Margin="16,0">
+            <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Text2}" Width="152" Text="版本"/>
+            <TextBlock Style="{StaticResource Cut}" Text="{Binding Version, TargetNullValue=未知}"/>
+          </DockPanel>
+        </StackPanel>
+      </local:Section>
+      <local:Section Header="最近的错误" Margin="0" Visibility="{Binding ShowErrors, Converter={StaticResource Show}}">
+        <Grid>
+          <TextBlock Text="{Binding NoErrorsText}" Margin="16,20" TextWrapping="Wrap">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock" BasedOn="{StaticResource Body}">
+                <Setter Property="Foreground" Value="{StaticResource Text2}"/>
+                <Style.Triggers><DataTrigger Binding="{Binding HasErrors}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+          <local:PlainGrid ItemsSource="{Binding Errors}" RowHeight="36" Visibility="{Binding HasErrors, Converter={StaticResource Show}}">
+            <local:PlainGrid.Columns>
+              <DataGridTextColumn Header="时间" Width="168" Binding="{Binding Time}" ElementStyle="{StaticResource Cut}"/>
+              <DataGridTemplateColumn Header="错误" Width="4*">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate><TextBlock Style="{StaticResource Cut}" Text="{Binding CodeText}" ToolTip="{Binding Code}"/></DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTemplateColumn Header="操作" Width="3*">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate><TextBlock Style="{StaticResource Cut}" Text="{Binding PathText}" ToolTip="{Binding Path}"/></DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTextColumn Header="账套" Width="72" Binding="{Binding Account}" ElementStyle="{StaticResource Cut}"/>
+              <DataGridTextColumn Header="操作员" Width="104" Binding="{Binding Operator}" ElementStyle="{StaticResource Cut}"/>
+            </local:PlainGrid.Columns>
+          </local:PlainGrid>
+        </Grid>
+      </local:Section>
+    </StackPanel>
+  </local:PageFrame>
+</UserControl>

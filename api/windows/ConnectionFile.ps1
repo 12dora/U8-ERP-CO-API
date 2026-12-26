@@ -1,0 +1,157 @@
+﻿#Requires -Version 5.1
+# 桥的连接文件（*.u8co-connect）的写法。读方和 Linux 侧写方是 api/u8co_api/connect_file.py，两边共用 api/tests/connection_vectors.json 核对。
+# 同一套口令保护容器也用于配置备份（BackupCommon.ps1、api/u8co_api/sealed_file.py），外层 format 不同。
+# 口令保护：PBKDF2-HMAC-SHA256 派生密钥，AES-256-CBC 加密，HMAC-SHA256 校验。
+
+$script:ConnectFormat = "u8co-connect"
+$script:ConnectIterations = 600000
+
+function New-RandomBytes([int]$Count) {
+    $bytes = New-Object byte[] $Count
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+    return , $bytes
+}
+
+function Get-HmacSha256([byte[]]$Key, [string]$Text) {
+    $hmac = [System.Security.Cryptography.HMACSHA256]::new($Key)
+    try { return , $hmac.ComputeHash([System.Text.Encoding]::ASCII.GetBytes($Text)) } finally { $hmac.Dispose() }
+}
+
+# Windows 自带的 PBKDF2（bcrypt.dll，Windows 7、Server 2008 R2 起）。
+# .NET Framework 4.7.2 起 Rfc2898DeriveBytes 才能指定 SHA-256，只装 API 服务的计算机可能更旧。
+$script:BcryptSource = @"
+using System;
+using System.Runtime.InteropServices;
+
+namespace U8Co.Scripts
+{
+    public static class Pbkdf2
+    {
+        const uint HmacFlag = 8;
+
+        [DllImport("bcrypt.dll", CharSet = CharSet.Unicode)]
+        static extern int BCryptOpenAlgorithmProvider(out IntPtr handle, string algorithm, string provider, uint flags);
+
+        [DllImport("bcrypt.dll")]
+        static extern int BCryptCloseAlgorithmProvider(IntPtr handle, uint flags);
+
+        [DllImport("bcrypt.dll")]
+        static extern int BCryptDeriveKeyPBKDF2(IntPtr prf, byte[] password, int passwordLength, byte[] salt, int saltLength,
+            ulong iterations, byte[] key, int keyLength, uint flags);
+
+        public static byte[] Sha256(byte[] password, byte[] salt, int iterations, int length)
+        {
+            IntPtr handle;
+            Check(BCryptOpenAlgorithmProvider(out handle, "SHA256", null, HmacFlag));
+            try
+            {
+                byte[] key = new byte[length];
+                Check(BCryptDeriveKeyPBKDF2(handle, password, password.Length, salt, salt.Length, (ulong)iterations, key, length, 0));
+                return key;
+            }
+            finally
+            {
+                BCryptCloseAlgorithmProvider(handle, 0);
+            }
+        }
+
+        static void Check(int status)
+        {
+            if (status != 0)
+            {
+                throw new InvalidOperationException("BCrypt 0x" + status.ToString("x8"));
+            }
+        }
+    }
+}
+"@
+
+function Get-Pbkdf2Key([byte[]]$Secret, [byte[]]$Salt, [int]$Iterations, [int]$Length) {
+    if ($env:OS -eq "Windows_NT") {
+        if (-not ("U8Co.Scripts.Pbkdf2" -as [type])) { Add-Type -TypeDefinition $script:BcryptSource }
+        return , [U8Co.Scripts.Pbkdf2]::Sha256($Secret, $Salt, $Iterations, $Length)
+    }
+    $kdf = [System.Security.Cryptography.Rfc2898DeriveBytes]::new($Secret, $Salt, $Iterations, [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+    try { return , $kdf.GetBytes($Length) } finally { $kdf.Dispose() }
+}
+
+# 返回加密密钥和校验密钥。
+function Get-ConnectKeys([string]$Password, [byte[]]$Salt, [int]$Iterations, [string]$Format = $script:ConnectFormat) {
+    $master = Get-Pbkdf2Key ([System.Text.Encoding]::UTF8.GetBytes($Password)) $Salt $Iterations 32
+    return [pscustomobject]@{
+        Enc = (Get-HmacSha256 $master ($Format + "/enc"))
+        Mac = (Get-HmacSha256 $master ($Format + "/mac"))
+    }
+}
+
+function Invoke-AesCbc([byte[]]$Key, [byte[]]$Iv, [byte[]]$Data, [bool]$Encrypt) {
+    $aes = [System.Security.Cryptography.Aes]::Create()
+    try {
+        $aes.Mode = [System.Security.Cryptography.CipherMode]::CBC
+        $aes.Padding = [System.Security.Cryptography.PaddingMode]::PKCS7
+        $aes.Key = $Key
+        $aes.IV = $Iv
+        if ($Encrypt) { $transform = $aes.CreateEncryptor() } else { $transform = $aes.CreateDecryptor() }
+        try { return , $transform.TransformFinalBlock($Data, 0, $Data.Length) } finally { $transform.Dispose() }
+    } finally { $aes.Dispose() }
+}
+
+function Get-ConnectTag([byte[]]$MacKey, $Header, [string]$Data, [string]$Format = $script:ConnectFormat) {
+    $parts = @($Format, "1", $Header.kdf, [string]$Header.iterations, $Header.salt, $Header.cipher, $Header.mac, $Header.iv, $Data)
+    return , (Get-HmacSha256 $MacKey ($parts -join "`n"))
+}
+
+# 明文文档。$Connection 有 bridge_url、secret、accounts、read_only_accounts、bridge_version、created_at。
+function New-ConnectionText($Connection) {
+    $document = [ordered]@{
+        format             = $script:ConnectFormat
+        version            = 1
+        bridge_url         = [string]$Connection.bridge_url
+        secret             = [string]$Connection.secret
+        accounts           = [string[]]@($Connection.accounts)
+        read_only_accounts = [string[]]@($Connection.read_only_accounts)
+        bridge_version     = [string]$Connection.bridge_version
+        created_at         = [string]$Connection.created_at
+    }
+    return (ConvertTo-Json -InputObject $document -Compress) + "`n"
+}
+
+# 加密后的外层文档。$Salt、$Iv 各 16 字节，每个文件随机取。
+function Protect-ConnectionText([string]$Text, [string]$Password, [byte[]]$Salt, [byte[]]$Iv, [int]$Iterations = $script:ConnectIterations, [string]$Format = $script:ConnectFormat) {
+    $keys = Get-ConnectKeys $Password $Salt $Iterations $Format
+    $header = [ordered]@{
+        kdf        = "pbkdf2-sha256"
+        iterations = $Iterations
+        salt       = [Convert]::ToBase64String($Salt)
+        cipher     = "aes-256-cbc"
+        mac        = "hmac-sha256"
+        iv         = [Convert]::ToBase64String($Iv)
+    }
+    $data = [Convert]::ToBase64String((Invoke-AesCbc $keys.Enc $Iv ([System.Text.Encoding]::UTF8.GetBytes($Text)) $true))
+    return [ordered]@{
+        format     = $Format
+        version    = 1
+        encryption = $header
+        data       = $data
+        tag        = [Convert]::ToBase64String((Get-ConnectTag $keys.Mac $header $data $Format))
+    }
+}
+
+# 先核对校验值再解密（测试和排查用）。
+function Unprotect-ConnectionText($Envelope, [string]$Password, [string]$Format = $script:ConnectFormat) {
+    $header = $Envelope.encryption
+    $keys = Get-ConnectKeys $Password ([Convert]::FromBase64String($header.salt)) ([int]$header.iterations) $Format
+    $expected = [Convert]::ToBase64String((Get-ConnectTag $keys.Mac $header $Envelope.data $Format))
+    if ($expected -cne [string]$Envelope.tag) { throw "口令不对，或文件已被改动" }
+    $plain = Invoke-AesCbc $keys.Enc ([Convert]::FromBase64String($header.iv)) ([Convert]::FromBase64String($Envelope.data)) $false
+    return [System.Text.Encoding]::UTF8.GetString($plain)
+}
+
+# 写进文件的内容：给了口令时加密。
+function ConvertTo-ConnectionContent($Connection, [string]$Password) {
+    $text = New-ConnectionText $Connection
+    if ([string]::IsNullOrEmpty($Password)) { return $text }
+    $envelope = Protect-ConnectionText $text $Password (New-RandomBytes 16) (New-RandomBytes 16)
+    return (ConvertTo-Json -InputObject $envelope -Compress -Depth 4) + "`n"
+}

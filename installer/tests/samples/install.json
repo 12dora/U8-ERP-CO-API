@@ -1,0 +1,7 @@
+{
+ "ok": true,
+ "action": "install",
+ "service": "u8co",
+ "listen_prefix": "http://+:18089/u8co/",
+ "warnings": []
+}

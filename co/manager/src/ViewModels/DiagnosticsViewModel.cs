@@ -1,0 +1,245 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using System.Windows.Input;
+
+namespace U8CoManager
+{
+    /// <summary>诊断页的一项检查及其最近一次结果。</summary>
+    public sealed class CheckRow : Observable
+    {
+        readonly ShellViewModel _shell;
+        readonly Func<IList<CheckItem>> _work;
+        bool _running;
+        bool _open;
+
+        public CheckRow(ShellViewModel shell, string icon, string name, string text, Func<IList<CheckItem>> work)
+        {
+            _shell = shell;
+            _work = work;
+            Icon = icon;
+            Name = name;
+            About = text;
+            Items = new List<CheckItem>();
+            Run = new Command(delegate { PageViewModel.Forget(Execute()); }, delegate { return !_running; });
+        }
+
+        /// <summary>结果不是正常时可以做的事；没有为 null。</summary>
+        public string ActionText { get; set; }
+        public ICommand Action { get; set; }
+
+        public bool HasAction
+        {
+            get { return Action != null && Level == Level.Warn; }
+        }
+
+        public string Icon { get; private set; }
+        public string Name { get; private set; }
+        public string About { get; private set; }
+        public ICommand Run { get; private set; }
+        public IList<CheckItem> Items { get; private set; }
+
+        public string Text
+        {
+            get { return Items.Count == 0 ? About : Texts.Summary(Items); }
+        }
+
+        public Level Level
+        {
+            get { return _running ? Level.Neutral : Texts.Worst(Items); }
+        }
+
+        public string LevelText
+        {
+            get { return _running ? "检查中" : Texts.CheckLevel(Level); }
+        }
+
+        public bool HasItems
+        {
+            get { return Items.Count > 0; }
+        }
+
+        public bool Open
+        {
+            get { return _open; }
+            set
+            {
+                Set(ref _open, value, "Open");
+                Changed("OpenText");
+            }
+        }
+
+        public string OpenText
+        {
+            get { return _open ? "收起" : "查看结果"; }
+        }
+
+        public async Task Execute()
+        {
+            SetRunning(true);
+            try
+            {
+                Items = await _shell.Jobs.Run(_work);
+            }
+            catch (Exception ex)
+            {
+                Items = new CheckItem[] { new CheckItem("检查没有完成", Level.Bad, PageViewModel.Message(ex)) };
+            }
+            Open = Texts.Worst(Items) > Level.Good;
+            SetRunning(false);
+        }
+
+        void SetRunning(bool value)
+        {
+            _running = value;
+            Changed("Items", "HasItems", "Text", "Level", "LevelText", "HasAction");
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    public sealed class DiagnosticsViewModel : PageViewModel
+    {
+        List<CheckRow> _checks;
+
+        public DiagnosticsViewModel(ShellViewModel shell)
+            : base(shell, "诊断", "Pulse")
+        {
+            RunAll = new Command(delegate { Forget(CheckAll()); });
+            Login = new Command(delegate { Shell.Open(new LoginDialog(Shell, Backend.Bridge)); });
+            Func<bool> idle = delegate { return !Shell.Busy; };
+            Export = new Command(AskExport, idle);
+            RotateSecret = new Command(AskRotate, idle);
+            Backup = new Command(delegate { Shell.Open(new BackupDialog(Shell, StartBackup)); }, idle);
+            Restore = new Command(delegate { Shell.Open(new RestoreDialog(Shell, Backend.Maintenance, StartRestore)); }, idle);
+        }
+
+        public ICommand RunAll { get; private set; }
+        public ICommand Login { get; private set; }
+        public ICommand Export { get; private set; }
+        public ICommand RotateSecret { get; private set; }
+        public ICommand Backup { get; private set; }
+        public ICommand Restore { get; private set; }
+
+        public List<CheckRow> Checks
+        {
+            get { return _checks; }
+        }
+
+        public bool HasBridge
+        {
+            get { return Backend != null && Backend.Installation.HasBridge; }
+        }
+
+        public override void Reset()
+        {
+            base.Reset();
+            _checks = null;
+        }
+
+        protected override Task Load()
+        {
+            if (_checks == null)
+            {
+                _checks = Rows(Backend);
+            }
+            Status = null;
+            Changed("Checks", "HasBridge");
+            return Task.FromResult(true);
+        }
+
+        List<CheckRow> Rows(Backend backend)
+        {
+            List<CheckRow> rows = new List<CheckRow>();
+            if (backend.Installation.HasBridge)
+            {
+                rows.Add(new CheckRow(Shell, "Computer", "运行环境", "系统组件、U8 程序和服务器地址", backend.Bridge.CheckHost));
+                rows.Add(new CheckRow(Shell, "Settings", "U8 连接服务配置", "配置文件能否使用", backend.Bridge.CheckConfig));
+                rows.Add(new CheckRow(Shell, "Blocks", "U8 组件", "本机 U8 组件与接口程序是否匹配", backend.Bridge.CheckComponents));
+                rows.Add(Changes(backend));
+            }
+            if (backend.Installation.HasApi)
+            {
+                rows.Add(new CheckRow(Shell, "Globe", "API 服务配置", "配置文件能否使用", backend.Api.CheckConfig));
+            }
+            return rows;
+        }
+
+        CheckRow Changes(Backend backend)
+        {
+            CheckRow row = null;
+            row = new CheckRow(Shell, "Refresh", "U8 变更检查", "U8 打补丁或升级后，与上次接受的状态有哪些不同", backend.Maintenance.CheckChanges)
+            {
+                ActionText = "接受当前状态",
+                Action = new Command(delegate { Shell.Open(new AcceptChangesDialog(Shell, delegate(string note) { Forget(Accept(row, note)); })); },
+                    delegate { return !Shell.Busy; })
+            };
+            return row;
+        }
+
+        public async Task Accept(CheckRow row, string note)
+        {
+            IMaintenance maintenance = Backend.Maintenance;
+            await Change("正在接受 U8 的当前状态", delegate { maintenance.AcceptChanges(note); }, "已接受 U8 的当前状态，以后的检查以它为准。");
+            if (Notice.Level == Level.Good)
+            {
+                await row.Execute();
+            }
+        }
+
+        void AskRotate()
+        {
+            IMaintenance maintenance = Backend.Maintenance;
+            bool both = Backend.Installation.HasApi;
+            string text = both ? "生成新的连接密钥，并重新启动 U8 连接服务和 API 服务，期间调用会失败。调用方密钥不变。直接连接 U8 连接服务的其他程序要换用新密钥，否则不能再连接。"
+                : "生成新的连接密钥，并重新启动 U8 连接服务。另一台计算机上的 API 服务和直接连接的其他程序，换用新密钥之前不能连接；更换后请在「账套与访问」重新导出连接文件。";
+            Shell.Open(new ConfirmDialog(Shell, "更换连接密钥", "更换并重新启动", text, delegate
+            {
+                Forget(Change("正在更换连接密钥并重新启动服务", delegate { maintenance.RotateSecret(); },
+                    both ? "连接密钥已更换，两个服务已使用新密钥。" : "连接密钥已更换。请重新导出连接文件，并在运行 API 服务的计算机上导入。"));
+            }) { Danger = true });
+        }
+
+        void StartBackup(string file, string password)
+        {
+            Forget(BackupTo(file, password));
+        }
+
+        public async Task BackupTo(string file, string password)
+        {
+            IMaintenance maintenance = Backend.Maintenance;
+            await Change("正在备份配置", delegate { maintenance.Backup(file, password); }, "备份已保存到 " + file + "。恢复时需要备份密码，请妥善保管。");
+            OfferFolder(file);
+        }
+
+        void StartRestore(RestoreRequest request)
+        {
+            IMaintenance maintenance = Backend.Maintenance;
+            Forget(Change("正在恢复配置并重新启动服务", delegate { maintenance.Restore(request); }, "配置已恢复，服务已重新启动。"));
+        }
+
+        // 依次执行：几项检查都要启动 U8 组件，同时执行会互相拖慢。
+        public async Task CheckAll()
+        {
+            foreach (CheckRow row in _checks)
+            {
+                await row.Execute();
+            }
+        }
+
+        void AskExport()
+        {
+            string file = Shell.Desktop.AskSave("导出诊断包", "ZIP 文件|*.zip", "u8co-diagnose-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".zip");
+            if (file != null)
+            {
+                Forget(ExportTo(file));
+            }
+        }
+
+        public async Task ExportTo(string file)
+        {
+            IBridgeCommands bridge = Backend.Bridge;
+            await Change("正在导出诊断包", delegate { bridge.Diagnose(file); }, "诊断包已保存到 " + file);
+            OfferFolder(file);
+        }
+    }
+}

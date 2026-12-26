@@ -1,0 +1,51 @@
+<UserControl x:Class="U8CoManager.KeysView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:U8CoManager">
+  <local:PageFrame>
+    <local:PageFrame.Actions>
+      <Button Style="{StaticResource Primary}" Tag="Add" Content="新建密钥" Command="{Binding Create}" Visibility="{Binding ShowCreate, Converter={StaticResource Show}}"/>
+    </local:PageFrame.Actions>
+    <Border VerticalAlignment="Top" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="{StaticResource CardRadius}">
+      <local:PlainGrid ItemsSource="{Binding Keys}" RowHeight="60">
+        <local:PlainGrid.Columns>
+          <DataGridTemplateColumn Header="调用方" Width="*">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <StackPanel ToolTip="{Binding Details}" Background="Transparent">
+                  <TextBlock Style="{StaticResource Body}" TextTrimming="CharacterEllipsis" Text="{Binding Name}"/>
+                  <TextBlock Style="{StaticResource Small}" TextTrimming="CharacterEllipsis" Text="{Binding Summary}" Margin="0,4,0,0"/>
+                </StackPanel>
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTextColumn Header="有效期至" Width="96" Binding="{Binding Expires}" ElementStyle="{StaticResource Cut}"/>
+          <DataGridTemplateColumn Header="最近使用" Width="96">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding LastUsed}">
+                  <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource Body}"><Style.Triggers><DataTrigger Binding="{Binding Unused}" Value="True"><Setter Property="Foreground" Value="{StaticResource Warn}"/></DataTrigger></Style.Triggers></Style>
+                  </TextBlock.Style>
+                </TextBlock>
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTemplateColumn Header="状态" Width="88">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate><local:Badge Level="{Binding Level}" Text="{Binding StateText}"/></DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTemplateColumn Width="148" CellStyle="{StaticResource ActionCell}">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <StackPanel Orientation="Horizontal">
+                  <Button Style="{StaticResource LinkButton}" Content="更换" Command="{Binding Rotate}"/>
+                  <Button Style="{StaticResource LinkButton}" Content="{Binding ToggleText}" Command="{Binding Toggle}"/>
+                  <Button Style="{StaticResource LinkButton}" Content="删除" Command="{Binding Delete}"/>
+                </StackPanel>
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+        </local:PlainGrid.Columns>
+      </local:PlainGrid>
+    </Border>
+  </local:PageFrame>
+</UserControl>
