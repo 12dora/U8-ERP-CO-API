@@ -7,6 +7,8 @@
 <meta name="referrer" content="no-referrer">
 <title>{{title}}</title>
 {{meta}}
+<link rel="icon" type="image/svg+xml" href="{{root}}images/brand/u8-api-icon.svg">
+<link rel="apple-touch-icon" href="{{root}}images/brand/u8-api-icon.png">
 <link rel="stylesheet" href="{{root}}assets/site.css">
 <script src="{{root}}assets/site.js"></script>
 </head>
@@ -14,7 +16,7 @@
 <a class="skip" href="#content">跳到正文</a>
 <header class="topbar">
   <button class="nav-toggle" type="button" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false"><span></span></button>
-  <a class="brand" href="{{root}}index.html">{{site_name}}</a>
+  <a class="brand" href="{{root}}index.html"><span class="visually-hidden">{{site_name}}</span></a>
   <span class="tagline">{{tagline}}</span>
   <div class="search" role="search">
     <input id="search-input" type="search" role="combobox" aria-autocomplete="list" placeholder="搜索文档、路由、字段（按 / 聚焦）" autocomplete="off" spellcheck="false" aria-label="搜索" aria-controls="search-results" aria-expanded="false">

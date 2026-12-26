@@ -1,9 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="164" height="314" viewBox="0 0 164 314">
-  <!-- 向导左侧图。图标与管理工具相同（co/manager 的 AppIcon），颜色取自管理工具的强调色。 -->
-  <rect width="164" height="314" fill="#0F5FB4"/>
-  <g transform="translate(50,112) scale(2)">
-    <rect width="32" height="32" rx="6" fill="#FFFFFF"/>
-    <path fill="#0F5FB4" d="M8,9 H13 V12 H17 V14.5 H13 V17.5 H17 V20 H13 V23 H8 A2,2 0 0 1 6,21 V11 A2,2 0 0 1 8,9 Z"/>
-    <path fill="#0F5FB4" d="M19,9 H24 A2,2 0 0 1 26,11 V21 A2,2 0 0 1 24,23 H19 Z"/>
+  <!-- 向导左侧图。图标取自 docs/images/brand/u8-api-icon.svg，底色与管理工具的操作色（Theme.xaml 的 Accent）相同。 -->
+  <rect width="164" height="314" fill="#263248"/>
+  <g transform="translate(42,107) scale(.15625)">
+    <rect width="512" height="512" rx="112" fill="#E0141E"/>
+    <g transform="translate(77 98) scale(.9)">
+    <g fill="none" stroke-width="44"><path d="M22 0V143a75 75 0 0 0 150 0V0" stroke="#FFFFFF"/>
+    <g transform="translate(308 0)"><path d="M56 63C56 86 34 96 0 112C-38 130-68 140-68 169" stroke="#FFB9BC"/><path d="M56 64C56 38 32 22 0 22C-32 22-56 38-56 64C-56 86-34 96 0 112C38 130 68 140 68 168C68 198 40 218 0 218C-40 218-68 198-68 168" stroke="#FFFFFF"/></g></g></g>
+    <g transform="translate(174 352) scale(.362)">
+    <g fill="#FFFFFF"><path fill-rule="evenodd" d="M0 240L78 0H122L200 240H153L137 188H63L47 240ZM77.5 146H122.5L100 77Z"/><path fill-rule="evenodd" d="M214 0H306a77 77 0 0 1 0 154H258V240H214ZM258 42V112H304a35 35 0 0 0 0-70Z"/><path d="M409 0H453V240H409Z"/></g></g>
   </g>
 </svg>
