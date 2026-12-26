@@ -95,7 +95,7 @@ _CONCLUSION = {
     ),
 }
 _CAVEAT = "只用工具返回的数据；某项取数失败（warnings）或被屏蔽（masked_fields）时说明缺口，不要推测。"
-_NO_TOOLS = "当前会话没有可用的分析工具（需要经营管理工具或通用读取工具）。请联系管理员开通权限后再试。"
+_NO_TOOLS = "当前会话无可用的分析工具（需要经营管理工具或通用读取工具）。请联系管理员开通权限后再试。"
 
 
 class PromptError(ValueError):
@@ -112,7 +112,7 @@ def list_prompts() -> list[dict]:
 def get_prompt(name: str, arguments: dict | None, tools: Collection[str], routes: Collection[str]) -> dict:
     """tools：当前会话列出的工具名；routes：u8_read 可调的读路由。"""
     if name not in _TITLES:
-        raise PromptError(f"没有提示 {name}")
+        raise PromptError(f"未找到提示 {name}")
     year, start, end, accounts = _parse(arguments or {})
     scope = f"fiscal_year={year}, period_from={start}, period_to={end}"
     if accounts:
@@ -146,7 +146,7 @@ def _fallback_text(
     items = [(route, what) for route, what in _FALLBACK[name] if route in routes]
     if not items:
         return head + _NO_TOOLS
-    intro = f"没有经营管理工具，改用 u8_read 逐个账套查询，期间取 {year} 年 {start}–{end} 月的起止日期。依次调用："
+    intro = f"无经营管理工具，改用 u8_read 逐个账套查询，期间取 {year} 年 {start}–{end} 月的起止日期。依次调用："
     lines = [head + intro]
     lines += [f"{i}. u8_read route={route}：{what}。" for i, (route, what) in enumerate(items, 1)]
     if "u8_describe" in tools:

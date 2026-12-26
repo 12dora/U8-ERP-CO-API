@@ -181,10 +181,10 @@ class Monitor:
             name = f"{row['account']}/{row['type']}"
             lag = row["lag_seconds"]
             if lag is None or lag > poll_limit:
-                found.append(f"{name} 超过 {poll_limit:.0f} 秒没有成功轮询")
+                found.append(f"{name} 超过 {poll_limit:.0f} 秒未成功轮询")
             scan_age = row["scan_age_seconds"]
             if scan_limit and (scan_age is None or scan_age > scan_limit):
-                found.append(f"{name} 超过 {scan_limit:.0f} 秒没有完成删除扫描")
+                found.append(f"{name} 超过 {scan_limit:.0f} 秒未完成删除扫描")
         return found
 
     def _warnings(self, rows: list[dict[str, Any]], now: datetime) -> list[str]:

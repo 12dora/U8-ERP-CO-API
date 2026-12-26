@@ -118,6 +118,6 @@ def gl_detail_fields(call: U8Call, query: GlDetailQuery) -> dict[str, Any]:
         value = getattr(query, key)
         _put_optional(fields, key, value and _text(value, key, top))
     if query.project_class and not query.project:
-        raise ValueError("project_class 只能和 project 一起用")
+        raise ValueError("project_class 仅可与 project 配合使用")
     _paging(fields, query.after, query.limit, 1000)
     return fields

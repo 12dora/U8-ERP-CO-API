@@ -31,6 +31,7 @@ from co.client.u8co_client import (
 )
 from co.client.u8co_cli_perm_check import run_perm_check
 from co.client.u8co_cli_stats import run_stats  # 调用统计（调 API 服务）
+from co.client.u8co_errors import unreadable_file_message
 from co.client.u8co_idem import add_key_arg, key_kwargs  # 幂等键
 from co.client.u8co_kinds import SOURCE_TYPES, whole_generate
 from co.client.u8co_invoice import MULTI_SOURCES, InvoiceSources
@@ -249,7 +250,7 @@ def _read_file(path: str) -> str:
         with open(path, "rb") as handle:
             raw = handle.read(_FILE_LIMIT + 1)
     except OSError:
-        raise SystemExit("读不到单据文件") from None
+        raise SystemExit(unreadable_file_message("单据文件")) from None
     if len(raw) > _FILE_LIMIT:
         raise SystemExit(f"单据文件超过 {_FILE_LIMIT // 1024} KiB")
     try:

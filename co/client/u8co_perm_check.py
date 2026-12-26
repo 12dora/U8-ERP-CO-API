@@ -10,7 +10,7 @@ from typing import Any
 from co.client.u8co_api_http import ApiEndpoint, api_request
 
 ROUTE = "/v1/co/perm/check_operations"
-NOTHING_CHECKED = "没有检查任何操作员：令牌没有可用账套，或已开放的操作没有写明操作员"
+NOTHING_CHECKED = "未检查任何操作员：令牌无可用账套，或已开放的操作未指定操作员"
 _STATES = {"missing": "操作员不存在", "disabled": "操作员已停用"}
 
 

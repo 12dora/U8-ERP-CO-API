@@ -72,7 +72,7 @@ def redis_conf(data: Mapping, env: Mapping[str, str]) -> RedisConf:
     url = _redis_url(sec)
     prefix = text(sec, "stream_prefix", "u8co:events:", "redis.stream_prefix")
     if _PREFIX.fullmatch(prefix) is None:
-        raise ConfigError("配置项 redis.stream_prefix 只能用字母、数字和 : _ . -")
+        raise ConfigError("配置项 redis.stream_prefix 仅支持字母、数字和 : _ . -")
     password = env.get(ENV_REDIS_PASSWORD, "").strip() or text(sec, "password_file", "", "redis.password_file")
     return RedisConf(
         url=url,
@@ -87,7 +87,7 @@ def publisher_conf(data: Mapping) -> PublisherConf:
     sec = section(data, "publisher", _PUBLISHER_KEYS)
     kind = text(sec, "kind", "redis", "publisher.kind")
     if kind not in KINDS:
-        raise ConfigError("配置项 publisher.kind 只能是 redis、http 或 stdout")
+        raise ConfigError("配置项 publisher.kind 仅支持 redis、http 或 stdout")
     if kind == "http" and "batch" in sec:
         raise ConfigError("配置项 publisher.batch 不能与 publisher.kind=http 同时使用：HTTP 推送固定每次一个事件")
     return PublisherConf(

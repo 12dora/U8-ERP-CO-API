@@ -135,7 +135,7 @@ def parse_person_proxy(obj: object, incoming: bool, proxy_opts: tuple[bool, floa
     if obj is None:
         return None
     if not incoming:
-        raise ConfigError("person_proxy 只能在 token.type 为 incoming（HTTP 方式）时使用")
+        raise ConfigError("person_proxy 仅在 token.type 为 incoming（HTTP 方式）时可用")
     check_keys(obj, "person_proxy", _PROXY_KEYS, {"url", "token_file"})
     assert isinstance(obj, dict)
     insecure, default_timeout = proxy_opts

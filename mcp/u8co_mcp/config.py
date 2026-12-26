@@ -156,9 +156,9 @@ def load_config(path: Path | None = None) -> Config:
     try:
         text = target.read_text(encoding="utf-8")
     except FileNotFoundError:
-        raise ConfigError(f"找不到配置文件 {target}（可用环境变量 {CONFIG_ENV} 指定）") from None
+        raise ConfigError(f"未找到配置文件 {target}（可用环境变量 {CONFIG_ENV} 指定）") from None
     except (OSError, UnicodeDecodeError):
-        raise ConfigError(f"读不了配置文件 {target}") from None
+        raise ConfigError(f"无法读取配置文件 {target}") from None
     try:
         data = json.loads(text)
     except json.JSONDecodeError:
@@ -219,7 +219,7 @@ def _insecure(data: dict, token: TokenConfig) -> bool:
         raise ConfigError("allow_insecure_http 必须是 true 或 false")
     if insecure and token.type != "incoming":
         # 只有托管的 HTTP 方式（与 API 同在一个容器网络）才需要；本机的机器令牌不能走明文 http。
-        raise ConfigError("allow_insecure_http 只能在 token.type 为 incoming（HTTP 方式）时使用")
+        raise ConfigError("allow_insecure_http 仅在 token.type 为 incoming（HTTP 方式）时可用")
     return insecure
 
 
@@ -235,11 +235,11 @@ def _long_timeout(value: object, timeout_s: float) -> float:
 def read_secret_file(path: Path | None, what: str) -> str:
     """读一个本地密钥文件：必须是普通文件、权限 600，内容去掉首尾空白后不能为空。"""
     if path is None:
-        raise ConfigError(f"没有配置{what}文件")
+        raise ConfigError(f"尚未配置{what}文件")
     try:
         mode = os.stat(path).st_mode
     except OSError:
-        raise ConfigError(f"找不到{what}文件 {path}") from None
+        raise ConfigError(f"未找到{what}文件 {path}") from None
     if not stat.S_ISREG(mode):
         raise ConfigError(f"{what}文件 {path} 不是普通文件")
     if os.name != "nt" and mode & 0o077:
@@ -247,7 +247,7 @@ def read_secret_file(path: Path | None, what: str) -> str:
     try:
         text = path.read_text(encoding="utf-8").strip()
     except (OSError, UnicodeDecodeError):
-        raise ConfigError(f"读不了{what}文件 {path}") from None
+        raise ConfigError(f"无法读取{what}文件 {path}") from None
     if not text:
         raise ConfigError(f"{what}文件 {path} 是空的")
     return text
@@ -259,7 +259,7 @@ def read_password(u8: U8Config, use_env: bool = True) -> str:
     if value:
         return value
     if u8.password_file is None and not use_env:
-        raise ConfigError(f"身份 {u8.name} 没有配置 password_file")
+        raise ConfigError(f"身份 {u8.name} 未配置 password_file")
     if u8.password_file is None:
-        raise ConfigError(f"没有 U8 口令：设置环境变量 {PASSWORD_ENV} 或配置 u8.password_file")
+        raise ConfigError(f"未提供 U8 口令：请设置环境变量 {PASSWORD_ENV} 或配置 u8.password_file")
     return read_secret_file(u8.password_file, " U8 口令")

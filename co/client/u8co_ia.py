@@ -58,7 +58,7 @@ def _check_post(req: IaMonth) -> None:
     if req.on_uncosted and req.on_uncosted not in IA_UNCOSTED:
         raise ValueError("on_uncosted 只能是 refuse 或 skip")
     if req.on_uncosted and req.action != "post":
-        raise ValueError("on_uncosted 只能和 action=post 一起用")
+        raise ValueError("on_uncosted 仅可与 action=post 配合使用")
 
 
 def _check_period_end(req: IaMonth) -> None:

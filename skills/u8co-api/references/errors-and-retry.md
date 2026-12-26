@@ -15,11 +15,11 @@
 
 每个写请求必须归到其中一种，代码里不要有「其他错误就重试」的分支。
 
-| 结局 | 怎么认 | 做法 |
+| 结局 | 判定条件 | 处理方式 |
 | --- | --- | --- |
 | 成功 | 2xx 且正文是完整的 JSON | 读回核对 |
-| 没有执行 | 正文是上面的错误体（有 `code` 和 `retryable`），并且是 4xx、`retryable: true` 或 501 `not_simulated`；例外见[下文](#partial) | 见下表 |
-| 不知道 | 其余一切：504、502、500、`retryable: false` 的 503、超时、连接中断、重定向、不是本接口的错误体（含 4xx）、2xx 但没有 `ok: true` 和该写入应有的标识 | [查第一次的结果](#unknown) |
+| 未执行 | 正文是上面的错误体（有 `code` 和 `retryable`），并且是 4xx、`retryable: true` 或 501 `not_simulated`；例外见[下文](#partial) | 见下表 |
+| 未知 | 其余一切：504、502、500、`retryable: false` 的 503、超时、连接中断、重定向、不是本接口的错误体（含 4xx）、2xx 但缺少 `ok: true` 或该写入应有的标识 | [查第一次的结果](#unknown) |
 
 `502 u8_fields_ignored` 例外：档案已经保存，只是 `detail.fields` 里的列没写进去，不要重发新增。
 
@@ -33,9 +33,9 @@
 | 401 | 密钥错或过期 |
 | 403 `forbidden`、`no_permission` | 令牌没有写权限，或操作员没有这项 U8 权限，请用户找管理员 |
 | 403 `account_not_allowed`、`account_read_only`、`write_not_allowed`、`operator_not_allowed`、`feature_disabled`、`test_account_only` | 部署方有意限制，告诉用户，不要绕过 |
-| 422 `login_failed` | 账套、年度、操作员或口令不对 |
-| 409 `u8_rejected`、`state_mismatch`、`stock_shortage`、`workflow_enabled` 等 | `message` 是 U8 或接口的原话，给用户看；先 `vouchers/load` 看现状 |
-| 409 `cross_month` | 把 `date` 改到单据所在月份 |
+| 422 `login_failed` | 账套、年度、操作员或口令不正确 |
+| 409 `u8_rejected`、`state_mismatch`、`stock_shortage`、`workflow_enabled` 等 | `message` 为 U8 或接口返回的原文，呈现给用户；先 `vouchers/load` 查看现状 |
+| 409 `cross_month` | 将 `date` 调整到单据所在月份 |
 | 409 `idempotency_mismatch` | 同一个键发了不同内容，是程序错误：这个键已有记录，用原键查那次的结果，不要换键掩盖 |
 | 409 `key_fenced` | 这个键已判定为未执行并封存，换新键 |
 
@@ -63,7 +63,7 @@
 | --- | --- |
 | `found: true`，`state: "ok"` | 已经成功，`response` 就是第一次的响应（含 `id`），读回核对 |
 | `found: true`，`state: "in_flight"` | 还在执行，几秒后再查 |
-| `found: true`，`state: "outcome_unknown"` | 接口也不知道。停下，保留状态，把 `response` 里的错误（可能有单号）给用户，请用户在 U8 里核对 |
+| `found: true`，`state: "outcome_unknown"` | 接口亦无法确认。停止执行，保留状态，将 `response` 中的错误（可能含单号）呈现给用户，请用户在 U8 中核对 |
 | `found: false` | 没有记录，但不等于没写。还在发送的那一次运行之内、预演后没有多出单据，才用**原键原文**再发一次；程序已重新启动就停下，保留状态，请用户核对 |
 
 - 成功记录保留 24 小时，结果未知保留 72 小时；过期后原键会被当成新请求。

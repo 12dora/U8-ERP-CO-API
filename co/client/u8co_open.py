@@ -53,7 +53,7 @@ def _check_module(query: OpeningQuery) -> None:
     for fields in _OWN.values():
         for name in fields:
             if name not in own and getattr(query, name) not in _EMPTY:
-                raise ValueError(f"{name} 不能和 module={query.module} 一起用")
+                raise ValueError(f"{name} 不可与 module={query.module} 同时使用")
     if query.module == "arap" and query.side not in ARAP_SIDES:
         raise ValueError("module=arap 时 side 只能是 ar 或 ap")
     if query.dim and query.dim not in AUX_DIMS:

@@ -237,9 +237,9 @@ def preview(client: Client, context: dict, body: dict, state: State) -> int:
     complete = _complete(reply, len(body["lines"]))
     state.save(stage="ready" if complete else "new")
     if not complete:
-        print("预演不完整（单据、明细行数不对，或内容被省略），没有写入，也不能写入", file=sys.stderr)
+        print("预演不完整（单据或明细行数不符，或内容被省略），未写入，且不可写入", file=sys.stderr)
         return 3
-    print("只做了预演，没有写入。用户确认后加 --commit。")
+    print("仅执行了预演，未写入。用户确认后请加 --commit。")
     if candidates:
         print(f"当天该客户已有订单 id={candidates}，请用户确认不是重复下单")
     return 4 if candidates else 0
@@ -257,10 +257,10 @@ def check_state(state: State, context: dict, body: dict) -> None:
     """已经写入的也要比较：换了账套，同一个 id 是别的单据。"""
     data = state.data
     if not data or data["stage"] == "new":
-        raise Stop("还没有完整的预演：先不带 --commit 运行，给用户看过结果再写入")
+        raise Stop("尚未完成完整预演：请先不带 --commit 运行，经用户确认结果后再写入")
     now = {**context, "head": body["head"], "lines": body["lines"]}
     then = {**data["context"], "head": data["body"]["head"], "lines": data["body"]["lines"]}
-    changed = [f"{name}：记录的是 {then.get(name)}，现在是 {now[name]}" for name in now if then.get(name) != now[name]]
+    changed = [f"{name}：记录为 {then.get(name)}，当前为 {now[name]}" for name in now if then.get(name) != now[name]]
     if changed:
         how = "重新预演" if data["stage"] == "ready" else "先按原样处理完；改过的订单另存为新文件名，从预演开始"
         raise Stop(f"与 {state.path} 记录的不同，{how}。\n" + "\n".join(changed))
@@ -269,8 +269,8 @@ def check_state(state: State, context: dict, body: dict) -> None:
 
 def _stop_if_closed(state: State, stage: str) -> None:
     if stage == "refused":
-        raise Stop(f"没有写入，接口拒绝了：{json.dumps(state.data['error'], ensure_ascii=False)}\n"
-                   f"处理好原因后，把改过的订单另存为新文件名（订单没改就删除 {state.path}），再从预演开始")
+        raise Stop(f"未写入，接口已拒绝：{json.dumps(state.data['error'], ensure_ascii=False)}\n"
+                   f"处理原因后，将修改后的订单另存为新文件名（未修改订单时删除 {state.path}），再从预演开始")
     if stage == "previewing":
         raise _in_doubt(state, "上次预演没有拿到可信的应答")
 
@@ -392,7 +392,7 @@ def verify(client: Client, body: dict, result: dict) -> int:
     try:
         checked, problems = compare(body, client.post("vouchers/load", {"type": TYPE, "id": result["id"]}))
     except (ApiError, Unclear, KeyError, TypeError) as exc:
-        print(f"只差读回核对没有完成，不要重新下单：{exc}", file=sys.stderr)
+        print(f"仅读回核对未完成，请勿重新下单：{exc}", file=sys.stderr)
         return 3
     if problems:
         print("订单已保存，下面几项不一致或没能核对，在 U8 里核对，不要重新下单：\n" + "\n".join(problems), file=sys.stderr)

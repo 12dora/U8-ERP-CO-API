@@ -155,7 +155,7 @@ class RedisStreamsPublisher:
         try:
             return [name for name in names if int(self._client.exists(name))]
         except _unavailable() as exc:
-            raise RedisUnavailable(f"连不上 Redis: {type(exc).__name__}: {exc}") from exc
+            raise RedisUnavailable(f"无法连接 Redis: {type(exc).__name__}: {exc}") from exc
 
     def close(self) -> None:
         try:
@@ -168,9 +168,9 @@ def _check_waitaof(reply: object) -> None:
     try:
         local = int(reply[0])  # type: ignore[index]
     except (TypeError, ValueError, IndexError):
-        raise PublishError(f"WAITAOF 的回复不对: {reply!r}") from None
+        raise PublishError(f"WAITAOF 响应无效: {reply!r}") from None
     if local < 1:
-        raise PublishError("Redis 在限定时间内没有确认 AOF 落盘（WAITAOF）")
+        raise PublishError("Redis 在限定时间内未确认 AOF 落盘（WAITAOF）")
 
 
 def _config_value(client: Any, name: str) -> str:
@@ -208,7 +208,7 @@ def read_durability(client: Any) -> Durability:
     except _unavailable() as exc:
         raise RedisUnavailable(f"连不上 Redis: {type(exc).__name__}: {exc}") from exc
     except Exception as exc:
-        raise DurabilityError(f"读不到 Redis 的持久化配置（CONFIG GET / INFO）: {type(exc).__name__}: {exc}") from exc
+        raise DurabilityError(f"未能读取 Redis 持久化配置（CONFIG GET / INFO）: {type(exc).__name__}: {exc}") from exc
 
 
 def _fsync_problems(d: Durability) -> list[str]:
@@ -217,7 +217,7 @@ def _fsync_problems(d: Durability) -> list[str]:
     problems: list[str] = []
     if d.appendfsync == "everysec" and not d.waitaof:
         problems.append(
-            "appendfsync=everysec 且 Redis 低于 7.2（没有 WAITAOF）：断电会丢最近约 1 秒的事件；请设 always"
+            "appendfsync=everysec 且 Redis 低于 7.2（不支持 WAITAOF）：断电将丢失最近约 1 秒的事件，请设为 always"
         )
     if d.rewrite_nofsync and not d.waitaof:
         problems.append("no-appendfsync-on-rewrite=yes：AOF 重写期间不 fsync，断电会丢事件；请设 no")
@@ -242,11 +242,11 @@ def check_durability(client: Any, allow_nondurable: bool) -> Durability:
     except DurabilityError:
         if not allow_nondurable:
             raise
-        log.warning("读不到 Redis 持久化配置，按 allow_nondurable_redis=true 继续")
+        log.warning("未能读取 Redis 持久化配置，按 allow_nondurable_redis=true 继续")
         return Durability(False, "", (0, 0), 0, "")
     problems = durability_problems(d)
     if problems and not allow_nondurable:
-        raise DurabilityError("Redis 没有配置成断电不丢事件: " + "；".join(problems))
+        raise DurabilityError("Redis 未配置持久化防丢失策略: " + "；".join(problems))
     for text in problems:
         log.warning("allow_nondurable_redis=true，忽略: %s", text)
     return d

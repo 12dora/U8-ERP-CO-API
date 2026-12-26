@@ -153,9 +153,9 @@ def guard_reseed(cfg: Config, publisher: Publisher, fresh: bool, init: bool = Fa
         log.warning("状态库是空的，Redis 里已有 %s；按 --init / allow_reseed 重新回填", ", ".join(existing))
         return
     raise ReseedRefused(
-        f"状态库 {cfg.state_path} 是空的，但 Redis 里已有 {', '.join(existing)}：多半是状态卷丢了。"
-        "照常启动会重新回填，上次水位之后的变化和没发出的事件都会丢。"
-        "确认要从现在起重新开始时，用 u8co-events run --init（或配置 allow_reseed=true）"
+        f"状态库 {cfg.state_path} 为空，但 Redis 中已存在 {', '.join(existing)}，可能因状态卷丢失所致。"
+        "直接启动将重新回填，并丢失上次水位之后的变更及未发出的事件。"
+        "确认从当前重新开始时，请执行 u8co-events run --init（或配置 allow_reseed=true）"
     )
 
 
@@ -239,7 +239,7 @@ def cmd_status(cfg: Config, _args: argparse.Namespace) -> int:
         with closing(ReadOnlyState(cfg.state_path, cfg.codes())) as state:
             report = health.Monitor(cfg).report(state)
     except sqlite3.Error as exc:
-        print(f"读不了状态库 {cfg.state_path}: {exc}", file=sys.stderr)
+        print(f"无法读取状态库 {cfg.state_path}: {exc}", file=sys.stderr)
         return EXIT_FAIL
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return EXIT_OK
@@ -258,7 +258,7 @@ def cmd_push_test(cfg: Config, _args: argparse.Namespace) -> int:
     try:
         publisher.publish([row])
     except DeliveryUnknown as exc:
-        print(f"测试事件 {row.event_id} 结果未知，请求已发出但没有收到应答：{exc}", file=sys.stderr)
+        print(f"测试事件 {row.event_id} 结果未知，请求已发出但未收到应答：{exc}", file=sys.stderr)
         return EXIT_UNKNOWN
     except PublishError as exc:
         print(f"测试事件 {row.event_id} 未送达：{exc}", file=sys.stderr)

@@ -55,7 +55,7 @@ def api_error(resp: Response, data: object, write: bool = False) -> dict:
 def mgmt_unavailable() -> ToolFailure:
     return local_failure(
         "mgmt_forbidden",
-        "无权查询经营管理数据：配置里没有启用 mgmt，或令牌没有经营管理权限",
+        "无权查询经营管理数据：配置未启用 mgmt，或令牌无经营管理权限",
         hint="在 MCP 配置里加 mgmt 段，并让身份提供方给本客户端的令牌加上 mgmt.claim 声明或 mgmt.scope",
     )
 
@@ -69,9 +69,9 @@ def describe_selector(args: dict) -> str:
         raise local_failure("bad_arguments", "route、type、archive、gl 一次只给一个")
     extra = [k for k in ("op", "source") if args.get(k)]
     if extra and given != ["type"]:
-        raise local_failure("bad_arguments", "op、source 只能和 type 一起用", field=extra[0])
+        raise local_failure("bad_arguments", "op、source 仅可与 type 配合使用", field=extra[0])
     if (args.get("op") == "generate") != bool(args.get("source")):
-        message = "source 只和 op=generate 一起用，且 op=generate 必须给 source"
+        message = "source 仅可与 op=generate 配合使用，且 op=generate 必须提供 source"
         raise local_failure("bad_arguments", message, field="source")
     return given[0]
 
@@ -88,10 +88,10 @@ def no_login_body(route: str, body: object) -> dict:
         raise local_failure("bad_arguments", f"{route} 的 body 必须是对象")
     bad = sorted(str(k) for k in given if k not in allowed)
     if bad:
-        raise local_failure("bad_arguments", f"{route} 的 body 只能有 {', '.join(allowed)}，不能带 {', '.join(bad)}")
+        raise local_failure("bad_arguments", f"{route} 的 body 仅允许包含 {', '.join(allowed)}，不能包含 {', '.join(bad)}")
     for key, value in given.items():
         if type(value) is not allowed[key]:
-            raise local_failure("bad_arguments", f"{route} 的 {key} 类型不对", field=key)
+            raise local_failure("bad_arguments", f"{route} 的 {key} 类型无效", field=key)
     return dict(given)
 
 

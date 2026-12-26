@@ -52,7 +52,7 @@ WRITE_COMMANDS = (
     "fa-change",  # 固定资产变动单新增
     "gl-compact", "gl-options",  # 凭证整理、总账选项修改（测试账套）
 ) + tuple(f"gl-{op}" for op in GL_OPS)
-_DRY_HELP = "预演：桥照常校验（能回滚的操作真跑一遍再回滚），不写入；响应带 mode、docs、warnings"
+_DRY_HELP = "预演：桥照常校验（可回滚操作实际执行后回滚），不写入；响应包含 mode、docs、warnings"
 _ITEM_HELP = "档案=名称或编码，例如 customer=张三贸易；可重复，最多 20 项"
 
 

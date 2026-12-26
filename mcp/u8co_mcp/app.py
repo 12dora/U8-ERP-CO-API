@@ -179,7 +179,7 @@ class App:
 
     def _read_only_failure(self) -> ToolFailure:
         if self.config is None:
-            return local_failure("config_error", self.config_error or "没有可用的配置")
+            return local_failure("config_error", self.config_error or "无可用配置")
         if not self.config.read_only:
             return local_failure("read_only", "所有身份都是只读，不能调用写路由")
         return local_failure("read_only", "当前配置 read_only=true，不能调用写路由")
@@ -190,7 +190,7 @@ class App:
         if name == "u8_describe" and not any(args.get(k) for k in SELECTORS + ("op", "source")):
             return desc.catalog(list(load_routes()))
         if self.api is None:
-            raise local_failure("config_error", self.config_error or "没有可用的配置")
+            raise local_failure("config_error", self.config_error or "无可用配置")
         if name in mgmt.ROUTES:
             return self._mgmt(name, args)
         if self.incoming:
@@ -283,7 +283,7 @@ class App:
         if given == "route":
             entry = route_entry(args["route"])
             if entry is None:
-                raise local_failure("bad_arguments", "没有这个路由，不带参数调用 u8_describe 看全部路由")
+                raise local_failure("bad_arguments", "未找到该路由，不带参数调用 u8_describe 查看全部路由")
             return desc.describe_route(self._openapi_doc(), entry, entry["access"] == "write")
         meta = self._meta_doc()
         if given == "gl":
@@ -297,7 +297,7 @@ class App:
             what, pool = "档案类型", "archives"
             ask = {"archive": args["archive"]}
         if found is None:
-            raise local_failure("bad_arguments", f"没有这个{what}，可用：{'、'.join(desc.names(meta, pool))}")
+            raise local_failure("bad_arguments", f"未找到该{what}，可用：{'、'.join(desc.names(meta, pool))}")
         return self._with_fields(found, ask, fields)
 
     def _with_fields(self, out: dict, ask: dict, fetch=None) -> dict:
@@ -340,8 +340,8 @@ class App:
     def _transport_failure(self, exc: TransportError, write: bool) -> ToolFailure:
         message = self.clean(str(exc))
         if write and exc.sent:
-            return ToolFailure({"status": 0, "error": unknown_outcome(f"请求可能已送达但没有收到响应（{message}）")})
-        return local_failure("unavailable", f"连不上 U8 CO 接口（{message}）", retryable=True)
+            return ToolFailure({"status": 0, "error": unknown_outcome(f"请求可能已送达但未收到响应（{message}）")})
+        return local_failure("unavailable", f"无法连接 U8 CO 接口（{message}）", retryable=True)
 
     def clean(self, text: str) -> str:
         secrets = set(self.secrets.snapshot())

@@ -42,7 +42,7 @@ def _with_acc(tool: dict, accounts: tuple[str, ...]) -> dict:
     if tool["name"] == "u8_describe":
         text = f"账套号（{which}），只有查字段（type、archive、gl）时用"
     else:
-        text = f"账套号（{which}）；以你本人在该账套绑定的 U8 操作员执行"
+        text = f"账套号（{which}）；以当前用户在该账套绑定的 U8 操作员执行"
         if len(accounts) > 1:
             schema["required"] = [*schema.get("required", []), "acc"]
     schema["properties"]["acc"] = {"type": "string", "enum": list(accounts), "description": text}
@@ -102,7 +102,7 @@ def _via_proxy(app: App, acc: str, route: str, body: dict, query: dict | None = 
     """一次请求交给身份绑定服务；body 里不许带登录字段（本地拒绝，不发出）。"""
     bad = person.login_keys(body)
     if bad:
-        raise local_failure("bad_arguments", f"body 不能带 {', '.join(bad)}：账套和操作员由身份绑定服务按你本人的绑定注入")
+        raise local_failure("bad_arguments", f"body 不能包含 {', '.join(bad)}：账套和操作员由身份绑定服务按当前用户的绑定注入")
     proxy = _proxy(app)
     try:
         return person.read(proxy, app.api.send, _tokens(app, proxy), (acc, route, body, query or {}))
@@ -131,7 +131,7 @@ def _proxy(app: App) -> PersonProxyConfig:
     proxy = app.config.person_proxy if app.config is not None else None
     if proxy is None or not app.incoming or app.api is None:
         # 配置解析已保证 incoming 用到时必有 person_proxy；这里再兜底，绝不退回共用登录。
-        raise local_failure("config_error", "没有配置身份绑定服务（person_proxy）")
+        raise local_failure("config_error", "尚未配置身份绑定服务（person_proxy）")
     return proxy
 
 

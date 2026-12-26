@@ -287,7 +287,7 @@ def _gl_aux_fields(call: U8Call, query: GlAuxQuery) -> dict[str, Any]:
     if query.dim not in AUX_DIMS:
         raise ValueError("dim 只能是 " + "、".join(AUX_DIMS))
     if query.project_class and query.dim != "project":
-        raise ValueError("project_class 只能和 dim=project 一起用")
+        raise ValueError("project_class 仅可与 dim=project 配合使用")
     if query.project_class and _PROJECT_CLASS.fullmatch(query.project_class) is None:
         raise ValueError("project_class 格式无效")
     fields = _common(call)
@@ -366,7 +366,7 @@ def _aging_keys(fields: dict[str, Any], query: ArapQuery) -> None:
             raise ValueError("person 必须是 1 到 20 个业务员编码")
         fields["person"] = [_text(code, "业务员编码 person", 20) for code in query.person]
     if _flag(query.overdue_only, "overdue_only") and query.basis != "due":
-        raise ValueError("overdue_only 只能和 basis=due 一起用")
+        raise ValueError("overdue_only 仅可与 basis=due 配合使用")
     _put_flag(fields, "overdue_only", query.overdue_only)
     _credit_days(fields, query)
 
@@ -375,5 +375,5 @@ def _credit_days(fields: dict[str, Any], query: ArapQuery) -> None:
     if query.default_credit_days is None:
         return
     if query.basis != "due":
-        raise ValueError("default_credit_days 只能和 basis=due 一起用")
+        raise ValueError("default_credit_days 仅可与 basis=due 配合使用")
     fields["default_credit_days"] = _int(query.default_credit_days, "default_credit_days", 0, 3650)

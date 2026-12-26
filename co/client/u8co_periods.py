@@ -39,7 +39,7 @@ def _check(req: PeriodClose) -> None:
     if req.action not in PERIOD_ACTIONS:
         raise ValueError("action 只能是 close 或 reopen")
     if req.through and req.action != "close":
-        raise ValueError("through 只能和 action=close 一起用")
+        raise ValueError("through 仅可与 action=close 配合使用")
 
 
 def periods_close_fields(call: U8Call, req: PeriodClose) -> dict[str, Any]:

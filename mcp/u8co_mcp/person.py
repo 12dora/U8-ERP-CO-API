@@ -35,23 +35,23 @@ _CODE = re.compile(r"^[a-z][a-z0-9_]{0,63}\Z")
 _MESSAGE_MAX = 500
 _FIELD_MAX = 128
 _MESSAGES = {
-    "binding_missing": "你在账套 {acc} 没有绑定 U8 操作员，不能按你的 U8 权限查询经营数据",
-    "mgmt_forbidden": "你没有账套 {acc} 的经营管理查询权限",
-    "no_permission": "你绑定的 U8 操作员在账套 {acc} 没有这项查询的功能权限",
+    "binding_missing": "当前用户在账套 {acc} 未绑定 U8 操作员，无法按 U8 权限查询经营数据",
+    "mgmt_forbidden": "当前用户无账套 {acc} 的经营管理查询权限",
+    "no_permission": "当前用户绑定的 U8 操作员在账套 {acc} 无此查询的功能权限",
 }
 _HINTS = {
-    "binding_missing": "先在身份绑定服务里绑定本人在该账套的 U8 操作员，再查询",
+    "binding_missing": "先在身份绑定服务中绑定当前用户在该账套的 U8 操作员，再查询",
     "mgmt_forbidden": "向管理员申请该账套的经营管理查询权限",
     "read_forbidden": "向管理员申请该账套的读取权限",
-    "no_permission": "请 U8 管理员给你的操作员分配对应的查询功能权限",
+    "no_permission": "请 U8 管理员为对应操作员分配相应的查询功能权限",
 }
 # 通用读取的已知拒绝：(HTTP 状态, 错误码) → 消息
 _READ_DENIED = {
-    (409, "binding_missing"): "你在账套 {acc} 没有绑定 U8 操作员，不能按你的 U8 权限查询",
-    (403, "read_forbidden"): "你没有账套 {acc} 的读取权限",
+    (409, "binding_missing"): "当前用户在账套 {acc} 未绑定 U8 操作员，无法按 U8 权限查询",
+    (403, "read_forbidden"): "当前用户无账套 {acc} 的读取权限",
     (403, "no_permission"): _MESSAGES["no_permission"],
 }
-_FORBIDDEN_FIELD = "请求体不能带账套、操作员、口令等登录字段：由身份绑定服务按你本人的绑定注入"
+_FORBIDDEN_FIELD = "请求体不能包含账套、操作员、口令等登录字段：由身份绑定服务按当前用户的绑定注入"
 
 
 class ProxyFailure(Exception):
@@ -108,7 +108,7 @@ def _post(cfg: PersonProxyConfig, send: Send, tokens: tuple[str, str], target: d
     try:
         resp = send("POST", cfg.url, headers, data, timeout)
     except TransportError as exc:
-        raise _failure(0, "unavailable", f"连不上身份绑定服务（{exc}）", True) from None
+        raise _failure(0, "unavailable", f"无法连接身份绑定服务（{exc}）", True) from None
     return resp.status, resp.json()
 
 

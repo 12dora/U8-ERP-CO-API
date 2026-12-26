@@ -322,7 +322,7 @@ class CallTests(MgmtCase):
                 self.token(jwt(dict(claims, u8co_mgmt=True)))
                 error = self.call(app, "u8_mgmt_overview", args)["structuredContent"]["error"]
                 self.assertEqual((error["code"], error["field"]), ("bad_arguments", "accounts"))
-                self.assertEqual(error["message"], "令牌没有配置里任何账套的权限")
+                self.assertEqual(error["message"], "令牌无配置中任何账套的权限")
         self.assertEqual(send.calls, [])
         # 显式给的账套照样发给 API 判断。
         send.add("POST", "/v1/co/mgmt/overview")

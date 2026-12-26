@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from co.client.u8co_client import is_http_url
-from co.client.u8co_errors import U8CoError
+from co.client.u8co_errors import U8CoError, connect_failed_message
 from co.client.u8co_settings import read_secret_file
 
 _TOKEN = re.compile(r"[\x21-\x7e]+\Z")
@@ -43,7 +43,7 @@ def add_api_args(cmd: argparse.ArgumentParser) -> None:
 def resolve_api_url(given: str | None) -> urllib.parse.SplitResult:
     value = given or os.environ.get("U8CO_API_URL", "").strip()
     if not value:
-        raise SystemExit("没有 API 地址：用 --api-url 或环境变量 U8CO_API_URL 指定")
+        raise SystemExit("未配置 API 地址：请通过 --api-url 或环境变量 U8CO_API_URL 指定")
     parts = _split(value.rstrip("/"))
     if parts is None:
         raise SystemExit(_URL_ERROR)
@@ -59,7 +59,7 @@ def resolve_api_token(token_file: str | None) -> str:
     else:
         value = os.environ.get("U8CO_API_TOKEN", "").strip()
     if not value:
-        raise SystemExit("没有访问令牌：用 --token-file、环境变量 U8CO_API_TOKEN_FILE 或 U8CO_API_TOKEN 提供")
+        raise SystemExit("未配置访问令牌：请通过 --token-file、环境变量 U8CO_API_TOKEN_FILE 或 U8CO_API_TOKEN 提供")
     if _TOKEN.fullmatch(value) is None:
         raise SystemExit("访问令牌不能含空白或非 ASCII 字符")
     return value
@@ -81,7 +81,7 @@ def api_request(
         response = conn.getresponse()
         status, raw = response.status, response.read(_LIMIT + 1)
     except (http.client.HTTPException, TimeoutError, OSError) as exc:
-        raise U8CoError(0, "connect_failed", "连不上 u8co-api") from exc
+        raise U8CoError(0, "connect_failed", connect_failed_message("u8co-api")) from exc
     finally:
         conn.close()
     return _parse(status, raw)

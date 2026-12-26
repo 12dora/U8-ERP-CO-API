@@ -26,7 +26,7 @@ def _month_args(cmd: argparse.ArgumentParser) -> None:
 def add_commands(sub: Any) -> None:
     post = sub.add_parser(POST_COMMAND)
     _month_args(post)
-    post.add_argument("--unpost", action="store_true", help="恢复记账（不能和 --on-uncosted 一起用）")
+    post.add_argument("--unpost", action="store_true", help="恢复记账（不可与 --on-uncosted 同时使用）")
     post.add_argument(
         "--on-uncosted", choices=IA_UNCOSTED, help="U8 无法确定成本的存货：refuse 整笔拒绝（缺省），skip 这些存货不记账"
     )
@@ -37,7 +37,7 @@ def add_commands(sub: Any) -> None:
 
 def _cmd_post(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> dict[str, Any]:
     if parsed.unpost and parsed.on_uncosted:
-        raise SystemExit("--on-uncosted 不能和 --unpost 一起用")
+        raise SystemExit("--on-uncosted 不可与 --unpost 同时使用")
     action = "unpost" if parsed.unpost else "post"
     return client.ia_post(call, IaMonth(parsed.fiscal_year, parsed.period, action, parsed.on_uncosted or ""))
 

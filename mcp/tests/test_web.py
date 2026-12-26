@@ -173,7 +173,7 @@ class ProtocolTests(WebCase):
         self.assertIn("u8_mgmt_bs", text)
         self.assertNotIn("u8_read", text)
         text = self.rpc("prompts/get", params, PLAIN_TOKEN)["result"]["messages"][0]["content"]["text"]
-        self.assertIn("没有可用的分析工具", text)
+        self.assertIn("无可用的分析工具", text)
         self.assertNotIn("u8_", text)
         bad = self.rpc("prompts/get", {"name": "financial_analysis", "arguments": {}}, MGMT_TOKEN)
         self.assertEqual(bad["error"]["code"], -32602)

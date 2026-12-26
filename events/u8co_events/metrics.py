@@ -37,7 +37,7 @@ def render(rows: Sequence[Mapping[str, Any]], outbox_events: int, loop: Publishi
     families = (
         ("u8co_events_published_total", "counter", "已发布的事件数", [((), published)]),
         ("u8co_events_publish_failures_total", "counter", "发布失败次数", [((), failures)]),
-        ("u8co_events_outbox_events", "gauge", "出箱里还没发出的事件数", [((), outbox_events)]),
+        ("u8co_events_outbox_events", "gauge", "发件箱中待发出的事件数", [((), outbox_events)]),
         ("u8co_events_outbox_blocked", "gauge", "发布是否卡住（1 卡住）", [((), int(blocked))]),
         ("u8co_events_poll_age_seconds", "gauge", "距上次成功轮询的秒数", ages),
     )

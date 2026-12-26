@@ -24,12 +24,12 @@ def add_commands(sub: Any) -> None:
     target.add_argument("--through", action="store_true", help="各已启用模块从最早的年度起逐月结账到 --period")
     cmd.add_argument("--fiscal-year", required=True, type=int)
     cmd.add_argument("--period", required=True, type=int, choices=range(1, 13), metavar="1-12")
-    cmd.add_argument("--reopen", action="store_true", help="取消结账（只能取消最后一个已结账的期间；不能和 --through 一起用）")
+    cmd.add_argument("--reopen", action="store_true", help="取消结账（仅可取消最后一个已结账期间；不可与 --through 同时使用）")
 
 
 def _cmd_close(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> dict[str, Any]:
     if parsed.through and parsed.reopen:
-        raise SystemExit("--through 不能和 --reopen 一起用")
+        raise SystemExit("--through 不可与 --reopen 同时使用")
     req = PeriodClose(
         parsed.module or "", parsed.fiscal_year, parsed.period, "reopen" if parsed.reopen else "close", parsed.through
     )

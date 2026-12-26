@@ -183,7 +183,7 @@ def _accounts(mgmt: MgmtConfig, given: list[str] | None, granted: frozenset[str]
     if given is None:
         accs = [item.acc for item in mgmt.accounts if granted is None or item.acc in granted]
         if not accs:
-            raise MgmtArgsError("令牌没有配置里任何账套的权限", "accounts")
+            raise MgmtArgsError("令牌无配置中任何账套的权限", "accounts")
         return accs
     if len(set(given)) != len(given):
         raise MgmtArgsError("accounts 里的账套不能重复", "accounts")

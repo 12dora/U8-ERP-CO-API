@@ -38,7 +38,7 @@ def _fix_from(parsed: argparse.Namespace) -> HeadFix:
         flag = _flag(key)
         if new is None:
             if old is not None:
-                raise SystemExit(f"给了 --expect-{flag[2:]} 就要同时给 {flag}")
+                raise SystemExit(f"指定 --expect-{flag[2:]} 时须同时指定 {flag}")
             continue
         if old is None:
             raise SystemExit(f"{flag} 必须同时给 --expect-{flag[2:]}（当前值，空串表示当前为空）")

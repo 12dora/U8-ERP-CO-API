@@ -120,7 +120,7 @@ def order_exec_fields(call: U8Call, query: OrderExecQuery) -> dict[str, Any]:
     ids = _ids(query.ids)
     if ids is not None:
         if query.code or query.date_from or query.date_to or query.partner or query.inv_code:
-            raise ValueError("ids 不能和 code、date_from、date_to、partner、inv_code 一起用")
+            raise ValueError("ids 不可与 code、date_from、date_to、partner、inv_code 同时使用")
         fields["ids"] = ids
     _filters(fields, query)
     _put_flag(fields, "only_open", query.only_open)

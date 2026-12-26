@@ -35,7 +35,7 @@ def type_problems(st: TypeStatus, now: datetime, cfg: Config) -> list[str]:
     if st.scan_error:
         problems.append(f"{name} 删除扫描失败：{st.scan_error}")
     if _scan_stale(st, now, cfg):
-        problems.append(f"{name} 删除扫描超过 {cfg.delete_scan_minutes * SCAN_STALE_FACTOR:.0f} 分钟没有成功")
+        problems.append(f"{name} 删除扫描超过 {cfg.delete_scan_minutes * SCAN_STALE_FACTOR:.0f} 分钟未成功")
     return problems
 
 
@@ -51,6 +51,6 @@ def reseed_problem(cfg: Config, store: Store, stream_exists: Callable[[str], boo
     if not existing:
         return None
     return (
-        f"状态库是新的，但 Redis 里已经有事件流 {', '.join(existing)}。多半是状态卷丢了：直接启动会从现在重新回填，"
-        "丢掉上次水位之后的变化和发件箱里没发出的事件。确认接受后在配置里设 allow_reseed=true 再启动"
+        f"状态库为空，但 Redis 中已存在事件流 {', '.join(existing)}，可能因状态卷丢失所致。直接启动将从当前重新回填，"
+        "并丢失上次水位之后的变更及发件箱中未发出的事件。确认后请在配置中设置 allow_reseed=true 并重新启动"
     )

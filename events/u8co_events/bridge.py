@@ -296,7 +296,7 @@ def build_lister(cfg: Config) -> BridgeLister:
     try:
         client = ProofClient(cfg.bridge.base_url, secret, timeout=cfg.bridge.timeout_seconds)
     except ValueError as exc:
-        raise ConfigError(f"桥的地址或密钥不对：{exc}") from None
+        raise ConfigError(f"桥地址或密钥无效：{exc}") from None
     operators = {account.acc: load_operator(account.operator_file, account.acc) for account in cfg.accounts}
     for account in cfg.accounts:
         require_year(account, operators[account.acc])

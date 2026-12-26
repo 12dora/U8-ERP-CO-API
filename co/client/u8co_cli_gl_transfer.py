@@ -31,7 +31,7 @@ def add_commands(sub: Any) -> None:
         cmd.add_argument("--exclude-existing", action="store_true", help="核对模式：余额里去掉本期已生成的结转凭证（只能预演）")
         cmd.add_argument("--allow-repeat", action="store_true", help="允许本期已有结转凭证时再次生成")
         if name == CUSTOM_COMMAND:
-            cmd.add_argument("--tran-id", help="只生成这一个转账序号，缺省全部")
+            cmd.add_argument("--tran-id", help="仅生成该转账序号，缺省全部")
     _add_fx(sub)
 
 

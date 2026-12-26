@@ -93,7 +93,7 @@ def _arap_commands(sub: Any) -> None:
             cmd.add_argument("--overdue-only", action="store_true", help="只留有逾期金额且余额大于 0 的行（要 --basis due）")
             cmd.add_argument(
                 "--default-credit-days", type=int, metavar="DAYS",
-                help="没有收款日期、信用期为 0 的单据按起算日加这么多天算到期日（0 到 3650，要 --basis due）",
+                help="无收款日期且信用期为 0 的单据按起算日加该天数计算到期日（0 到 3650，须配合 --basis due）",
             )
 
 

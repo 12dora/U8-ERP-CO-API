@@ -251,3 +251,11 @@ def parse_payload(status: int, raw: bytes) -> dict[str, Any]:
     if status >= 400 or payload.get("ok") is not True:
         raise error_from(status, payload)
     return payload
+
+
+def connect_failed_message(target: str) -> str:
+    return f"无法连接 {target}"
+
+
+def unreadable_file_message(label: str, path: object = "") -> str:
+    return f"无法读取{label} {path}" if path else f"无法读取{label}"

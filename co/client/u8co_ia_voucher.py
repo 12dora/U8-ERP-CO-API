@@ -84,7 +84,7 @@ def _select(fields: dict[str, Any], ask: IaVoucherAsk) -> None:
         raise ValueError("ids（按单据）与 month（按月份）必须给且只能给一个")
     if ask.ids:
         if ask.types:
-            raise ValueError("types 只能和 month 一起用")
+            raise ValueError("types 仅可与 month 配合使用")
         fields["ids"] = _ids(ask.ids, ask.merge)
         return
     fields["month"] = _int(ask.month, "month", 1, 12)

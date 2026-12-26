@@ -12,6 +12,8 @@ import json
 import os
 from pathlib import Path
 
+from co.client.u8co_errors import unreadable_file_message
+
 CONFIG_ENV = "U8CO_CLIENT_CONFIG"
 CONFIG_DEFAULT = "~/.config/u8co/client.json"
 _KEYS = ("base_url", "secret_file")
@@ -51,7 +53,7 @@ def resolve_base_url(given: str | None, config: dict[str, str] | None = None) ->
     value = (config if config is not None else load_config()).get("base_url", "")
     if value:
         return value
-    raise SystemExit("没有服务地址：用 --base-url、环境变量 U8CO_BASE_URL 或客户端配置的 base_url 指定")
+    raise SystemExit("未配置服务地址：请通过 --base-url、环境变量 U8CO_BASE_URL 或客户端配置的 base_url 指定")
 
 
 def read_secret_file(path: Path, label: str = "服务密钥文件") -> str:
@@ -59,13 +61,13 @@ def read_secret_file(path: Path, label: str = "服务密钥文件") -> str:
     try:
         mode = path.stat().st_mode
     except OSError:
-        raise SystemExit(f"找不到{label} {path}") from None
+        raise SystemExit(f"未找到{label} {path}") from None
     if mode & 0o077:
         raise SystemExit(f"{label} {path} 权限过宽，请 chmod 600")
     try:
         return path.read_text(encoding="utf-8").strip()
     except (OSError, UnicodeDecodeError):
-        raise SystemExit(f"读不了{label} {path}") from None
+        raise SystemExit(unreadable_file_message(label, path)) from None
 
 
 def resolve_secret(config: dict[str, str] | None = None) -> str:
@@ -76,5 +78,5 @@ def resolve_secret(config: dict[str, str] | None = None) -> str:
     if not name:
         name = (config if config is not None else load_config()).get("secret_file", "")
     if not name:
-        raise SystemExit("没有服务密钥：设置 U8CO_SECRET、U8CO_SECRET_FILE 或客户端配置的 secret_file")
+        raise SystemExit("未配置服务密钥：请设置 U8CO_SECRET、U8CO_SECRET_FILE 或客户端配置的 secret_file")
     return read_secret_file(Path(name).expanduser())

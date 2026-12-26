@@ -65,7 +65,7 @@ def _change_from(parsed: argparse.Namespace) -> SoDefines:
         raise SystemExit(f"--set {'、'.join(missing)} 必须同时给 --expect（KEY= 表示当前为空）")
     extra = sorted(set(expect) - set(fields))
     if extra:
-        raise SystemExit(f"--expect {'、'.join(extra)} 没有对应的 --set")
+        raise SystemExit(f"--expect {'、'.join(extra)} 缺少对应的 --set")
     _check_cascade_flags(parsed)
     return SoDefines(
         parsed.type, fields, expect, tuple(parsed.empty_value), parsed.cascade, parsed.cascade_mode, parsed.cascade_snapshot

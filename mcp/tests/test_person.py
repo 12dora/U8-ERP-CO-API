@@ -128,8 +128,8 @@ class ConfigTests(PersonCase):
     def test_proxy_only_with_incoming(self):
         section = {"accounts": [{"acc": "801", "operator": "op001", "password_file": str(self.pw_file)}]}
         proxy = {"url": PROXY_URL, "token_file": str(self.token_file)}
-        self.assertBad(config_dict(mgmt=section, person_proxy=proxy), "person_proxy 只能在 token.type 为 incoming")
-        self.assertBad(config_dict(person_proxy=proxy), "person_proxy 只能在 token.type 为 incoming")
+        self.assertBad(config_dict(mgmt=section, person_proxy=proxy), "person_proxy 仅在 token.type 为 incoming")
+        self.assertBad(config_dict(person_proxy=proxy), "person_proxy 仅在 token.type 为 incoming")
 
     def test_invalid_proxy(self):
         cases = [

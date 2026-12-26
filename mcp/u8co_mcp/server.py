@@ -141,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.http or (app.config is not None and app.config.http is not None and app.config.http.enabled):
         return run_http(app, args.host, args.port)
     if app.config is not None and app.config.token.type == "incoming":
-        log.error("token.type 为 incoming 时只能以 HTTP 方式运行（加 --http）")
+        log.error("token.type 为 incoming 时仅支持以 HTTP 方式运行（加 --http）")
         return 2
     out = sys.stdout.buffer
     # 协议之外任何误写 stdout 的内容都改道到 stderr，免得破坏消息流。

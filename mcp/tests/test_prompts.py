@@ -104,9 +104,9 @@ class ContentTests(unittest.TestCase):
     def test_no_tools(self):
         for name in NAMES:
             text = self.get(name, ARGS, {"u8_guide"})
-            self.assertIn("没有可用的分析工具", text)
+            self.assertIn("无可用的分析工具", text)
             self.assertNotIn("route=", text)
-        self.assertIn("没有可用的分析工具", self.get("business_analysis", ARGS, {"u8_read"}, set()))
+        self.assertIn("无可用的分析工具", self.get("business_analysis", ARGS, {"u8_read"}, set()))
 
     def test_concise(self):
         for tools in (ALL_MGMT | {"u8_read", "u8_describe"}, {"u8_read", "u8_describe"}):

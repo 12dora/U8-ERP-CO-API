@@ -28,7 +28,7 @@ public static class OrderCheck
         }
         catch (Exception error) when (error is U8CoException or U8CoUnclearException or InvalidCastException)
         {
-            Console.Error.WriteLine("只差读回核对没有完成，不要重新下单：" + error.Message);
+            Console.Error.WriteLine("仅读回核对未完成，请勿重新下单：" + error.Message);
             return 3;
         }
 

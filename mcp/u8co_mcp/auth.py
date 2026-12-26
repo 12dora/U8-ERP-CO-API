@@ -83,14 +83,14 @@ class TokenProvider:
         if self.incoming:
             value = _INCOMING.get()
             if not value:
-                raise TokenError("请求没有带 Bearer 令牌")
+                raise TokenError("请求未携带 Bearer 令牌")
             return value
         if self.cfg.type == "file":
             value = read_secret_file(self.cfg.path, "令牌")
         elif self.cfg.type == "env":
             value = os.environ.get(self.cfg.name, "").strip()
             if not value:
-                raise TokenError(f"环境变量 {self.cfg.name} 里没有令牌")
+                raise TokenError(f"环境变量 {self.cfg.name} 中未设置令牌")
         else:
             value = self._client_credentials()
         self._seen.add(value)
@@ -130,5 +130,5 @@ def _token_failure(status: int, payload: object) -> str:
     code = payload.get("error") if isinstance(payload, dict) else None
     suffix = f"（{code}）" if isinstance(code, str) and _OAUTH_CODE.match(code) else ""
     if status == 200:
-        return "令牌端点的响应里没有 access_token"
+        return "令牌端点响应中缺少 access_token"
     return f"令牌端点返回 HTTP {status}{suffix}"

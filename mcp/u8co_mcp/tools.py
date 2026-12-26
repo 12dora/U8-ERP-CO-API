@@ -89,7 +89,7 @@ def _describe() -> dict:
                 "op": {
                     "type": "string",
                     "enum": ["create", "update", "generate"],
-                    "description": "配合 type：字段用于哪种写入，缺省 create",
+                    "description": "配合 type：指定写入操作类型，缺省 create",
                 },
                 "source": {"type": "string", "description": "配合 type 和 op=generate：来源单据类型"},
                 "archive": {"type": "string", "description": "档案类型，如 customer"},
@@ -131,7 +131,7 @@ def _write() -> dict:
         "description": (
             "调用写路由。先用 dry_run=true 预演（不落库），确认后再正式写。"
             "多步需在同一事务原子提交时用 route=\"transactions\"，在 body.steps 里按序传入步骤并用 {\"$ref\":\"步骤名.路径\"} 引用前步结果。"
-            "正式写入（非预演）没给 idempotency_key 时自动生成并在结果里返回。504 outcome_unknown 时不要直接重试，"
+            "正式写入（非预演）未提供 idempotency_key 时自动生成并在结果中返回。504 outcome_unknown 时不要直接重试，"
             "先用 u8_idempotency_get 或读取核对。"
         ),
         "inputSchema": _obj(
@@ -143,7 +143,7 @@ def _write() -> dict:
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 128,
-                    "description": "幂等键，1 到 128 个可见 ASCII 字符；重试同一请求时带上原来的键，预演不能带",
+                    "description": "幂等键，1 到 128 个可见 ASCII 字符；重试同一请求时携带原幂等键，预演不能携带",
                 },
             },
             ("route", "body"),
@@ -163,8 +163,8 @@ def _resolve() -> dict:
     return {
         "name": "u8_resolve",
         "title": "名称解析成编码",
-        "description": "把客户、存货、部门等的名称解析成 U8 编码。status：exact 唯一命中，ambiguous 多个，"
-        "partial 只有模糊命中，none 没有。写单据前先解析，不要猜编码。",
+        "description": "将客户、存货、部门等的名称解析为 U8 编码。status：exact 唯一命中，ambiguous 多个，"
+        "partial 仅有模糊命中，none 未命中。写单据前先解析，不要猜测编码。",
         "inputSchema": _obj(
             {
                 "items": {"type": "array", "minItems": 1, "maxItems": 20, "items": item},

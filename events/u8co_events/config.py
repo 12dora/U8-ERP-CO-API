@@ -344,7 +344,7 @@ def load(path: Path | None = None) -> Config:
         # Windows 上的记事本保存时可能带 BOM。
         raw = target.read_text(encoding="utf-8-sig")
     except OSError:
-        raise ConfigError(f"读不了配置文件 {target}") from None
+        raise ConfigError(f"无法读取配置文件 {target}") from None
     except UnicodeDecodeError:
         raise ConfigError(f"配置文件 {target} 不是 UTF-8 文本") from None
     try:
@@ -363,9 +363,9 @@ def read_private(path: str, what: str) -> str:
                 raise ConfigError(f"{what}文件 {target} 权限过宽，请 chmod 600（Windows 上收紧 ACL）")
             return handle.read().decode("utf-8-sig")
     except FileNotFoundError:
-        raise ConfigError(f"找不到{what}文件 {target}") from None
+        raise ConfigError(f"未找到{what}文件 {target}") from None
     except (OSError, UnicodeDecodeError):
-        raise ConfigError(f"读不了{what}文件 {target}") from None
+        raise ConfigError(f"无法读取{what}文件 {target}") from None
 
 
 def read_secret(path: str) -> str:

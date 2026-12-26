@@ -60,9 +60,9 @@ def tool() -> dict:
         "name": NAME,
         "title": "U8 通用报表",
         "description": (
-            "用 U8 自己的报表组件运行任意 U8 报表。低频使用：常用报表请用 u8_read 调专用的 reports/* 路由。"
-            "顺序：action=catalog 找报表 → describe 看过滤项 → run。返回的列名是 U8 的列名。"
-            "同一时间只能运行一张，并有每分钟次数上限；rate_limited 时按 retry_after 秒后重试。"
+            "使用 U8 报表组件运行任意 U8 报表。低频使用：常用报表请用 u8_read 调用专用的 reports/* 路由。"
+            "顺序：action=catalog 查找报表 → describe 查看过滤项 → run。返回的列名是 U8 的列名。"
+            "同一时间仅可运行一张，并有每分钟次数上限；rate_limited 时按 retry_after 秒后重试。"
         ),
         "inputSchema": {
             "type": "object",

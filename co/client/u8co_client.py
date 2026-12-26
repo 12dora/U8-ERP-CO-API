@@ -21,6 +21,7 @@ from co.client.u8co_crypto import (  # noqa: F401
     sign,
 )
 from co.client.u8co_errors import (
+    connect_failed_message,
     U8CoAccountNotAllowed,
     U8CoAlreadySubmitted,
     U8CoBadRequest,
@@ -397,8 +398,8 @@ class U8CoClient(
 
     def _transport(self, sent: bool, _exc: Exception) -> U8CoError:
         if sent:
-            return U8CoOutcomeUnknown(0, "outcome_unknown", "已送出请求但没有收到结果")
-        return U8CoConnectFailed(0, "connect_failed", "连不上 u8co")
+            return U8CoOutcomeUnknown(0, "outcome_unknown", "已送出请求但未收到结果")
+        return U8CoConnectFailed(0, "connect_failed", connect_failed_message("u8co"))
 
 
 def _route(route: str) -> str:

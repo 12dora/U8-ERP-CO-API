@@ -68,11 +68,11 @@ public static class OrderFlow
         state.Save(("stage", complete ? "ready" : "new"));
         if (!complete)
         {
-            Console.Error.WriteLine("预演不完整（单据、明细行数不对，或内容被省略），没有写入，也不能写入");
+            Console.Error.WriteLine("预演不完整（单据或明细行数不符，或内容被省略），未写入，且不可写入");
             return 3;
         }
 
-        Console.WriteLine("只做了预演，没有写入。用户确认后加 --commit。");
+        Console.WriteLine("仅执行了预演，未写入。用户确认后请加 --commit。");
         if (candidates.Count > 0)
         {
             Console.WriteLine($"当天该客户已有订单 id={string.Join(",", candidates)}，请用户确认不是重复下单");
@@ -94,7 +94,7 @@ public static class OrderFlow
     {
         if (state.Stage == "new")
         {
-            throw new U8CoStopException("还没有完整的预演：先不带 --commit 运行，给用户看过结果再写入");
+            throw new U8CoStopException("尚未完成完整预演：请先不带 --commit 运行，经用户确认结果后再写入");
         }
 
         var changed = Differences((JsonObject)state.Data["context"]!, context).Concat(Differences(state.Body, body)).ToList();
@@ -112,8 +112,8 @@ public static class OrderFlow
         if (state.Stage == "refused")
         {
             throw new U8CoStopException(
-                $"没有写入，接口拒绝了：{Texts.Of(state.Data["error"])}\n"
-                + $"处理好原因后，把改过的订单另存为新文件名（订单没改就删除 {state.Path}），再从预演开始");
+                $"未写入，接口已拒绝：{Texts.Of(state.Data["error"])}\n"
+                + $"处理原因后，将修改后的订单另存为新文件名（未修改订单时删除 {state.Path}），再从预演开始");
         }
 
         if (state.Stage == "previewing")
@@ -124,7 +124,7 @@ public static class OrderFlow
 
     private static IEnumerable<string> Differences(JsonObject then, JsonObject now) =>
         now.Where(item => !JsonNode.DeepEquals(then[item.Key], item.Value))
-            .Select(item => $"{item.Key}：记录的是 {Texts.Of(then[item.Key])}，现在是 {Texts.Of(item.Value)}");
+            .Select(item => $"{item.Key}：记录为 {Texts.Of(then[item.Key])}，当前为 {Texts.Of(item.Value)}");
 
     /// <summary>写入一次并记下结果。上次运行发送过的只查结果，不再发送。</summary>
     private static async Task<JsonObject> SubmitAsync(U8CoClient client, OrderState state)

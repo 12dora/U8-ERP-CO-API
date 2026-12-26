@@ -144,11 +144,11 @@ def price_list_fields(call: U8Call, query: PriceListQuery) -> dict[str, Any]:
     if query.kind not in PRICE_KINDS:
         raise ValueError("kind 只能是 " + "、".join(PRICE_KINDS))
     if query.customer and query.kind != "customer":
-        raise ValueError("customer 只能和 kind=customer 一起用")
+        raise ValueError("customer 仅可与 kind=customer 配合使用")
     if query.vendor and query.kind != "vendor":
-        raise ValueError("vendor 只能和 kind=vendor 一起用")
+        raise ValueError("vendor 仅可与 kind=vendor 配合使用")
     if query.as_of and query.all_dates:
-        raise ValueError("as_of 不能和 all_dates 一起用")
+        raise ValueError("as_of 不可与 all_dates 同时使用")
     fields = _common(call)
     fields["kind"] = query.kind
     _word(fields, "customer", query.customer)

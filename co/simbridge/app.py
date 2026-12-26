@@ -21,8 +21,8 @@ _DATA = Path(__file__).with_name("data.json")
 _KEY = re.compile(r"[!-~]{1,128}")
 # 不参与幂等内容摘要的字段（docs/guide/writes.md「幂等键」）。
 _NOT_DIGESTED = frozenset(("password_enc", "date", "idempotency_key", "caller", "caller_trust"))
-_ROLLED_BACK = "预演完成，已回滚，没有写入"
-_CHECKED = "预演完成：只做了提交前的校验，没有调用 U8 组件，没有写入"
+_ROLLED_BACK = "预演完成，已回滚，未写入"
+_CHECKED = "预演完成：仅执行提交前校验，未调用 U8 组件，未写入"
 
 READS: dict[str, Callable[[Call], Result]] = {
     "login-check": lambda call: Result({"ok": True, "operator": call.operator, "operator_name": call.operator_name}),

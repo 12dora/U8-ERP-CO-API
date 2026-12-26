@@ -26,7 +26,7 @@ def add_commands(sub: Any) -> None:
         "--id", action="append", default=[], metavar="TYPE:ID", help="按单据选：存货核算单据类型:来源单据表头主键，可重复"
     )
     cmd.add_argument("--month", type=int, help="按月份选：登录年度该月已记账、未制单的单据")
-    cmd.add_argument("--types", help="只和 --month 一起用：逗号分隔的单据类型，如 09,11")
+    cmd.add_argument("--types", help="仅与 --month 配合使用：逗号分隔的单据类型，如 09,11")
     cmd.add_argument("--merge", choices=IA_VOUCHER_MERGES, help="per_bill 一张单据一张凭证（缺省），all 合成一张")
     cmd.add_argument("--sign", help="凭证类别，缺省取最近一张存货核算凭证的类别")
     cmd.add_argument("--digest", help="摘要，缺省取单据备注或单据类型名")

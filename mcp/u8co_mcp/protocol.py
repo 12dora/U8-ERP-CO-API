@@ -25,8 +25,8 @@ INTERNAL_ERROR = -32603
 RESOURCE_NOT_FOUND = -32002
 
 _INSTRUCTIONS = (
-    "用友 U8+ 业务接口。先调 u8_guide 读工作流程；写入前用 u8_resolve 把名称解析成编码，"
-    "用 u8_describe 查字段，用 u8_write 的 dry_run=true 预演。"
+    "用友 U8+ 业务接口。先调 u8_guide 阅读工作流程；写入前用 u8_resolve 将名称解析为编码，"
+    "用 u8_describe 查询字段，用 u8_write 的 dry_run=true 预演。"
 )
 # 托管（incoming）方式：没配 person_proxy.accounts 时只有指南和经营管理工具。
 _INSTRUCTIONS_MGMT = (
@@ -35,9 +35,9 @@ _INSTRUCTIONS_MGMT = (
 )
 # 托管方式配了 person_proxy.accounts：另有通用读取工具，以调用者本人在该账套绑定的 U8 操作员执行，没有写入。
 _INSTRUCTIONS_HOSTED = (
-    "用友 U8+ 只读查询，以你本人在各账套绑定的 U8 操作员执行，不能写入。先调 u8_guide；用 acc 选账套，"
-    "u8_resolve 把名称解析成编码，u8_describe 查路由、单据和档案结构，u8_read 调只读路由，u8_report_uap 运行 U8 报表。"
-    "有 u8_mgmt_* 时用它们做经营分析，提示模板 business_analysis、financial_analysis、operations_analysis 给出分析步骤。"
+    "用友 U8+ 只读查询，以当前用户在各账套绑定的 U8 操作员执行，不能写入。先调 u8_guide；用 acc 选择账套，"
+    "u8_resolve 将名称解析为编码，u8_describe 查询路由、单据和档案结构，u8_read 调用只读路由，u8_report_uap 运行 U8 报表。"
+    "有 u8_mgmt_* 时用于经营分析，提示模板 business_analysis、financial_analysis、operations_analysis 给出分析步骤。"
 )
 
 
@@ -139,7 +139,7 @@ class Protocol:
         try:
             return self.app.call(name, args)
         except UnknownTool:
-            raise RpcError(INVALID_PARAMS, f"没有工具 {name}") from None
+            raise RpcError(INVALID_PARAMS, f"未找到工具 {name}") from None
 
     def _prompts_get(self, params: dict) -> dict:
         name = params.get("name")
@@ -172,7 +172,7 @@ class Protocol:
         if not isinstance(uri, str):
             raise RpcError(INVALID_PARAMS, "缺少 uri")
         if uri != GUIDE_URI:
-            raise RpcError(RESOURCE_NOT_FOUND, f"没有资源 {uri}")
+            raise RpcError(RESOURCE_NOT_FOUND, f"未找到资源 {uri}")
         return {"contents": [{"uri": GUIDE_URI, "mimeType": "text/markdown", "text": load_guide()}]}
 
 

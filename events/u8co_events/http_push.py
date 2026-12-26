@@ -65,7 +65,7 @@ def tls_context(ca_file: str) -> ssl.SSLContext:
     try:
         return ssl.create_default_context(cafile=str(Path(ca_file).expanduser()) if ca_file else None)
     except (OSError, ValueError):
-        raise ConfigError(f"读不了 CA 证书文件 {ca_file}（须为 PEM）") from None
+        raise ConfigError(f"无法读取 CA 证书文件 {ca_file}（须为 PEM）") from None
 
 
 def _connection(conf: PushConf, context: ssl.SSLContext) -> tuple[http.client.HTTPConnection, str]:

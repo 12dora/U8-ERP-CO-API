@@ -103,7 +103,7 @@ class OutboxLoop:
         found: list[str] = []
         idle = self._clock() - self.last_beat
         if idle > STALE_SECONDS:
-            found.append(f"发布线程 {idle:.0f} 秒没有成功一轮")
+            found.append(f"发布线程 {idle:.0f} 秒未完成一轮发布")
         if self.head_failures >= ALERT_AFTER:
             found.append(
                 f"出箱首条事件 {self.head_event}（seq {self.head_seq}）已连续发布失败 {self.head_failures} 次："

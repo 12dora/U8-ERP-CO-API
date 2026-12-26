@@ -322,9 +322,9 @@ class ErrorTests(ReadCase):
 
     def test_known_codes(self):
         cases = [
-            (409, "binding_missing", "你在账套 802 没有绑定 U8 操作员，不能按你的 U8 权限查询"),
-            (403, "read_forbidden", "你没有账套 802 的读取权限"),
-            (403, "no_permission", "你绑定的 U8 操作员在账套 802 没有这项查询的功能权限"),
+            (409, "binding_missing", "当前用户在账套 802 未绑定 U8 操作员，无法按 U8 权限查询"),
+            (403, "read_forbidden", "当前用户无账套 802 的读取权限"),
+            (403, "no_permission", "当前用户绑定的 U8 操作员在账套 802 无此查询的功能权限"),
         ]
         for status, code, message in cases:
             with self.subTest(code=code):
@@ -407,7 +407,7 @@ class InstructionTests(ReadCase):
     def test_follow_listed_tools(self):
         app, _ = self.app()
         text = self.instructions(app)
-        for name in ("u8_describe", "u8_read", "u8_resolve", report_uap.NAME, "本人"):
+        for name in ("u8_describe", "u8_read", "u8_resolve", report_uap.NAME, "当前用户"):
             self.assertIn(name, text)
         self.assertNotIn("u8_write", text)
         app, _ = self.app(accounts=())

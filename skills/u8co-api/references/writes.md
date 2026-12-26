@@ -9,9 +9,9 @@
 
 在模拟桥上跑这个例子时，第 3、4 步返回 501 `not_simulated`：第 3 步改用 `archives/list` 查客户、存货、部门的编码（下面第 3 步末尾），跳过第 4 步。模拟桥没有销售类型档案：以下请求的 `head` 都去掉 `cstcode`。
 
-## 1. 确认连到哪里
+## 1. 确认连接目标
 
-`GET /v1/co/health` 看连通和是否模拟桥；`GET /v1/co/meta/accounts` 看账套名称和是否只读，让用户确认 `801` 是测试账套。两个请求都不带正文。
+`GET /v1/co/health` 检查连通性和是否为模拟桥；`GET /v1/co/meta/accounts` 查看账套名称和是否只读，由用户确认 `801` 为测试账套。两个请求均不带正文。
 
 ## 2. 登录检查
 
@@ -91,16 +91,16 @@
  "docs": [{"type": "sale_order", "id": 1000010, "code": "0000000010", "state": "exists",
            "head": {"ccuscode": "C900001", "cstcode": "01", "cdepcode": "D901", "ddate": "2026-01-15"},
            "lines": [{"cinvcode": "I0001", "iquantity": 10.0, "itaxunitprice": 1.13}], "lines_total": 1}],
- "warnings": ["number_may_skip", "locks_held"], "message": "预演完成，已回滚，没有写入"}
+ "warnings": ["number_may_skip", "locks_held"], "message": "预演完成，已回滚，未写入"}
 ```
 
-数量和单价带小数时用字符串传，避免浮点误差。把 `docs` 里的客户、存货、数量、单价和金额给用户看（模拟桥不算金额）。预演里的单号和主键不作数。
+数量和单价带小数时以字符串传递，避免浮点误差。将 `docs` 中的客户、存货、数量、单价和金额呈现给用户（模拟桥不计算金额）。预演中的单号和主键不生效。
 
 应答要有 `dry_run: true`、类型相符、`docs` 恰好一张、`lines_total` 和 `lines` 的行数都等于订单行数、没有 `detail.truncated`，才能进入写入。预演超时或 504 时也可能已经写入：停下核对，所以发送预演前先存一个「预演中」的标记。
 
 ## 7. 写入
 
-正文同第 6 步去掉 `dry_run`，加请求头 `Idempotency-Key: <新的随机值>`。**发送前**把键、正文、环境（地址、账套、年度、日期、操作员）和时间存盘。
+正文同第 6 步去掉 `dry_run`，加请求头 `Idempotency-Key: <新的随机值>`。**发送前**将键、正文、环境（地址、账套、年度、日期、操作员）和时间存盘。
 
 ```json POST /v1/co/vouchers/create
 {"acc": "801", "operator": "op001", "password": "…", "date": "2026-01-15", "year": "2026", "type": "sale_order",
@@ -113,7 +113,7 @@
  "state": {"verified": false, "verifier": "", "verified_at": ""}}
 ```
 
-没有收到这个响应（超时、断线、504）时，先查第一次的结果：
+未收到该响应（超时、断线、504）时，先查询第一次的结果：
 
 ```json POST /v1/co/idempotency/get
 {"acc": "801", "operator": "op001", "password": "…", "date": "2026-01-15", "year": "2026",
