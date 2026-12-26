@@ -12,6 +12,7 @@ _DATES = {"dMadeDate", "dMDate", "dMdate", "dVDate", "dDisDate", "dExpirationdat
 _TABLES = {
     "material_out": "rdrecords11", "other_out": "rdrecords09", "purchase_in": "rdrecords01", "sale_out": "rdrecords32",
     "position_adjust": "AdjustPVouchs", "dispatch": "DispatchLists", "transfer": "TransVouchs",
+    "stock_opening": "rdrecords34",
 }
 
 

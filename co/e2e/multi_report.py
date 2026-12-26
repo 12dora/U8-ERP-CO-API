@@ -23,7 +23,7 @@ class LaneResult:
     report: dict | None
     wall_ms: int | None = None
     report_name: str = ""
-    planned: int = 0
+    planned: tuple[str, ...] = ()  # 这份结果要覆盖的用例
     note: str = ""
     # 续跑（multi_resume）沿用的结果：旧合并报告的目录名；本次跑的为空。
     reused_from: str = ""
@@ -103,6 +103,20 @@ def lane_warnings(results: list[LaneResult], default_lane: str, owners: Mapping[
     return out
 
 
+def unproven_warnings(tests: list[dict], known_na: Mapping[str, Collection[str]]) -> list[str]:
+    """在跑过它的所有通道上都是 N/A、且其中有通道的 known_na 没登记的用例：这一轮它什么也没证明。
+    只提醒不判 FAIL（账套副本的数据会变）。tests 是合并后的用例行，带 lane。"""
+    seen: dict[str, list[tuple[str, str]]] = {}
+    for item in tests:
+        seen.setdefault(str(item.get("case")), []).append((str(item.get("lane")), str(item.get("status"))))
+    names = [
+        name
+        for name, rows in seen.items()
+        if all(status == "N/A" for _lane, status in rows) and any(name not in known_na.get(lane, ()) for lane, _status in rows)
+    ]
+    return ["在跑过它的通道上全是 N/A、有通道的分片表 known_na 没登记（本轮没有证明任何东西）：" + clip(names)] if names else []
+
+
 def executed(results: list[LaneResult]) -> dict[str, list[str]]:
     # 续跑时同一条通道可以有两份结果（沿用的和本次跑的），要并起来。
     out: dict[str, list[str]] = {}
@@ -111,10 +125,32 @@ def executed(results: list[LaneResult]) -> dict[str, list[str]]:
     return out
 
 
+def missing_pairs(planned: Mapping[str, list[str]], tests: list[dict]) -> list[str]:
+    """{通道: 要覆盖的用例} 里没有结果行的（通道/用例）。"""
+    done = {(item.get("lane"), item.get("case")) for item in tests}
+    return [f"{label}/{name}" for label, names in planned.items() for name in names if (label, name) not in done]
+
+
+def _planned_pairs(results: list[LaneResult]) -> dict[str, list[str]]:
+    # 续跑时同一条通道有沿用的和本次跑的两份结果。
+    out: dict[str, list[str]] = {}
+    for res in results:
+        out.setdefault(res.label, []).extend(res.planned)
+    return out
+
+
+def _coverage(results: list[LaneResult], catalog: tuple[str, ...], tests: list[dict]) -> tuple[list[str], list[str]]:
+    """（登记表里缺的用例，失败原因）：并集要覆盖登记表，每条通道还要有分给它的每条用例。"""
+    missing = list(shard_assign.completeness(executed(results), list(catalog)))
+    reasons = ["缺用例结果：" + clip(missing)] if missing else []
+    pairs = missing_pairs(_planned_pairs(results), tests)
+    return missing, reasons + (["缺通道用例结果：" + clip(pairs)] if pairs else [])
+
+
 def lane_row(result: LaneResult) -> dict:
     report = result.report or {}
     row = {"lane": result.label, "account": result.account, "exit_code": result.exit_code, "overall": report.get("overall") or ""}
-    row.update(rollback_verified=report.get("rollback_verified") is True, counts=counts(tests_of(result)), planned=result.planned)
+    row.update(rollback_verified=report.get("rollback_verified") is True, counts=counts(tests_of(result)), planned=len(result.planned))
     row.update(wall_ms=result.wall_ms, report=result.report_name, tolerated=tolerated_count(report))
     if result.reused_from:
         # 后台表差异见原通道报告，这里没有数。
@@ -166,19 +202,15 @@ def _build_identity(results: list[LaneResult]) -> tuple[str, str, bool]:
 def merge(
     results: list[LaneResult], catalog: tuple[str, ...], dry_run: bool, default_lane: str = "", owners: Mapping[str, str] | None = None
 ) -> dict:
-    # 第 0 波和分片表 everywhere 的用例在几条通道各跑一遍，重复不算错，每条通道的结果都参与判定；
-    # 完整性看各通道执行过的用例并集是否覆盖登记表。
+    # 第 0 波和分片表 everywhere 的用例在几条通道各跑一遍，重复不算错，每条通道的结果都参与判定。
     reasons = [text for res in results for text in lane_reasons(res, dry_run)]
-    missing: list[str] = []
-    if not dry_run:
-        missing = list(shard_assign.completeness(executed(results), list(catalog)))
-    if missing:
-        reasons.append("缺用例结果：" + clip(missing))
+    tests = [dict(item, lane=res.label) for res in results for item in tests_of(res)]
+    missing, gaps = ([], []) if dry_run else _coverage(results, catalog, tests)
+    reasons.extend(gaps)
     sha, src_hash, build_mismatch = _build_identity(results)
     if build_mismatch:
         reasons.append("各通道的构建不一致")
     overall = "FAIL" if reasons else ("DRY-RUN" if dry_run else "PASS")
-    tests = [dict(item, lane=res.label) for res in results for item in tests_of(res)]
     head = {"kind": "multi", "dry_run": dry_run, "overall": overall, "git_sha": sha, "bridge_source_hash": src_hash}
     head.update(catalog_size=len(catalog), missing=missing)
     body = dict(head, lanes=[lane_row(res) for res in results], tests=tests, reasons=reasons)

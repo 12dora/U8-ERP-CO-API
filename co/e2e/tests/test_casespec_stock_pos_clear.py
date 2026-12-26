@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import json
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -37,7 +35,6 @@ _NAMES = (
 _CLEAR = "/v1/vouchers/position_clear"
 _SPEC = CaseSpec("s", "s")
 _STEP = Step("custom")
-_SHARDS = Path(__file__).resolve().parents[1] / "shards.json"
 
 
 def setUpModule() -> None:
@@ -98,15 +95,6 @@ class RegistryTests(unittest.TestCase):
     def test_ops_map_covers_every_step(self) -> None:
         wanted = {spec.steps[0].sql_name for spec in spc.stock_pos_clear_cases()}
         self.assertEqual(wanted, set(spc.STOCK_POS_CLEAR_OPS))
-
-    def test_all_on_seed_lane(self) -> None:
-        # 私有分片表；公开树里没有。
-        if not _SHARDS.is_file():
-            self.skipTest("没有私有 shards.json")
-        shards = json.loads(_SHARDS.read_text(encoding="utf-8"))
-        for name in _NAMES:
-            self.assertIn(name, shards["lanes"]["seed"])
-            self.assertEqual(sum(name in lane for lane in shards["lanes"].values()), 1, name)
 
 
 class SqlTests(unittest.TestCase):

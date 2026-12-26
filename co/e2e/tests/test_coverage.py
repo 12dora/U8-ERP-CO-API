@@ -41,6 +41,7 @@ class SelectChangedTest(unittest.TestCase):
             "co/e2e/engine.py",
             "co/e2e/casespec/wiring.py",
             "co/SafePath.ps1",
+            "co/InstallCommon.ps1",
         ):
             with self.subTest(path=path):
                 self.assertEqual(select_changed([path], self.names), self.names)

@@ -103,27 +103,35 @@ def bin_split_sql() -> str:
     # 不是服务、无计量单位组和自由项的存货，在货位仓库里（无批号）可用量 >= 2。末级货位 1 上至少 1；有第二个货位
     # （至少 1）时拆成 1 + 1，没有时货位 1 要至少 2、整行放货位 1。
     # 客户|销售类型|部门|业务员|存货|仓库|货位 1|货位 1 结存|货位 2（可空）。
-    pos = """SELECT TOP (1) s.cPosCode, SUM(ISNULL(s.iQuantity, 0)) AS qty FROM dbo.InvPositionSum AS s
+    # 货位结存只汇总一遍：按（仓库, 存货）把结存 >= 1 的末级货位按数量从多到少排名，取前两个。
+    held = f"""SELECT r.cWhCode, r.cInvCode,
+    MAX(CASE WHEN r.n = 1 THEN r.cPosCode END) AS pos1, MAX(CASE WHEN r.n = 1 THEN r.qty END) AS qty1,
+    MAX(CASE WHEN r.n = 2 THEN r.cPosCode END) AS pos2
+  FROM (
+    SELECT s.cWhCode, s.cInvCode, s.cPosCode, SUM(ISNULL(s.iQuantity, 0)) AS qty,
+      ROW_NUMBER() OVER (PARTITION BY s.cWhCode, s.cInvCode
+        ORDER BY SUM(ISNULL(s.iQuantity, 0)) DESC, s.cPosCode) AS n
+    FROM dbo.InvPositionSum AS s
     JOIN dbo.Position AS p ON p.cPosCode = s.cPosCode AND p.cWhCode = s.cWhCode AND p.bPosEnd = 1
-    WHERE s.cWhCode = w.cWhCode AND s.cInvCode = i.cInvCode AND ISNULL(s.cBatch, N'') = N''
-      AND LTRIM(RTRIM(s.cPosCode)) {safe} {extra}
-    GROUP BY s.cPosCode HAVING SUM(ISNULL(s.iQuantity, 0)) >= 1 ORDER BY SUM(ISNULL(s.iQuantity, 0)) DESC, s.cPosCode"""
-    first = pos.format(safe=_SAFE, extra="")
-    second = pos.format(safe=_SAFE, extra="AND s.cPosCode <> p1.cPosCode")
+    WHERE ISNULL(s.cBatch, N'') = N'' AND LTRIM(RTRIM(s.cPosCode)) {_SAFE}
+    GROUP BY s.cWhCode, s.cInvCode, s.cPosCode HAVING SUM(ISNULL(s.iQuantity, 0)) >= 1
+  ) AS r
+  GROUP BY r.cWhCode, r.cInvCode"""
     stock = _avail("c.cWhCode = w.cWhCode AND c.cInvCode = i.cInvCode AND ISNULL(c.cBatch, N'') = N''")
     return f"""SET NOCOUNT ON;
-SELECT TOP (1) N'ROW:' + {_template_cols()} + N'|' + LTRIM(RTRIM(p1.cPosCode)) + N'|' + {_qty("p1.qty")} + N'|'
-  + ISNULL(LTRIM(RTRIM(p2.cPosCode)), N'') AS v
-FROM dbo.Warehouse AS w
-JOIN dbo.Inventory AS i ON EXISTS (SELECT 1 FROM dbo.InvPositionSum AS e WHERE e.cWhCode = w.cWhCode AND e.cInvCode = i.cInvCode)
+SELECT TOP (1) N'ROW:' + {_template_cols()} + N'|' + LTRIM(RTRIM(q.pos1)) + N'|' + {_qty("q.qty1")} + N'|'
+  + ISNULL(LTRIM(RTRIM(q.pos2)), N'') AS v
+FROM (
+  {held}
+) AS q
+JOIN dbo.Warehouse AS w ON w.cWhCode = q.cWhCode
+JOIN dbo.Inventory AS i ON i.cInvCode = q.cInvCode
 {_so_template()}
-CROSS APPLY ({first}) AS p1
-OUTER APPLY ({second}) AS p2
 WHERE w.bWhPos = 1
   AND {_sale_inv(0)}
-  AND (p2.cPosCode IS NOT NULL OR p1.qty >= 2)
+  AND (q.pos2 IS NOT NULL OR q.qty1 >= 2)
   AND {stock} >= 2
-ORDER BY CASE WHEN p2.cPosCode IS NULL THEN 1 ELSE 0 END, w.cWhCode, i.cInvCode;
+ORDER BY CASE WHEN q.pos2 IS NULL THEN 1 ELSE 0 END, w.cWhCode, i.cInvCode;
 """
 
 

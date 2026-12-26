@@ -19,14 +19,35 @@ def _num(expr: str, scale: int = 2) -> str:
     return f"CONVERT(varchar(40), CONVERT(decimal(18,{scale}), ISNULL({expr}, 0)))"
 
 
-def pick_excess_sql() -> str:
-    """挑 1 个 0 < fInExcess <= 1 的外购不批次存货及 PU.bOverPO：inv|excess|boverpo|wh|ven|dep|pt。"""
+_HAS_EXCESS = "ISNULL(i.fInExcess, 0) > 0 AND ISNULL(i.fInExcess, 0) <= 1"
+_OVER_PO = "cSysID = N'PU' AND cName = N'bOverPO'"
+
+
+def over_po_set_sql(new: str, old: str) -> str:
+    """把超订单到货选项从 old 改成 new（只改值等于 old 的那一行）；一行：<改动行数>。"""
+    for value in (new, old):
+        if not value.isalnum():
+            raise ValueError(f"选项值不正确：{value!r}")
+    return (
+        "SET NOCOUNT ON;\n"
+        f"UPDATE dbo.AccInformation SET cValue = N'{new}' WHERE {_OVER_PO} AND cValue = N'{old}';\n"
+        "SELECT N'ROW:' + CONVERT(varchar(12), @@ROWCOUNT) AS v;\n"
+    )
+
+
+def arrival_last_line_sql(doc: int) -> str:
+    """到货单最后加的行 Autoid。"""
+    return _one("CONVERT(varchar(20), MAX(Autoid))", f"FROM dbo.PU_ArrivalVouchs WHERE ID = {safe_id(str(doc))}")
+
+
+def pick_excess_sql(excess: str = _HAS_EXCESS) -> str:
+    """挑 1 个超额上限符合 excess 的外购不批次存货及 PU.bOverPO：inv|excess|boverpo|wh|ven|dep|pt。"""
     return (
         "SET NOCOUNT ON;\n"
         "WITH inv AS (\n"
         "  SELECT TOP 1 i.cInvCode, i.fInExcess FROM dbo.Inventory AS i\n"
         "  WHERE ISNULL(i.bPurchase, 0) = 1 AND ISNULL(i.bInvBatch, 0) = 0 AND ISNULL(i.bInvQuality, 0) = 0\n"
-        "    AND ISNULL(i.iGroupType, 0) = 0 AND ISNULL(i.fInExcess, 0) > 0 AND ISNULL(i.fInExcess, 0) <= 1\n"
+        "    AND ISNULL(i.iGroupType, 0) = 0 AND " + excess + "\n"
         "    AND (i.dEDate IS NULL OR i.dEDate > GETDATE()) ORDER BY i.cInvCode\n"
         "), opt AS (\n"
         "  SELECT TOP 1 ISNULL(cValue, N'False') AS v FROM dbo.AccInformation WHERE cSysID = N'PU' AND cName = N'bOverPO'\n"
@@ -153,6 +174,8 @@ def po_first_line_sql(poid: int) -> str:
 def purchase_edit_extra_samples() -> list[tuple[str, str]]:
     return [
         ("pu-ex-excess", pick_excess_sql()),
+        ("pu-ex-overpo-set", over_po_set_sql("False", "True")),
+        ("pu-ex-arr-last", arrival_last_line_sql(100)),
         ("pu-ex-po-first", po_first_line_sql(100)),
         ("pu-ex-stock2", pick_stock_two_sql()),
         ("pu-ex-qm03", qm03_pick_sql()),

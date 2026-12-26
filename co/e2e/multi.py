@@ -23,7 +23,7 @@ from pathlib import Path
 from co.e2e import daytime, multi_resume, shard_assign
 from co.e2e import lane as lanes
 from co.e2e.casespec.catalog import known_names
-from co.e2e.multi_report import LaneResult, exit_code, merge, warn_owners, write_merged
+from co.e2e.multi_report import LaneResult, exit_code, merge, unproven_warnings, warn_owners, write_merged
 from co.e2e.plan import clamp_minutes
 from co.e2e.safety import unique_report_dir
 from co.e2e.settings import ConfigError, E2EConfig, lane_env, load_lane
@@ -385,10 +385,10 @@ def read_report(path: Path | None) -> dict | None:
 def collect(child: Child) -> LaneResult:
     lane = child.lane
     if child.proc is None:
-        return LaneResult(lane.label, lane.cfg.account, child.exit_code, None, child.wall_ms, "", len(child.cases), child.note)
+        return LaneResult(lane.label, lane.cfg.account, child.exit_code, None, child.wall_ms, "", tuple(child.cases), child.note)
     path, note = find_report(child.tail, lane.report_root, child.started_at - 1)
     name = path.parent.name if path else ""
-    return LaneResult(lane.label, lane.cfg.account, child.exit_code, read_report(path), child.wall_ms, name, len(child.cases), note)
+    return LaneResult(lane.label, lane.cfg.account, child.exit_code, read_report(path), child.wall_ms, name, tuple(child.cases), note)
 
 
 # ---- 入口 ----
@@ -448,6 +448,7 @@ def merged_report(run: MultiRun) -> dict:
     kept = run.resume.kept if run.resume else []
     results = [*(collect(child) for child in run.children), *kept]
     report = merge(results, run.catalog, run.opts.dry_run, run.default_lane, warn_owners(run.owners, run.known_na))
+    report["warnings"] += unproven_warnings(report["tests"], run.known_na)
     return multi_resume.finish(report, run.resume) if run.resume else report
 
 

@@ -76,10 +76,8 @@ class RegistrationTests(unittest.TestCase):
     @unittest.skipUnless(shard_assign.DEFAULT_FILE.is_file(), "没有私有 shards.json")
     def test_shards(self) -> None:
         shards = json.loads(shard_assign.DEFAULT_FILE.read_text(encoding="utf-8"))
-        for name in _NAMES[:2]:
-            self.assertIn(name, shards["lanes"]["ref"])
-            self.assertIn(name, shards["lane_classes"]["prod"]["everywhere"])
-        self.assertIn(_NAMES[2], shards["lanes"]["seed"])
+        listed = {name for names in shards["lanes"].values() for name in names}
+        self.assertLessEqual(set(_NAMES), listed)
 
     def test_source_files_select_the_cases(self) -> None:
         for path in ("StockGenInReq.cs", "PuGenSame.cs", "GenSourceTargets.cs"):

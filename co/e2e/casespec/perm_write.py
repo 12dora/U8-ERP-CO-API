@@ -2,6 +2,7 @@
 
 单据和来源由账套操作员自建自删；权限行和开关只改本通道账套库，结束时恢复。受限操作员的写请求一律 dry_run。
 桥权限缓存没关、没配受限操作员、该操作员是账套主管或本人已有相关权限行时记 N/A，不写任何权限数据。
+桥的 writePermission 为 enforce 时，缺功能权限的写请求到不了数据、字段权限核对，前三个用例也记 N/A。
 
 perm-write-positions：打开仓库、货位数据权限（开关和库存选项），带 positions 的新增、修改在缺仓库权限或缺货位权限时
   403；两项都授予后越过权限核对；货位选项关着时不核对货位。
@@ -15,6 +16,8 @@ from collections.abc import Callable
 
 from co.e2e.cases import Operator
 from co.e2e.account_values import tax_rate
+from co.e2e.casespec.arc_contrast_sql import arc_contrast_pick_sql
+from co.e2e.casespec.arc_project_more import _batch_pick
 from co.e2e.casespec import stock_free_edit_sql as free
 from co.e2e.casespec.col_auth import NO_PERM_OP, perm_operator, restore_row
 from co.e2e.casespec.col_auth_sql import delete_sql, existing_sql, insert_sql, switch_on_sql, switch_restore_sql, switch_sql
@@ -25,6 +28,7 @@ from co.e2e.casespec.invoice_red_out_link import _mixed_body, _require_mixed_ena
 from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.perm_cache import NOT_OFF, is_off
 from co.e2e.casespec.perm_check_io import call_as
+from co.e2e.casespec.perm_write_gate import enforced
 from co.e2e.casespec.perm_write_sql import OBJECTS, bus_set_sql, grant_sql, option_set_sql, revoke_sql, state_sql
 from co.e2e.casespec.stock_plus import _SALE_TAGS, _Fail, _guard, _NotApplicable, _Run
 from co.e2e.casespec.stock_plus_sql import safe_lot
@@ -34,6 +38,8 @@ _CREATE = "/v1/vouchers/create"
 _UPDATE = "/v1/vouchers/update"
 _GEN = "/v1/vouchers/generate"
 _SNAP = "/v1/perm/snapshot"
+_ARC_CREATE = "/v1/archives/create"
+_ARC_UPDATE = "/v1/archives/update"
 _DENIED_ROW = "没有该档案的数据权限"
 _DENIED_FIELD = "没有项目字段的字段权限"
 _FIELD_KEY = "24"
@@ -55,6 +61,14 @@ def _actor(run: _Run) -> Operator:
     _expect(status == 200, f"受限操作员 perm/snapshot 得 {status} {snap.get('code')}")
     if snap.get("supervisor") is True:
         raise _NotApplicable("受限操作员是账套主管，权限控制不生效")
+    return op
+
+
+def _reaching(run: _Run) -> Operator:
+    """能走到数据、字段权限核对的受限操作员。"""
+    op = _actor(run)
+    if enforced(run.env, op):
+        raise _NotApplicable("桥的 writePermission 是 enforce，受限操作员缺功能权限，到不了这项核对")
     return op
 
 
@@ -149,7 +163,7 @@ def _position_steps(run: _Run, op: Operator, at: tuple[str, str], calls: tuple) 
 
 
 def _positions_body(run: _Run) -> tuple[str, str]:
-    op = _actor(run)
+    op = _reaching(run)
     state = _position_state(run, op)
     wh, pos, create, change = _position_bodies(run)
     calls = ((_CREATE, create, "新增"), (_UPDATE, change, "修改"))
@@ -210,7 +224,7 @@ def _field_bodies(run: _Run) -> tuple[int, dict, dict]:
 
 
 def _project_body(run: _Run) -> tuple[str, str]:
-    op = _actor(run)
+    op = _reaching(run)
     was = _field_switch(run, op)
     doc, calls, first = _field_bodies(run)
     refused = ("换项目", "清空项目")
@@ -250,7 +264,7 @@ def _hidden_problem(docs: list, want: dict[str, int], made: str) -> str:
 
 
 def _preview_body(run: _Run) -> tuple[str, str]:
-    op = _actor(run)
+    op = _reaching(run)
     _require_mixed_enabled(run.env)
     parts = run.pick(pick_sql(), 6)
     if parts is None:
@@ -266,6 +280,31 @@ def _preview_body(run: _Run) -> tuple[str, str]:
     return "PASS", f"没有发货单、退货单读取权限时，预演 {len(docs)} 张映像都只有 type / id / no_permission"
 
 
+def _function(run: _Run, op: Operator, need: tuple[str, str], ask: tuple[str, dict]) -> str:
+    """need 是（功能号, 权限名称）：没有功能号应 403「没有…权限」，有则越过这项核对。"""
+    code, title = need
+    status, snap = call_as(run.env, op, _SNAP, {})
+    _expect(status == 200, f"受限操作员 perm/snapshot 得 {status} {snap.get('code')}")
+    text = f"没有{title}权限"
+    if code in (snap.get("functions") or []):
+        return f"持有 {code}：{_passed(run, op, ask, text, title)}"
+    _denied(run, op, ask, text, title)
+    return f"缺 {code}：403「{text}」"
+
+
+def _function_body(run: _Run) -> tuple[str, str]:
+    op = _actor(run)
+    code, column = _batch_pick(run.env, run.spec)
+    free = run.cell(arc_contrast_pick_sql("shipping_choice"))
+    if not code or not free:
+        return "N/A", "账套没有可改的批次档案或空闲的发运方式编码"
+    shipping = {"archive": "shipping_choice", "code": free, "fields": {"name": "U8CO 权限核对"}}
+    batch = {"archive": "batch_property", "code": code, "fields": {column: "U8CO"}}
+    notes = [_function(run, op, ("AS006", "发运方式新增"), (_ARC_CREATE, shipping)),
+             _function(run, op, ("AS703E", "批次档案修改"), (_ARC_UPDATE, batch))]
+    return "PASS", "；".join(notes)
+
+
 def _op(body: Callable[[_Run], tuple[str, str]]) -> Callable[[Env, CaseSpec, Step], tuple[str, str]]:
     return lambda env, spec, _step: _guard(env, spec, body)
 
@@ -274,6 +313,7 @@ PERM_WRITE_OPS = {
     "perm_write_positions": _op(_positions_body),
     "perm_write_project_field": _op(_project_body),
     "perm_write_mixed_preview": _op(_preview_body),
+    "perm_write_functions": _op(_function_body),
 }
 
 
@@ -293,4 +333,6 @@ def perm_write_cases() -> list[CaseSpec]:
              receipt, (_CREATE, _UPDATE, _SNAP)),
         case("perm-write-mixed-preview", "受限操作员没有来源读取权限时，蓝红混开发票预演只给 type / id / no_permission",
              sale, (_CREATE, _GEN, _SNAP)),
+        case("perm-write-functions", "受限操作员写发运方式、批次档案按功能号 AS006、AS703E 核对",
+             frozenset(("arc:shipping_choice", "arc-read:batch_property")), (_ARC_CREATE, _ARC_UPDATE, _SNAP)),
     ]

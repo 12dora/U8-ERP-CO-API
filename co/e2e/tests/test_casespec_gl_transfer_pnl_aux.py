@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import json
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 
 from co.e2e.casespec import gl_transfer as gt
@@ -16,7 +14,6 @@ from co.e2e.casespec.model import CaseSpec
 from co.e2e.sqlguard import sql_block_reason
 from co.e2e.tests import support
 
-_SHARDS = Path(__file__).resolve().parents[1] / "shards.json"
 _OUT1 = "GL0000000004281"
 _OUT2 = "GL0000000004282"
 
@@ -153,14 +150,10 @@ class _AuxRun:
 
 
 class RegistryAndSqlTests(unittest.TestCase):
-    def test_registered_in_catalog_ops_shards_and_coverage(self) -> None:
+    def test_registered_in_catalog_ops_and_coverage(self) -> None:
         name = "gl-transfer-pnl-aux"
         self.assertEqual(known_names().count(name), 1)
         self.assertTrue(ops_run.has_op("gl_transfer_pnl_aux"))
-        if not _SHARDS.is_file():
-            self.skipTest("没有私有 shards.json")
-        shards = json.loads(_SHARDS.read_text(encoding="utf-8"))
-        self.assertIn(name, shards["lanes"]["ref"])
         for path in ("co/bridge/src/GlTransferPnl.cs", "co/bridge/src/GlPnlCheck.cs", "co/bridge/src/GlFxSave.cs"):
             self.assertIn(name, select_changed([path], list(known_names())), path)
 

@@ -190,37 +190,50 @@ def _qty_edits(run: _Run, kind: str, doc: int, numbers: list[Decimal], check: Ca
         check(number, f"{kind} 改为 {number} 后")
 
 
+# 数量舍入用例的订单数量、到货数量、入库数量：各种数量小数位下的试验数（舍入后最大 4）都不超过剩余可退、可拒收数量。
+QTY_ORDER, QTY_ARRIVED, QTY_STOCKED = 20, 10, 5
+
+
+def qty_plan(digits: int) -> dict[str, list[Decimal]]:
+    """账套数量小数位为 digits 时各类单据依次使用的数量，第一个用于生单。"""
+    unit = _dec("1").scaleb(-digits)
+    first = _dec("1.111111")
+    # low → half：差额不到半个末位，新数舍入后进一位；wide 分得出四舍五入和取偶。U8 删除时按 6 位减回：
+    # 到货的最后一个数舍入后变大，删除后留下零头，下一张到货单从零头算起；退货的最后一个数不留零头，否则 U8 不许删除入库单。
+    low, half, wide = (1 + unit * _dec(tail) for tail in ("0.4", "0.5", "2.5"))
+    # 拒收单只能减量：从大到小排。
+    return {"arrival": [first, low, half, _dec("1.222222"), wide], "purchase_return": [first, low, half, wide, _dec("1")],
+            "arrival_reject": [wide, half, low, half - unit]}
+
+
 def _qty_body(run: _Run) -> tuple[str, str]:
     seed = _seed(run)
     digits = int(run.cell(q.qty_digits_sql()) or 6)
     if digits > 5:
         return "N/A", f"账套数量小数位已是 {digits}，没有更长的数量可试"
     unit = _dec("1").scaleb(-digits)
-    first = _dec("1.111111")
-    # 1.004 → 1.005：差额不到半个末位，新数舍入后进一位；1.025 分得出四舍五入和取偶。U8 删除时按 6 位减回：
-    # 到货的最后一个数舍入后变大，删除后留下零头，下一张到货单从零头算起；退货的最后一个数不留零头，否则 U8 不许删除入库单。
-    low, half, wide = (1 + unit * _dec(tail) for tail in ("0.4", "0.5", "2.5"))
-    edits = {"arrival": [low, half, _dec("1.222222"), wide], "purchase_return": [low, half, wide, _dec("1")], "arrival_reject": [wide, half, low, half - unit]}
+    plan = qty_plan(digits)
 
     def rounded(number: Decimal) -> Decimal:
         return number.quantize(unit, ROUND_HALF_UP)
 
-    po, line = _order(run, seed, 9)
+    po, line = _order(run, seed, QTY_ORDER)
 
     def arrived(number: Decimal, when: str) -> None:
         want = _text(str(rounded(number)))
         _want_po(run, line, (want, "0", want, "0", "0", "0"), when)
 
+    first, *edits = plan["arrival"]
     odd = _gen(run, "arrival", ("purchase_order", po, line), float(first), seed.wh)
     arrived(first, "生成到货单后")
-    _qty_edits(run, "arrival", odd, edits["arrival"], arrived)
+    _qty_edits(run, "arrival", odd, edits, arrived)
     run.settle(1)
 
-    arr = _gen(run, "arrival", ("purchase_order", po, line), 5, seed.wh)
+    arr = _gen(run, "arrival", ("purchase_order", po, line), QTY_ARRIVED, seed.wh)
     run.ok("/v1/vouchers/verify", {"type": "arrival", "id": arr, "action": "verify"}, "审核到货单")
     run.unverify("arrival", arr)
     arr_line = int(run.cell(arrival_line_sql(arr)) or 0)
-    _stock(run, arr, arr_line, 3, seed.wh)
+    _stock(run, arr, arr_line, QTY_STOCKED, seed.wh)
     start = _dec(_sums(run, q.po_sums_sql(line), q.PO_SUM_COLS)[0])
     for kind, at in (("purchase_return", 0), ("arrival_reject", 2)):
 
@@ -230,9 +243,10 @@ def _qty_body(run: _Run) -> tuple[str, str]:
             left = _sums(run, q.po_sums_sql(line), q.PO_SUM_COLS)[0]
             _expect(_dec(got) == back and _dec(left) == start - back, f"{when}到货行累计应为 {back}、订单行累计到货应为 {start - back}，实际 {got}、{left}")
 
+        first, *edits = plan[kind]
         doc = _gen(run, kind, ("arrival", arr, arr_line), float(first), seed.wh)
         taken(first, f"生成 {kind} 后")
-        _qty_edits(run, kind, doc, edits[kind], taken)
+        _qty_edits(run, kind, doc, edits, taken)
         run.settle(1)
         start = _dec(_sums(run, q.po_sums_sql(line), q.PO_SUM_COLS)[0])
     return "PASS", f"账套数量小数位 {digits}：到货、退货、拒收的数量小数位更多时，新增、修改、删除都能保存；到货、退货按舍入后的数回写，拒收按原数回写"

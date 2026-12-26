@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import json
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -35,7 +33,6 @@ _CHANGE = "/v1/vouchers/change"
 _SPEC = CaseSpec("s", "s")
 _STEP = Step("custom")
 _PICK = "ROW:C1|ST|D1|P1|I1|W1\n"
-_SHARDS = Path(__file__).resolve().parents[1] / "shards.json"
 
 
 def setUpModule() -> None:
@@ -100,15 +97,6 @@ class RegistryTests(unittest.TestCase):
                 self.assertTrue(spec.requires_login)
                 self.assertIn(_CHANGE, spec.routes)
                 self.assertTrue(ops_run.has_op(spec.steps[0].sql_name))
-
-    def test_on_seed_lane(self) -> None:
-        # 私有分片表；公开树里没有。
-        if not _SHARDS.is_file():
-            self.skipTest("没有私有 shards.json")
-        shards = json.loads(_SHARDS.read_text(encoding="utf-8"))
-        for name in _NAMES:
-            lane = "prod2" if name == "arrival-change" else "seed"
-            self.assertIn(name, shards["lanes"][lane])
 
     def test_bridge_change_selects_the_cases(self) -> None:
         picked = select_changed(["co/bridge/src/VoucherChange.cs"], list(_NAMES))

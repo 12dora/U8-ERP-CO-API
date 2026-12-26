@@ -32,12 +32,14 @@ def bin_base_sql(extra: str) -> str:
         " ELSE ISNULL(c.iQuantity, 0) - ISNULL(c.fStopQuantity, 0) END) FROM dbo.CurrentStock AS c"
         " WHERE c.cWhCode = w.cWhCode AND c.cInvCode = i.cInvCode AND ISNULL(c.cBatch, N'') = N''), 0)"
     )
-    return f"""FROM dbo.Warehouse AS w
-JOIN dbo.Position AS p ON p.cWhCode = w.cWhCode AND p.bPosEnd = 1
-JOIN dbo.Inventory AS i ON EXISTS (
-  SELECT 1 FROM dbo.InvPositionSum AS s
-  WHERE s.cWhCode = w.cWhCode AND s.cPosCode = p.cPosCode AND s.cInvCode = i.cInvCode AND ISNULL(s.cBatch, N'') = N''
-  GROUP BY s.cInvCode HAVING SUM(ISNULL(s.iQuantity, 0)) >= 1)
+    # 从货位结存表出发汇总出（仓库, 货位, 存货），不按货位和存货两张档案逐对去查结存。
+    return f"""FROM (
+  SELECT s.cWhCode, s.cPosCode, s.cInvCode FROM dbo.InvPositionSum AS s WHERE ISNULL(s.cBatch, N'') = N''
+  GROUP BY s.cWhCode, s.cPosCode, s.cInvCode HAVING SUM(ISNULL(s.iQuantity, 0)) >= 1
+) AS held
+JOIN dbo.Warehouse AS w ON w.cWhCode = held.cWhCode
+JOIN dbo.Position AS p ON p.cWhCode = held.cWhCode AND p.cPosCode = held.cPosCode AND p.bPosEnd = 1
+JOIN dbo.Inventory AS i ON i.cInvCode = held.cInvCode
 {extra}
 WHERE w.bWhPos = 1 AND ISNULL(w.bFreeze, 0) = 0
   AND ISNULL(i.bInvBatch, 0) = 0 AND ISNULL(i.bInvQuality, 0) = 0 AND ISNULL(i.bSerial, 0) = 0

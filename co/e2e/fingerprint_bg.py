@@ -11,8 +11,7 @@ U8TaskConfig 不在名单里，仍走 taskcfg.classify 的调度记账判别。�
 
 from __future__ import annotations
 
-import re
-
+from co.e2e.fingerprint import TEMP_TABLE, UNVERIFIED
 from co.e2e.settings import conf
 
 # 账套数据库（UFDATA_）里只由 U8 后台写的表。
@@ -29,15 +28,15 @@ DATA_BACKGROUND = frozenset(
 )
 # 元数据库（UFMeta_）里只由 U8 后台写的表。
 META_BACKGROUND = frozenset({"dbo.UAP_ReportStaticRpt"})
-_TEMP = re.compile(r"dbo\.UFTmpTable_\d+_\d+")
 _ONLY_AFTER = "仅出现在测试后"
 _TOTALS = "合计不一致"
 
 
 def _parse(line: str) -> tuple[str, str, str] | None:
     # 指纹差异行：「<库> <架构>.<表> <说明>」；合计行「<库> 合计不一致」没有表名。
+    # 「未核对」行既不能容忍，也不能当作这张表仍在变的依据。
     parts = line.split(" ", 2)
-    if len(parts) != 3 or "." not in parts[1]:
+    if len(parts) != 3 or "." not in parts[1] or parts[2].startswith(UNVERIFIED):
         return None
     return parts[0], parts[1], parts[2]
 
@@ -66,7 +65,7 @@ def _touched(post: list[str]) -> set[tuple[str, str]]:
 
 def _evidence(parsed: tuple[str, str, str], touched: set[tuple[str, str]]) -> str:
     database, table, rest = parsed
-    if database == conf().data_db and _TEMP.fullmatch(table) and rest == _ONLY_AFTER:
+    if database == conf().data_db and TEMP_TABLE.fullmatch(table) and rest == _ONLY_AFTER:
         return "还原之后 U8 新建的临时表"
     if _listed(database, table) and (database, table) in touched:
         return "放开多用户之后仍在变"

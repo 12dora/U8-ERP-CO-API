@@ -66,7 +66,7 @@ class LaneOverheadTests(unittest.TestCase):
         for step in self.ctx.steps:
             self.assertTrue(step["ok"])
             self.assertIsInstance(step["ms"], int)
-        self.assertIsNotNone(self.ctx.before)
+        self.assertTrue((self.ctx.report_dir / "fingerprint-before.json").is_file())
         self.assertEqual(len(self.remote.downloads), 2)
 
     def test_fingerprint_failure_stops_at_first_failed_database(self) -> None:

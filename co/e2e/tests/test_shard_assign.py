@@ -380,12 +380,11 @@ class PinTest(unittest.TestCase):
         self.assertEqual(shard_assign.from_dict(got).known_na, {"lane2": {"b": "原因"}})
 
     @unittest.skipUnless(shard_assign.DEFAULT_FILE.is_file(), "没有私有 shards.json")
-    def test_repo_file_known_na_matches_pins(self) -> None:
+    def test_repo_file_known_na_names_registered_cases(self) -> None:
         assign = shard_assign.load(shard_assign.DEFAULT_FILE)
         self.assertTrue(assign.known_na)
         for label, known in assign.known_na.items():
-            pinned = set(assign.pinned.get(label, ()))
-            self.assertLessEqual(set(known), pinned)
+            self.assertLessEqual(set(known), set(catalog.known_names()), label)
 
     def test_tail_not_last_in_catalog_warns(self) -> None:
         notes: list[str] = []

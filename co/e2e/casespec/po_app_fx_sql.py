@@ -40,6 +40,33 @@ def track_set_sql(inv: str, new: str) -> str:
     )
 
 
+def style_sql(inv: str) -> str:
+    """需求跟踪方式原值，空值为 N；存货没有子表行时查不到。"""
+    return (
+        "SELECT N'ROW:' + ISNULL(CONVERT(varchar(6), iRequireTrackStyle), 'N') FROM dbo.Inventory_Sub "
+        f"WHERE cInvSubCode = {nliteral(inv, 60)}"
+    )
+
+
+def style_set_sql(inv: str, new: str) -> str:
+    """改需求跟踪方式（style_sql 的取值）；一行：<改动行数>。"""
+    if new != "N" and not new.isdigit():
+        raise ValueError(f"需求跟踪方式取值不正确：{new!r}")
+    return (
+        "SET NOCOUNT ON;\n"
+        f"UPDATE dbo.Inventory_Sub SET iRequireTrackStyle = {'NULL' if new == 'N' else new} "
+        f"WHERE cInvSubCode = {nliteral(inv, 60)};\n"
+        "SELECT N'ROW:' + CONVERT(varchar(12), @@ROWCOUNT) AS v;\n"
+    )
+
+
+def order_code_sql(order_line: int) -> str:
+    return (
+        "SELECT N'ROW:' + m.cSOCode FROM dbo.SO_SODetails d JOIN dbo.SO_SOMain m ON m.ID=d.ID "
+        f"WHERE d.iSOsID={int(order_line)}"
+    )
+
+
 def order_line_sql(so: int) -> str:
     return f"SELECT TOP 1 N'ROW:' + CONVERT(nvarchar(20), iSOsID) FROM dbo.SO_SODetails WHERE ID={int(so)} ORDER BY iSOsID"
 
@@ -92,6 +119,10 @@ def po_app_fx_samples() -> list[tuple[str, str]]:
         ("paf-track-seed", tracked_seed_sql("A0002")),
         ("paf-track-set", track_set_sql("A0001", "1")),
         ("paf-track-restore", track_set_sql("A0001", "N")),
+        ("paf-style", style_sql("A0001")),
+        ("paf-style-set", style_set_sql("A0001", "1")),
+        ("paf-style-restore", style_set_sql("A0001", "N")),
+        ("paf-order-code", order_code_sql(100)),
         ("paf-order-line", order_line_sql(100)),
         ("paf-line", line_sql(100, 1)),
         ("paf-money", money_sql(100)),

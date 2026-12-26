@@ -132,8 +132,9 @@ def wait_until_idle(ctx) -> None:
 
 def start_if_idle(ctx) -> bool:
     assert_unprotected(conf())
+    # 调用方在本进程里已经锁过目录（回归和打开会话的 prepare_tree，其余命令的状态查询），这里不重锁（每次约 6 秒）。
     try:
-        status = fetch_status(ctx.remote, ctx.report_dir)
+        status = fetch_status(ctx.remote, ctx.report_dir, ensure=False)
     except (RuntimeError, RemoteError, OSError, json.JSONDecodeError) as exc:
         ctx.fail("无法确认远端是否仍在还原，不启动服务 " + str(exc)[:120])
         return False

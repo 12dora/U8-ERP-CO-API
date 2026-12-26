@@ -172,6 +172,9 @@ class CatalogTagTest(unittest.TestCase):
         self.assertIn("burst", auto_tags(burst))
         self.assertTrue(_clash(burst, cases["health"]))
         self.assertTrue(_clash(cases["report-price-list"], burst))
+
+    def test_exclusive_cases(self) -> None:
+        cases = _catalog()
         # 存货核算预演整月锁单据行、占全局写闸门，也独占；期初完整流程临时改结账标志，也独占；
         # 临时改账套汇率方式、信用余额表选项的两条也独占。
         exclusive = [name for name, spec in cases.items() if spec.exclusive]
@@ -188,7 +191,16 @@ class CatalogTagTest(unittest.TestCase):
                 # 不合格品记录单：临时打开 ST.bScrapCheck。
                 "scrap-record-verify-check-on",
                 # 补料：临时打开 ST.bComplementMustApply。
+                "limit-issue-over",
+                # 限额领料单连带写入：临时换桥的写入策略文件。
+                "limit-issue-implied",
                 "material-out-supplement-apply",
+                # 销售出库按行生单：临时改 ST.bCanModifySaleoutWh / bSaleOutCheck / bOverDispOut。
+                "sale-out-lines-warehouse",
+                "sale-out-lines-short-other",
+                "sale-out-over-dispatch",
+                # 超订单到货的舍入口径核对：临时关闭 PU.bOverPO。
+                "purchase-po-cap-rounding",
                 # 来源库存销售出库单换仓库选项翻转：临时改 SA.dSaleStartDate / ST.bSAcreat / ST.bCanModifySaleoutWh。
                 "sale-out-nosrc-wh-flip",
                 # 请购单按销售订单行需求跟踪：临时改存货档案；生成采购订单取价：临时打开 PU 取价选项。
@@ -212,6 +224,7 @@ class CatalogTagTest(unittest.TestCase):
                 "perm-write-positions",
                 "perm-write-project-field",
                 "perm-write-mixed-preview",
+                "perm-write-functions",
                 # 写入策略：临时换整个桥的策略文件，期间别的写入也会被拒。
                 "wp-health",
                 "wp-deny-unlisted-type",

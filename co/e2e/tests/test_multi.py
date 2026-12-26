@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -35,7 +36,8 @@ def _report(cases: list[str], **changes: object) -> dict:
 
 def _result(label: str, report: dict | None, code: int | None = 0) -> mr.LaneResult:
     account = {"main": "801", "lane2": "802", "lane3": "803"}.get(label, "")
-    return mr.LaneResult(label=label, account=account, exit_code=code, report=report, wall_ms=1000, planned=4)
+    planned = tuple(item["case"] for item in (report or {}).get("tests") or [])
+    return mr.LaneResult(label=label, account=account, exit_code=code, report=report, wall_ms=1000, planned=planned)
 
 
 def _ok_pair() -> list[mr.LaneResult]:
@@ -372,6 +374,13 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(merged["overall"], "FAIL")
         self.assertEqual(list(merged["missing"]), ["arrival-verify"])
         self.assertIn("缺 1 条", mr.completeness_line(merged))
+
+    def test_missing_planned_copy_fails_even_when_catalog_complete(self) -> None:
+        main, lane2 = _ok_pair()
+        planned = (*lane2.planned, "report-gl-balance")  # main 已有结果，lane2 的那一遍缺了
+        merged = mr.merge([main, replace(lane2, planned=planned)], _CATALOG, False)
+        self.assertEqual((merged["missing"], merged["overall"]), ([], "FAIL"))
+        self.assertIn("缺通道用例结果：lane2/report-gl-balance", merged["reasons"])
 
     def test_child_exit_or_verdict_or_no_report_fails(self) -> None:
         main, lane2 = _ok_pair()

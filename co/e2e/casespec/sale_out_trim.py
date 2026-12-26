@@ -1,17 +1,13 @@
-"""销售出库按行部分生单（单事务：MakeOutVouch 整单生成 → 同一事务内 SQL DOM 装载并改回 / 删行 / 删单）的实测项（u8-notes 「销售出库按行部分出库」）。
+"""销售出库按行部分生单（按来源行 Insert 新增）的实测项（u8-notes 「销售出库单参照发货单的直接新增」）。
 
-桥里没有故障注入的口子，修整阶段失败只能靠数据触发。两条用例都自建自删、挑不到数据记 N/A；
-sale-out-trim-multi 在快照内自建订单、发货单，各通道都可跑；sale-out-trim-compensate 用 SQL 改发货行货位，只在可造数、可写库的通道。
+用例都自建自删、挑不到数据记 N/A；sale-out-trim-multi 在快照内自建订单、发货单，各通道都可跑；
+sale-out-trim-compensate 用 SQL 改发货行货位，只在可造数、可写库的通道。
 
-sale-out-trim-multi：同一存货的销售订单 3 行 → 生成发货单：行 A 2、行 B 1 在仓库 1，行 C 1 在仓库 2（MakeOutVouch 按仓库
-  生成两张出库单）→ 审核 → 按行只出行 A 1。期望同一事务内：仓库 1 的出库单行 A 改成 1（editprop=M）、行 B editprop=D，
-  仓库 2 的出库单整张删除；200 只返回保留的那一张。断言：发货单上只剩这一张出库单、只有行 A 一行数量 1，累计出库
-  A / B / C = 1 / 0 / 0 → 删除出库单后都回 0、没有出库单。
+sale-out-trim-multi：同一存货的销售订单 3 行 → 生成发货单：行 A 2、行 B 1 在仓库 1，行 C 1 在仓库 2 → 审核 → 按行只出行 A 1。
+  断言：只有仓库 1 的一张出库单、只有行 A 一行数量 1，累计出库 A / B / C = 1 / 0 / 0 → 删除出库单后都回 0、没有出库单。
 sale-out-trim-compensate：货位仓库里结存 >= 2 的货位 → 销售订单 2 → 发货单 2（不带货位）审核后，用 SQL 把发货行货位写成
-  该货位（API 不收发货行货位）→ 按行出 1。MakeOutVouch 按发货行带出货位、写货位记录，修整阶段要改数量的单据有货位记录时
-  桥不改（StockGenSaleTrim.LoadOne 409），直接回滚整笔事务，返回 409 u8_rejected
-  「生成的销售出库单有货位记录，桥暂不支持按数量调整」。断言：发货单上没有出库单、累计出库 0、货位存量和现存量与生成前相同。
-  U8 没写货位记录（照常成功）或 MakeOutVouch 阶段就被拒时记 N/A 并写明原因（回滚路径未覆盖）；504 记 FAIL。
+  该货位（API 不收发货行货位）→ 按行出 1。断言：出库单一行、数量 1、带出发货行的货位并有一条货位记录，累计出库 1；
+  删除出库单后累计出库 0、货位存量和现存量与生成前相同。
 清理按建的倒序（stock_plus._guard）：发货单上查到的出库单都记下删除，清理失败记 FAIL。
 步骤 kind 为 "custom"，sql_name 是操作名（SALE_OUT_TRIM_OPS 并入 ops_run）。
 """
@@ -54,7 +50,6 @@ _CREATE = "/v1/vouchers/create"
 _VERIFY = "/v1/vouchers/verify"
 _MEMO = "CO桥回归"
 _QTY = (2, 1, 1)
-_REFUSED_BIN = "生成的销售出库单有货位记录"
 
 
 def _brief(status: int, payload: dict) -> str:
@@ -80,7 +75,7 @@ def _out_qty(run: _Run, dl: int) -> list[Decimal]:
     return [_dec(row.split("|")[4]) for row in run.cells(disp_lines_sql(str(dl)))]
 
 
-# ---- 跨仓库多张出库单的改回 ----
+# ---- 发货单跨两个仓库，只出一行 ----
 
 
 def _order_n(run: _Run, parts: list[str], qtys: tuple[int, ...]) -> tuple[int, list[str]]:
@@ -156,39 +151,37 @@ def _multi_body(run: _Run) -> tuple[str, str]:
     )
 
 
-# ---- 修整阶段失败的事务回滚 ----
+# ---- 发货行带货位的部分出库 ----
 
 
-def _undone(run: _Run, dl: int, docs: list[int], base: tuple[Decimal, Decimal], keys: tuple[str, str, str]) -> str:
+def _undone(run: _Run, dl: int, base: tuple[Decimal, Decimal], keys: tuple[str, str, str]) -> str:
     wh, pos, inv = keys
+    docs = run.cells(out_docs_sql(str(dl)))
     if docs:
-        return f"回滚后发货单上仍有出库单 {docs}"
+        return f"删除后发货单上仍有出库单 {docs}"
     outq = _out_qty(run, dl)
     if outq != [Decimal(0)]:
-        return f"回滚后累计出库应为 0，实际 {outq}"
+        return f"删除后累计出库应为 0，实际 {outq}"
     now = (_dec(run.cell(pos_sum_sql(wh, pos, inv))), _dec(run.cell(stock_sum_sql(wh, inv))))
     if now != base:
-        return f"回滚后货位存量、现存量应回到 {base[0]}、{base[1]}，实际 {now[0]}、{now[1]}"
+        return f"删除后货位存量、现存量应回到 {base[0]}、{base[1]}，实际 {now[0]}、{now[1]}"
     return ""
 
 
 def _judge(run: _Run, dl: int, reply: tuple[int, dict], docs: list[int], ctx: tuple) -> tuple[str, str]:
     status, payload = reply
-    base, keys = ctx
-    message = str(payload.get("message") or "")
-    if status == 504:
-        raise _Fail(f"回滚异常：{_brief(status, payload)}；发货单上现有出库单 {docs}（清理会再删）")
-    if status == 409 and payload.get("code") == "u8_rejected" and _REFUSED_BIN in message:
-        problem = _undone(run, dl, docs, base, keys)
-        if problem:
-            raise _Fail(problem)
-        return "PASS", f"409「{message[:120]}」：事务已回滚，没有出库单，累计出库 0，货位存量 {base[0]}、现存量 {base[1]} 与生成前相同"
-    if status == 200:
-        binned = sum(int(row.split("|")[3]) for doc in docs for row in run.cells(doc_rows_sql(str(doc))))
-        return "N/A", f"修整阶段没有失败（200，出库单 {docs}，货位记录 {binned} 行）：U8 没按发货行货位写货位记录，回滚路径未覆盖"
-    if docs:
-        raise _Fail(f"{_brief(status, payload)}，却留下出库单 {docs}（未回滚）")
-    return "N/A", f"MakeOutVouch 阶段即被拒（{_brief(status, payload)}），回滚路径未覆盖"
+    base, keys, line = ctx
+    if status != 200:
+        raise _Fail(f"按行生成应 200，实际 {_brief(status, payload)}；发货单上现有出库单 {docs}")
+    rows = [row.strip().upper() for doc in docs for row in run.cells(doc_rows_sql(str(doc)))]
+    outq = _out_qty(run, dl)
+    run.settle(len(docs))
+    if rows != [f"{line}|1.0000|{keys[0]}|1".upper()] or outq != [Decimal(1)]:
+        raise _Fail(f"出库单应只有行 {line} 数量 1、一条货位记录，累计出库 1；实际 {rows}、{outq}")
+    problem = _undone(run, dl, base, keys)
+    if problem:
+        raise _Fail(problem)
+    return "PASS", f"出库单 {docs} 数量 1、货位记录 1 条；删除后累计出库 0，货位存量 {base[0]}、现存量 {base[1]} 与生成前相同"
 
 
 def _compensate_body(run: _Run) -> tuple[str, str]:
@@ -210,11 +203,11 @@ def _compensate_body(run: _Run) -> tuple[str, str]:
     # 删发货单之前把货位复原（出库单的删除不看发货行货位）。
     if run.cell(clear_pos_sql(str(dl), line)) != "1":
         raise _Fail(f"复原发货行 {line} 的货位应改 1 行")
-    status, detail = _judge(run, dl, reply, docs, (base, (wh, pos, inv)))
+    status, detail = _judge(run, dl, reply, docs, (base, (wh, pos, inv), line))
     return status, f"发货单 {dl}（{wh} / {pos} / {inv}，2 → 出 1）：{detail}"
 
 
-# ---- dry_run 带 lines：预览修整后的单据且不落库 ----
+# ---- dry_run 带 lines：预览要保存的单据且不落库 ----
 
 
 def _dry_preview_problem(payload: dict, want_line: str, want_qty: int) -> str:
@@ -291,15 +284,15 @@ def _case(name: str, title: str, op: str) -> CaseSpec:
 
 
 def sale_out_trim_cases() -> list[CaseSpec]:
-    # 同 sale-out-bin-split：新建订单、发货单、出库单，动现存量（stock）。修整失败回滚用例用 SQL 改自建发货行的货位，只放可写库的通道。
+    # 同 sale-out-bin-split：新建订单、发货单、出库单，动现存量（stock）。带货位的用例用 SQL 改自建发货行的货位，只放可写库的通道。
     return [
         _case("sale-out-trim-multi",
-              "销售出库按行部分生单跨两个仓库：一张改数量并删行、另一张整张删除，只返回保留的出库单，累计出库对上",
+              "销售出库按行部分生单：发货单跨两个仓库只出一行，只有一张出库单一行，累计出库对上",
               "sale_out_trim_multi"),
         _case("sale-out-trim-compensate",
-              "销售出库按行部分生单修整失败（生成单有货位记录）：单事务回滚，409「生成的销售出库单有货位记录…」，累计出库和货位存量回到生成前",
+              "销售出库按行部分生单：发货行带货位时减少数量，出库单带出货位并写货位记录，删除后货位存量回到生成前",
               "sale_out_trim_compensate"),
         _case("dry-sale-out-lines",
-              "预演：销售出库按行部分生单（dry_run 带 lines）预览修整后的单据，无 not_previewed，库里无新增出库单且累计出库不变",
+              "预演：销售出库按行部分生单（dry_run 带 lines）预览要保存的单据，无 not_previewed，库里无新增出库单且累计出库不变",
               "sale_out_trim_dry_lines"),
     ]

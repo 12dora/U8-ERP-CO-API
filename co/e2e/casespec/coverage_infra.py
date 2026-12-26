@@ -30,6 +30,7 @@ INFRA = (
     "DryRunReq.cs",
     "DryRunRun.cs",
     "FileAcl.cs",
+    "HostRequirements.cs",  # 运行前提检查：服务启动时也查
     "HttpServer.cs",
     "IdemReq.cs",  # 全部写路由都经 IdemReq.Take（ParseNew），不只是带幂等键时
     "LicenseRetry.cs",  # U8Session.Open 里的登录重试，每次登录都走
@@ -45,6 +46,7 @@ INFRA = (
     "Program.cs",
     "Requests*.cs",
     "RouteClass.cs",
+    "ReleaseSelfTest.cs",  # 健康检查产品版本字段的自检，只在 --selftest 跑
     "WedgedChainSelfTest.cs",  # 「登录状态不是 0」自愈的失败计数链自检，只在 --selftest 跑
     "WedgedLoginSelfTest.cs",  # 同上，登录换线与探测的自检，只在 --selftest 跑
     "Wedged*.cs",  # 「登录状态不是 0」自愈：登录失败计数、换写线、请求重启；每个要登录的请求都经 WedgedLogin
@@ -76,4 +78,18 @@ INFRA = (
     "WriteClass*.cs",  # 写入分类：所有写路由登录前、出队后都经过它
     "WriteImplied.cs",  # 复合写入连带项：写入策略、只读例外、跨月检查共用的连带写入表
     "WriteQuota*.cs",  # 账套写入限额：策略开着时每个写任务都占、结算名额
+)
+
+# 只由命令行开关和 --selftest 执行、回归用例经不到的桥源码。
+OFFLINE = (
+    "Admin*.cs",
+    "Diag*.cs",
+    "FileAclSelfTest.cs",
+    "JsonSplice.cs",
+    "LoginCheckCli.cs",
+    "Peers*.cs",
+    "Probe*.cs",
+    "RecentErrors.cs",
+    "SetAccess.cs",
+    "ZipWriter.cs",
 )

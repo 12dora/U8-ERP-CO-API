@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import subprocess
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -239,7 +239,7 @@ def kept_lane(source: Source, label: str, cases: list[str]) -> LaneResult:
         "tests": [dict(tests[name], reused=True) for name in cases],
     }
     names = "、".join(str(row.get("report") or "") for row in rows)
-    return LaneResult(label, str(rows[0].get("account") or ""), None, body, None, names, len(cases), reused_from=source.name)
+    return LaneResult(label, str(rows[0].get("account") or ""), None, body, None, names, tuple(cases), reused_from=source.name)
 
 
 def _lane_reader(lane: Lane) -> Callable[[str], dict | None]:
@@ -296,11 +296,6 @@ def prepare(folder: Path, lanes: list[Lane], planned: Cases, catalog: tuple[str,
 # ---- 合并之后 ----
 
 
-def missing_pairs(planned: Mapping[str, list[str]], tests: list[dict]) -> list[str]:
-    done = {(item.get("lane"), item.get("case")) for item in tests}
-    return [f"{label}/{name}" for label, names in planned.items() for name in names if (label, name) not in done]
-
-
 def _turned_na(resume: Resume, tests: list[dict]) -> list[str]:
     old = {(item.get("lane"), item.get("case")): item.get("status") for item in resume.source.report["tests"] if isinstance(item, dict)}
     rows = [(item.get("lane"), item.get("case")) for item in tests if not item.get("reused") and item.get("status") == "N/A"]
@@ -314,9 +309,6 @@ def finish(report: dict, resume: Resume) -> dict:
     reasons = list(report["reasons"])
     if not same:
         reasons.append("重跑通道的构建与续跑开始时的提交不一致")
-    missing = missing_pairs(resume.planned, report["tests"])
-    if missing:
-        reasons.append("缺通道用例结果：" + clip(missing))
     turned = _turned_na(resume, report["tests"])
     if turned:
         # 单独跑时可能缺前面用例留下的数据，跳过不能证明上次的失败已解决。

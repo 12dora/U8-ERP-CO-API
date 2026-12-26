@@ -82,7 +82,7 @@ class _Bridge:
         lines = [f"21|11|W1|2.0000|{moved}.0000"] + ([] if self.binned else ["22|12|W1|1.0000|0.0000"])
         row = f"21|{2 if self.bad_row else 1}.0000|W1|{1 if self.binned else 0}"
         return [
-            ("CROSS APPLY (SELECT TOP (1) s.cPosCode", _rows("C1|ST|D1|P1|I1|W1|A1|5.0000|") if self.binned else ""),
+            ("AS pos1", _rows("C1|ST|D1|P1|I1|W1|A1|5.0000|") if self.binned else ""),
             ("JOIN dbo.Inventory AS i ON EXISTS (SELECT 1 FROM dbo.CurrentStock", _rows("C1|ST|D1|P1|I1|W1")),
             ("sys.partitions", _rows("dbo.RdRecord32|10", "dbo.DispatchLists|10")),
             ("CHECKSUM_AGG", _rows("dbo.RdRecord32|10|1", "dbo.DispatchLists|10|1")),

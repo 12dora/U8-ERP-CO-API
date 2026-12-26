@@ -14,6 +14,7 @@ from co.e2e.casespec.arap_proc_sql import _day
 
 # 形态 → 条件（s 是按结算单汇总的行数：np 配对、nr 只有入库行、ni 只有发票行、inv 发票张数）。
 SHAPES = {
+    # SQL 豁免：np、nr、ni 是 settle_pick_sql 里公用表表达式 s 的汇总列，条件片段单独解析时看不到。
     "pair": "s.nr = 0 AND s.ni = 0 AND s.np >= 1 AND s.inv = 1",
     "rd": "s.np = 0 AND s.ni = 0 AND s.nr >= 2",
     "inv": "s.np = 0 AND s.nr = 0 AND s.ni >= 2",
@@ -29,6 +30,13 @@ def _ids(values: Sequence[int]) -> str:
     if not values or len(values) > 400:
         raise ValueError("主键清单不合法")
     return ", ".join(safe_id(str(value)) for value in values)
+
+
+def _shared_lines(col: str) -> str:
+    # 某一行的入库行（iRdsID）或发票行（iBsID）也在别的结算单里的结算单。整表汇总一遍，不逐张候选单自连接。
+    return f"""SELECT l.PSVID AS id FROM dbo.PurSettleVouchs AS l INNER JOIN (
+    SELECT {col} FROM dbo.PurSettleVouchs WHERE ISNULL({col}, 0) <> 0 GROUP BY {col} HAVING MIN(PSVID) <> MAX(PSVID)
+  ) AS d ON d.{col} = l.{col}"""
 
 
 def settle_pick_sql(shape: str, today: str) -> str:
@@ -62,6 +70,10 @@ WITH s AS (
     COUNT(DISTINCT b.PBVID) AS inv
   FROM dbo.PurSettleVouchs AS l LEFT JOIN dbo.PurBillVouchs AS b ON b.ID = l.iBsID AND ISNULL(l.iBsID, 0) <> 0
   GROUP BY l.PSVID
+), shared AS (
+  {_shared_lines("iRdsID")}
+  UNION
+  {_shared_lines("iBsID")}
 )
 SELECT TOP ({CANDIDATES}) N'ROW:' + CONVERT(varchar(20), h.PSVID) + N'|' + CONVERT(varchar(10), h.dSVDate, 23)
   + N'|' + CONVERT(varchar(10), s.n) + N'|' + CONVERT(varchar(1), {closed}) + N'|' + CONVERT(varchar(10), {audited}) AS v
@@ -75,9 +87,7 @@ WHERE h.cSettleType = N'01' AND h.cBusType = N'普通采购' AND s.acc = 0 AND s
     WHERE l.PSVID = h.PSVID AND (ISNULL(p.cexch_name, {HOME_SQL}) <> {HOME_SQL}
       OR EXISTS (SELECT 1 FROM dbo.Ap_Detail AS d WHERE d.cFlag = N'AP' AND d.cCoVouchType = p.cPBVBillType
         AND d.cCoVouchID = p.cPBVCode AND ISNULL(d.cProcStyle, N'') <> ISNULL(d.cVouchType, N''))))
-  AND NOT EXISTS (SELECT 1 FROM dbo.PurSettleVouchs AS l INNER JOIN dbo.PurSettleVouchs AS o ON o.PSVID <> l.PSVID
-    AND ((ISNULL(l.iRdsID, 0) <> 0 AND o.iRdsID = l.iRdsID) OR (ISNULL(l.iBsID, 0) <> 0 AND o.iBsID = l.iBsID))
-    WHERE l.PSVID = h.PSVID)
+  AND NOT EXISTS (SELECT 1 FROM shared AS x WHERE x.id = h.PSVID)
 ORDER BY {closed}, {audited}, h.PSVID DESC;
 """
 

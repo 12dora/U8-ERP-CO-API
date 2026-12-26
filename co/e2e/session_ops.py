@@ -64,7 +64,6 @@ EXIT_REFUSED = 2
 def _open_body(ctx: Run, armed: list[bool]) -> None:
     prepare_tree(ctx)
     do_preflight(ctx)
-    do_fingerprint(ctx, "before")
     capture_msgcenter(ctx, "open")
     armed.append(True)
     arm_snapshot(ctx)
@@ -158,7 +157,6 @@ def bind_close_run(remote: Remote, local: dict | None, status: dict) -> Run:
     if minutes:
         ctx.watchdog_min = minutes
     ctx.owner = _saved_owner(local, status)
-    _load_named(ctx, "before", "fingerprint-before.json")
     _load_named(ctx, "reference", "fingerprint-snapshot.json")
     note = reset_note(ctx.report_dir)
     if note:

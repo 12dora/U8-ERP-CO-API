@@ -120,21 +120,30 @@ def binned_pick_sql() -> str:
 
 def pos_stock_pick_sql() -> str:
     """挑 1 条有货位结存 >= 2 的普通存货与同仓另一末级货位（新建货位调整单 19 测换料 400）：wh|pos1|pos2|inv1|inv2。"""
+    other_pos = "FROM dbo.Position AS p WHERE p.cWhCode = s.cWhCode AND p.cPosCode <> s.cPosCode AND ISNULL(p.bPosEnd, 0) = 1"
+    other_inv = (
+        "FROM dbo.Inventory AS x WHERE x.cInvCode <> s.cInvCode\n"
+        "    AND ISNULL(x.bInvBatch, 0) = 0 AND ISNULL(x.bInvQuality, 0) = 0 AND ISNULL(x.bSerial, 0) = 0\n"
+        "    AND ISNULL(x.bService, 0) = 0 AND (x.dEDate IS NULL OR x.dEDate > GETDATE())"
+    )
+    # 先定下那一行结存，另一货位、另一存货只对这一行取（不对每一行结存各取一次再排序）。
     return (
         "SET NOCOUNT ON;\n"
-        "SELECT TOP 1 N'ROW:' + s.cWhCode + N'|' + s.cPosCode + N'|' + p2.cPosCode + N'|' + s.cInvCode + N'|' + i2.cInvCode AS v\n"
-        "FROM dbo.InvPositionSum AS s\n"
-        "JOIN dbo.Warehouse AS w ON w.cWhCode = s.cWhCode AND ISNULL(w.bWhPos, 0) = 1 AND ISNULL(w.bFreeze, 0) = 0\n"
-        "JOIN dbo.Inventory AS i ON i.cInvCode = s.cInvCode AND ISNULL(i.bInvBatch, 0) = 0 AND ISNULL(i.bInvQuality, 0) = 0\n"
-        "  AND ISNULL(i.bSerial, 0) = 0 AND ISNULL(i.iGroupType, 0) = 0 AND (i.dEDate IS NULL OR i.dEDate > GETDATE())\n"
-        "CROSS APPLY (SELECT TOP 1 p.cPosCode FROM dbo.Position AS p WHERE p.cWhCode = s.cWhCode\n"
-        "             AND p.cPosCode <> s.cPosCode AND ISNULL(p.bPosEnd, 0) = 1 ORDER BY p.cPosCode) AS p2\n"
-        "CROSS APPLY (SELECT TOP 1 x.cInvCode FROM dbo.Inventory AS x WHERE x.cInvCode <> s.cInvCode\n"
-        "             AND ISNULL(x.bInvBatch, 0) = 0 AND ISNULL(x.bInvQuality, 0) = 0 AND ISNULL(x.bSerial, 0) = 0\n"
-        "             AND ISNULL(x.bService, 0) = 0 AND (x.dEDate IS NULL OR x.dEDate > GETDATE()) ORDER BY x.cInvCode) AS i2\n"
-        "WHERE ISNULL(s.cBatch, N'') = N'' AND ISNULL(s.iQuantity, 0) >= 2 AND ISNULL(s.cFree1, N'') = N''\n"
-        "  AND ISNULL(s.iTrackId, 0) = 0\n"
-        "ORDER BY s.cWhCode, s.cPosCode, s.cInvCode;\n"
+        "SELECT N'ROW:' + s.cWhCode + N'|' + s.cPosCode + N'|' + p2.cPosCode + N'|' + s.cInvCode + N'|' + i2.cInvCode AS v\n"
+        "FROM (\n"
+        "  SELECT TOP (1) s.cWhCode, s.cPosCode, s.cInvCode FROM dbo.InvPositionSum AS s\n"
+        "  JOIN dbo.Warehouse AS w ON w.cWhCode = s.cWhCode AND ISNULL(w.bWhPos, 0) = 1 AND ISNULL(w.bFreeze, 0) = 0\n"
+        "  JOIN dbo.Inventory AS i ON i.cInvCode = s.cInvCode AND ISNULL(i.bInvBatch, 0) = 0\n"
+        "    AND ISNULL(i.bInvQuality, 0) = 0 AND ISNULL(i.bSerial, 0) = 0 AND ISNULL(i.iGroupType, 0) = 0\n"
+        "    AND (i.dEDate IS NULL OR i.dEDate > GETDATE())\n"
+        "  WHERE ISNULL(s.cBatch, N'') = N'' AND ISNULL(s.iQuantity, 0) >= 2 AND ISNULL(s.cFree1, N'') = N''\n"
+        "    AND ISNULL(s.iTrackId, 0) = 0\n"
+        f"    AND EXISTS (SELECT 1 {other_pos})\n"
+        f"    AND EXISTS (SELECT 1 {other_inv})\n"
+        "  ORDER BY s.cWhCode, s.cPosCode, s.cInvCode\n"
+        ") AS s\n"
+        f"CROSS APPLY (SELECT TOP (1) p.cPosCode {other_pos} ORDER BY p.cPosCode) AS p2\n"
+        f"CROSS APPLY (SELECT TOP (1) x.cInvCode {other_inv} ORDER BY x.cInvCode) AS i2;\n"
     )
 
 
@@ -269,6 +278,8 @@ _ALLOWED_OPTS = {
     ("SA", "dSaleStartDate"),
     ("ST", "bSAcreat"),
     ("ST", "bCanModifySaleoutWh"),
+    ("ST", "bOverDispOut"),
+    ("ST", "bSaleOutCheck"),
 }
 
 

@@ -38,7 +38,8 @@ _LOG_TAIL = 200_000
 # 启动参数与 u8co_api.main.main 相同，只是监听套接字用本进程传下去的文件描述符。
 _MAIN = (
     "import sys, uvicorn; from u8co_api.main import shutdown_grace; "
-    "uvicorn.run('u8co_api.main:create_app', factory=True, fd=int(sys.argv[1]), timeout_graceful_shutdown=shutdown_grace())"
+    "uvicorn.run('u8co_api.main:create_app', factory=True, fd=int(sys.argv[1]), "
+    "timeout_graceful_shutdown=shutdown_grace(), proxy_headers=False)"
 )
 # 子进程不继承这些：别的 U8CO_* 会改变 API 的行为，代理会截走回环请求。
 _DROP = frozenset(("VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME"))

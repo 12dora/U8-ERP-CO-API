@@ -135,9 +135,6 @@ class ChainWiringTests(unittest.TestCase):
             # ref 通道跑的是正式桥：负例依赖只对测试账套开放的 compose/fail 步骤，按设计 403，只在测试通道跑。
             if name.endswith("-neg"):
                 self.assertNotIn(name, doc["lanes"]["ref"], name)
-            else:
-                self.assertIn(name, doc["lanes"]["ref"], name)
-            self.assertIn(name, doc["lane_classes"]["prod"]["everywhere"], name)
         assign = shard_assign.load(_SHARDS)
         planned = shard_assign.plan(assign, known_names(), {label: label for label in assign.labels()})
         self.assertEqual(shard_assign.completeness(planned, known_names()), [])

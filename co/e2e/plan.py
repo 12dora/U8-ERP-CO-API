@@ -11,14 +11,14 @@ from co.e2e.settings_parse import drive
 WATCHDOG_MIN_FLOOR = 10
 WATCHDOG_MIN_CEIL = 120
 
-_READ = (
-    ("preflight", "SSH、服务在跑、测试账套两个库在线且 MULTI_USER、无残留快照或会话、权限与快照盘剩余空间"),
-    ("fingerprint_before", "每个用户表的行数，以及 CHECKSUM_AGG(BINARY_CHECKSUM(*))"),
-)
+_PREFLIGHT = ("preflight", "SSH、服务在跑、测试账套两个库在线且 MULTI_USER、无残留快照或会话、权限与快照盘剩余空间")
+# 只有试运行给在线库取指纹；完整回归以快照时点指纹为基准。
+_DRY_FINGERPRINT = ("fingerprint_before", "每个用户表的行数，以及 CHECKSUM_AGG(BINARY_CHECKSUM(*))")
 _WRITE = (
     ("s4u_preflight", "task", "S4U 计划任务执行 SELECT 1；失败则在写库之前停止"),
     ("snapshot", "write", "创建测试账套两个库的数据库快照"),
     ("watchdog", "task", "登记一次性还原任务，分钟数限制在 10 到 120"),
+    ("fingerprint_snapshot", "read", "快照时点指纹（还原比对的基准），和挑单、部署同时做，跑用例之前取完"),
     ("pick_docs", "read", "挑选未审核、未走审批流的销售订单和蓝字发货单"),
     ("bridge", "process", "编译桥并换上已安装服务的程序和 exe.config，不改 config.json 和密钥"),
     ("http_tests", "write", "健康检查、错误签名、拒绝名单外账套、登录、审核弃审和审批流回归"),
@@ -61,7 +61,8 @@ def snapshot_name(database: str) -> str:
 
 
 def build_plan(dry_run: bool) -> list[dict[str, str]]:
-    steps = [{"name": name, "effect": "read", "text": text} for name, text in _READ]
+    read = (_PREFLIGHT, _DRY_FINGERPRINT) if dry_run else (_PREFLIGHT,)
+    steps = [{"name": name, "effect": "read", "text": text} for name, text in read]
     if dry_run:
         return steps
     for name, effect, text in _WRITE:

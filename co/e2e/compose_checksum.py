@@ -57,15 +57,16 @@ def row_counts_sql(tables: Sequence[tuple[str, str]]) -> str:
     """只查指定表在 sys.partitions 的近似行数，不扫描大表。"""
     if not tables:
         raise ValueError("表清单为空")
-    predicates = " OR ".join(f"(s.name = N'{schema}' AND t.name = N'{name}')" for schema, name in tables)
+    ids = ", ".join(f"OBJECT_ID(N'[{schema}].[{name}]')" for schema, name in tables)
+    # 按 object_id 取表再逐表汇总分区行数；按名字拼 OR 条件连接系统视图要一两秒。
     return (
         "SET NOCOUNT ON;\n"
-        "SELECT N'ROW:' + s.name + N'.' + t.name + N'|' + CONVERT(varchar(30), SUM(p.rows)) AS v\n"
+        "SELECT N'ROW:' + s.name + N'.' + t.name + N'|' + CONVERT(varchar(30), c.n) AS v\n"
         "FROM sys.tables AS t\n"
         "INNER JOIN sys.schemas AS s ON s.schema_id = t.schema_id\n"
-        "INNER JOIN sys.partitions AS p ON p.object_id = t.object_id AND p.index_id IN (0, 1)\n"
-        f"WHERE {predicates}\n"
-        "GROUP BY s.name, t.name\n"
+        "CROSS APPLY (SELECT SUM(p.rows) AS n FROM sys.partitions AS p\n"
+        "  WHERE p.object_id = t.object_id AND p.index_id IN (0, 1)) AS c\n"
+        f"WHERE t.object_id IN ({ids})\n"
         "ORDER BY s.name, t.name;\n"
     )
 

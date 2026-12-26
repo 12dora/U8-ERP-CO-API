@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import json
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from co.e2e import shard_assign
 from co.e2e.casespec import ops_run
 from co.e2e.casespec import pu_receipt_edit as pe
 from co.e2e.casespec import pu_receipt_edit_sql as q
@@ -35,12 +33,6 @@ class RegistrationTests(unittest.TestCase):
         for spec in pe.pu_receipt_edit_cases():
             self.assertEqual(known_names().count(spec.name), 1)
             self.assertTrue(ops_run.has_op(spec.steps[0].sql_name))
-
-    @unittest.skipUnless(shard_assign.DEFAULT_FILE.is_file(), "没有私有 shards.json")
-    def test_shards(self) -> None:
-        shards = json.loads(shard_assign.DEFAULT_FILE.read_text(encoding="utf-8"))
-        for name in _NAMES:
-            self.assertIn(name, shards["lanes"]["ref"])
 
     def test_samples_pass_the_guard(self) -> None:
         rows = sample_sql()

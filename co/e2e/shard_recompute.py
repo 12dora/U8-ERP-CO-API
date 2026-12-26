@@ -3,12 +3,14 @@
 - 每份报告对应分片表里的一个标签：--report 标签=report.json，可重复。分片表里必到的线（不在
   lane_classes 里的）都要有报告；类里的线没给报告就不分给它独占用例。没有原表时，default_lane
   取第一份 --report 的标签，各报告标签都当作必到线。
-- 第 0 波每条线都跑。其余用例只在报告 PASS 的线里挑归属：只在一条线 PASS 的归那条线；几条线都 PASS 的
-  按报告耗时从长到短贪心分配，让这几条线里最长的那条（含各自准备、部署、还原的固定开销）尽量短；
-  哪条都没 PASS 的归 default_lane。everywhere 用例在本类每条线都跑，归属只在类外挑。
+- --history 标签=报告目录（可重复）：这条线以往各轮次的报告按时间叠起来作实测依据，--report 盖在最上面。
+  给了历史就不要求报告覆盖登记表。叠加规则见 shard_evidence.overlay。
+- 第 0 波每条线都跑。其余用例只在最近结果为 PASS 的线里挑归属，且不越过分片表的 limits、known_na 和 reserve；原归属线仍可用就不动，再按耗时把较长线上的用例挪到较短的线（含各自准备、部署、还原的固定开销），
+  见 shard_balance。哪条都不能归的：原线登记了 known_na 或在 limits 内就不动，否则归 known_na 的线、limits 的
+  第一条或 default_lane。everywhere 用例在本类每条线都跑，归属只在类外挑。
 - 分片表 pinned、tail 里的用例原样留在所固定的线，不看报告；tail 写在本线名单最后、顺序不变。只重分其余用例。
-- known_na（已知只能 N/A 的用例及原因）原样保留，只去掉登记表已没有的和现属第 0 波的。
-- 报告须是全量轮次。全量里 PASS 的用例可能依赖前面用例留下的数据，重分后要跑一轮分片回归确认。
+- known_na、limits、reserve 原样保留，只去掉登记表已没有的和现属第 0 波的用例。
+- 全量里 PASS 的用例可能依赖前面用例留下的数据，重分后要跑一轮分片回归确认。
 """
 
 from __future__ import annotations
@@ -17,7 +19,6 @@ import argparse
 import json
 import sys
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
 from pathlib import Path
 
 from co.e2e.shard_assign import (
@@ -31,45 +32,10 @@ from co.e2e.shard_assign import (
     plan,
     wave0_of,
 )
+from co.e2e.shard_balance import balance, candidates, limits_list, parked
+from co.e2e.shard_evidence import Run, history, overlay, read_report, report_statuses
 
-
-@dataclass(frozen=True)
-class Run:
-    """一份全量报告里重算要用的：各用例状态、耗时（毫秒），以及固定开销（准备 + 部署 + 还原）。"""
-
-    statuses: dict[str, str]
-    durations: dict[str, int]
-    fixed_ms: int = 0
-
-
-def _ms(value: object) -> int:
-    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
-
-
-def _fixed_ms(phases: object) -> int:
-    if not isinstance(phases, dict):
-        return 0
-    return sum(_ms(item.get("ms")) for key, item in phases.items() if key != "cases" and isinstance(item, dict))
-
-
-def read_report(path: str | Path) -> Run:
-    """读报告。没有用例结果（如只做了还原的轮次）拒绝；耗时、阶段缺了按 0 算。"""
-    try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise ValueError("读不了报告 " + str(path) + "：" + str(exc)) from exc
-    tests = data.get("tests") if isinstance(data, dict) else None
-    if not isinstance(tests, list) or not tests:
-        raise ValueError("报告里没有用例结果：" + str(path))
-    rows = [item for item in tests if isinstance(item, dict) and item.get("case")]
-    statuses = {str(item["case"]): str(item.get("status", "")) for item in rows}
-    durations = {str(item["case"]): _ms(item.get("duration_ms")) for item in rows}
-    return Run(statuses, durations, _fixed_ms(data.get("phases")))
-
-
-def report_statuses(path: str | Path) -> dict[str, str]:
-    """报告 tests 里 {用例名: 状态}。"""
-    return read_report(path).statuses
+__all__ = ["Run", "cost", "main", "predict", "read_report", "recompute", "report_statuses", "summary", "uncovered"]
 
 
 def uncovered(statuses: Mapping[str, str], catalog: list[str]) -> list[str]:
@@ -128,24 +94,6 @@ def _shared_owner(runs: Mapping[str, Run], name: str, where: set[str] | tuple, d
     return default if default in inside or not inside else inside[0]
 
 
-def _balance(open_: dict[str, list[str]], runs: Mapping[str, Run], totals: dict[str, int], choice: dict[str, str], default: str) -> None:
-    """几条线都 PASS 的用例按耗时从长到短贪心分配。"""
-    order = sorted(open_, key=lambda name: -max(runs[label].durations.get(name, 0) for label in open_[name]))
-    for name in order:
-        cands = open_[name]
-
-        def score(label: str, name: str = name, cands: list[str] = cands) -> tuple:
-            mine = totals[label] + cost(runs, label, name)
-            others = max((totals[item] for item in cands if item != label), default=0)
-            # 先比候选里最长的那条，再比本线；并列时不放 default_lane，再按报告顺序。
-            # 现用分片表的 default_lane 不是「只在部分账套有数」的那条线，与旧的按线名优先结果相同。
-            return (max(mine, others), mine, label == default, cands.index(label))
-
-        best = min(cands, key=score)
-        choice[name] = best
-        totals[best] += cost(runs, best, name)
-
-
 def _base_totals(runs: Mapping[str, Run], wave0: list[str], rest: list[str], spread: dict[str, set[str]]) -> dict[str, int]:
     totals = {label: run.fixed_ms + sum(cost(runs, label, name) for name in wave0) for label, run in runs.items()}
     for name in rest:
@@ -173,10 +121,53 @@ def _known_na_out(base: Assign, rest: list[str]) -> dict[str, dict[str, str]]:
     return {label: items for label, items in out.items() if items}
 
 
+def _noted(base: Assign, name: str) -> list[str]:
+    """known_na 里登记了这条用例的线。"""
+    return [label for label, items in base.known_na.items() if name in items]
+
+
+def _choices(runs: Mapping[str, Run], base: Assign, name: str, where: set[str] | tuple) -> dict[str, int]:
+    """能归属这条用例的线及各线耗时：最近结果 PASS、不在已跑副本的线里，且过了 limits、known_na、reserve。"""
+    if name in base.fixed():
+        return {}
+    passed = [label for label in runs if runs[label].statuses.get(name) == "PASS" and label not in where]
+    lanes = candidates(passed, base.limits.get(name), _noted(base, name), base.reserve)
+    return {label: cost(runs, label, name) for label in lanes}
+
+
+def _owners(runs: Mapping[str, Run], base: Assign, rest: list[str], spread: dict[str, set[str]], totals: dict[str, int]) -> dict[str, str]:
+    """用例 -> 归属线。固定的和没有可归属线的先定下并记账，其余交给 balance。"""
+    current = {name: label for label, names in base.lanes.items() for name in names}
+    fixed = base.fixed()
+    choice: dict[str, str] = {}
+    options: dict[str, dict[str, int]] = {}
+    for name in rest:
+        where = spread.get(name, ())
+        found = _choices(runs, base, name, where)
+        if found:
+            options[name] = found
+            continue
+        owner = fixed.get(name) or parked(current.get(name), _noted(base, name), base.limits.get(name, ()))
+        owner = owner or _shared_owner(runs, name, where, base.default_lane, name in base.everywhere)
+        choice[name] = owner
+        if owner not in where and owner in totals:  # 在 where 里的线已经按共享用例记过一次，归属不再重复记
+            totals[owner] += cost(runs, owner, name)
+    choice.update(balance(options, totals, current, base.default_lane))
+    _check_limits(base, choice)
+    return choice
+
+
+def _check_limits(base: Assign, choice: Mapping[str, str]) -> None:
+    """算出的归属线须全部在 limits 内，否则不出新表。"""
+    stray = sorted(name + "→" + label for name, label in choice.items() if label not in base.limits.get(name, (label,)))
+    if stray:
+        raise ValueError("归属线不在 limits 里：" + ",".join(stray))
+
+
 def _lane_lists(labels: list[str], rest: list[str], choice: Mapping[str, str], tail: Mapping[str, list[str]]) -> dict[str, list[str]]:
-    """各线名单按登记表顺序，tail 用例按所列顺序放在最后。"""
+    """各线名单按登记表顺序，tail 用例按所列顺序放在最后。没给报告、但有用例只能归它的线排在后面。"""
     out = {}
-    for label in labels:
+    for label in dict.fromkeys([*labels, *choice.values()]):
         last = tail.get(label, [])
         out[label] = [name for name in rest if choice[name] == label and name not in last] + list(last)
     return out
@@ -193,44 +184,31 @@ def _base_assign(old: Assign | None, runs: Mapping[str, Run]) -> Assign:
     return Assign((), {label: () for label in labels}, default)
 
 
+def _policy_out(base: Assign, rest: list[str], pins: Mapping[str, object]) -> dict[str, object]:
+    """原表里要带到新表的设置；有任何一项就是第 2 版。"""
+    out: dict[str, object] = {"lane_classes": classes_dict(base), **pins, "known_na": _known_na_out(base, rest)}
+    out["everywhere"] = [name for name in base.everywhere if name in rest]
+    out.update(limits=limits_list(base.limits, rest), reserve=list(base.reserve))
+    return {key: value for key, value in out.items() if value}
+
+
 def recompute(runs: Mapping[str, Run], catalog: list[str], old: Assign | None = None, allow_partial: bool = False) -> dict:
-    """按各线报告重算，返回新的分片文件内容。old 提供 default_lane、lane_classes、pinned 和 tail。"""
+    """按各线实测结果重算，返回新的分片文件内容。old 提供 default_lane、lane_classes、pinned、tail 等设置和原归属。"""
     base = _base_assign(old, runs)
     _check_labels(base, runs)
     _check_cover(runs, catalog, allow_partial)
     default = base.default_lane
     wave0 = wave0_of(catalog)
     rest = [name for name in catalog if name not in set(wave0)]
-    classes = classes_dict(base)
-    spread = spread_lanes(classes, base.everywhere, runs)
+    spread = spread_lanes(classes_dict(base), base.everywhere, runs)
     pins = _pins_out(base, rest)
-    fixed = {name: label for group in pins.values() for label, names in group.items() for name in names}
-    totals = _base_totals(runs, wave0, rest, spread)
-    choice: dict[str, str] = {}
-    open_: dict[str, list[str]] = {}
-    for name in rest:
-        where = spread.get(name, ())
-        cands = [label for label in runs if runs[label].statuses.get(name) == "PASS" and label not in where]
-        if name not in fixed and len(cands) > 1:
-            open_[name] = cands
-            continue
-        owner = fixed.get(name) or (cands[0] if cands else _shared_owner(runs, name, where, default, name in base.everywhere))
-        choice[name] = owner
-        if owner not in where:  # 在 where 里的线已经按共享用例记过一次，归属不再重复记
-            totals[owner] += cost(runs, owner, name)
-    _balance(open_, runs, totals, choice, default)
+    choice = _owners(runs, base, rest, spread, _base_totals(runs, wave0, rest, spread))
     labels = [default, *(label for label in runs if label != default)]
     out = {"version": VERSION, "wave0": wave0, "lanes": _lane_lists(labels, rest, choice, pins.get("tail", {}))}
     out["default_lane"] = default
-    if classes:
-        out.update(version=CLASS_VERSION, lane_classes=classes)
-    if pins:
-        out.update(version=CLASS_VERSION, **pins)
-    known_na = _known_na_out(base, rest)
-    if known_na:
-        out.update(version=CLASS_VERSION, known_na=known_na)
-    if base.everywhere:
-        out.update(version=CLASS_VERSION, everywhere=[name for name in base.everywhere if name in rest])
+    policy = _policy_out(base, rest, pins)
+    if policy:
+        out.update(version=CLASS_VERSION, **policy)
     return out
 
 
@@ -281,12 +259,16 @@ def _pin_lines(old: Assign | None, new: dict, runs: Mapping[str, Run]) -> list[s
     return lines
 
 
+def _lane_line(label: str, new: dict, guess: Mapping[str, int], fixed: int) -> str:
+    head = label + " 线归属 " + str(len(new["lanes"][label])) + " 条；预计 " + _minutes(guess[label])
+    return head + "（固定 " + _minutes(fixed) + "）；用例 " + str(round((guess[label] - fixed) / 1000)) + " 秒"
+
+
 def summary(old: Assign | None, new: dict, runs: Mapping[str, Run], catalog: list[str]) -> list[str]:
     default = new["default_lane"]
     guess = predict(new, runs)
     lines = ["登记表 " + str(len(catalog)) + " 条；第 0 波 " + str(len(new["wave0"])) + " 条（每条线都跑）"]
-    for label in new["lanes"]:
-        lines.append(label + " 线归属 " + str(len(new["lanes"][label])) + " 条；预计 " + _minutes(guess[label]) + "（固定 " + _minutes(runs[label].fixed_ms) + "）")
+    lines.extend(_lane_line(label, new, guess, runs[label].fixed_ms) for label in new["lanes"] if label in runs)
     weak = [name for name in new["lanes"][default] if runs[default].statuses.get(name) != "PASS"]
     lines.append(default + " 线里 " + default + " 报告不是 PASS 的：" + (",".join(weak) or "无"))
     lines.extend(_pin_lines(old, new, runs))
@@ -300,22 +282,32 @@ def summary(old: Assign | None, new: dict, runs: Mapping[str, Run], catalog: lis
     return lines
 
 
-def _old(path: Path) -> Assign | None:
+def _old(path: Path, keep: bool) -> Assign | None:
+    """原分片表。无效时：只看差异就按空表比较；要写回（keep）则拒绝，免得固定用例和归属限制被空表盖掉。"""
     if not path.exists():
         return None
     try:
         return load(path)
     except ValueError as exc:
+        if keep:
+            raise ValueError("原分片文件无效，不覆盖：" + str(exc)) from exc
         print("原分片文件无效，按空文件比较：" + str(exc), file=sys.stderr)
         return None
 
 
-def report_paths(args: argparse.Namespace) -> dict[str, str]:
-    out: dict[str, str] = {}
-    for text in args.report:
+def _pairs(values: list[str], flag: str) -> list[tuple[str, str]]:
+    out = []
+    for text in values:
         label, sep, path = text.partition("=")
         if not sep or not label or not path:
-            raise ValueError("--report 要写成 <标签>=<report.json>：" + text)
+            raise ValueError(flag + " 要写成 <标签>=<路径>：" + text)
+        out.append((label, path))
+    return out
+
+
+def report_paths(args: argparse.Namespace) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for label, path in _pairs(args.report, "--report"):
         if label in out:
             raise ValueError("标签 " + label + " 给了两份报告")
         out[label] = path
@@ -324,14 +316,25 @@ def report_paths(args: argparse.Namespace) -> dict[str, str]:
     return out
 
 
+def _evidence(args: argparse.Namespace) -> dict[str, Run]:
+    """各标签的实测结果：历史报告按时间叠加，--report 盖在最上面。"""
+    latest = {label: read_report(path) for label, path in report_paths(args).items()}
+    past: dict[str, list[Run]] = {}
+    for label, folder in _pairs(args.history, "--history"):
+        if label not in latest:
+            raise ValueError("--history 的标签 " + label + " 没有对应的 --report")
+        past.setdefault(label, []).extend(history(folder))
+    return {label: overlay([*past[label], run]) if label in past else run for label, run in latest.items()}
+
+
 def _recompute_cmd(args: argparse.Namespace) -> int:
     from co.e2e.casespec import catalog as catalog_mod
 
     catalog = list(catalog_mod.known_names())
-    runs = {label: read_report(path) for label, path in report_paths(args).items()}
+    runs = _evidence(args)
     path = Path(args.assign)
-    old = _old(path)
-    new = recompute(runs, catalog, old, args.allow_partial)
+    old = _old(path, args.write)
+    new = recompute(runs, catalog, old, args.allow_partial or bool(args.history))
     for line in summary(old, new, runs, catalog):
         print(line)
     if not args.write:
@@ -348,6 +351,7 @@ def _parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     rec = sub.add_parser("recompute", help="按各线报告重算分片文件")
     rec.add_argument("--report", action="append", default=[], metavar="标签=report.json", help="某条线最近一次全量的报告，可重复")
+    rec.add_argument("--history", action="append", default=[], metavar="标签=目录", help="这条线的报告目录（各轮次报告叠加作依据），可重复")
     rec.add_argument("--assign", default=str(DEFAULT_FILE), help="分片文件（默认 co/e2e/shards.json，没有则新建）")
     rec.add_argument("--write", action="store_true", help="写回分片文件；不加只打印差异")
     rec.add_argument("--allow-partial", action="store_true", help="报告不是全量时也重算，报告里缺的用例不算这条线 PASS")

@@ -297,6 +297,7 @@ class NegativePassTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_table_name("UFDATA_801.dbo.SO_SOMain")
         self.assertEqual(sql_block_reason(row_counts_sql([("dbo", "SO_SOMain")])), "")
+        self.assertIn("WHERE t.object_id IN (OBJECT_ID(N'[dbo].[SO_SOMain]'))", row_counts_sql([("dbo", "SO_SOMain")]))
         self.assertEqual(sql_block_reason(checksums_sql([("dbo", "SO_SOMain")])), "")
         self.assertEqual(diff_snapshots({"dbo.A": (1, "9")}, {"dbo.A": (1, "9")}), [])
         self.assertTrue(diff_snapshots({"dbo.A": (1, "9")}, {"dbo.A": (2, "9")}))
@@ -306,7 +307,7 @@ class ReportVerdictAndCliTests(unittest.TestCase):
     def test_report_unchanged_off_and_suite_fails_run_on_compose_findings(self) -> None:
         base = {
             "dry_run": False, "failed": False, "snapshots_made": True, "reverted": True,
-            "fingerprint_diff": [], "tests": [{"name": "健康", "status": "PASS", "detail": "ok"}], "before": {}, "after": {},
+            "fingerprint_diff": [], "tests": [{"name": "健康", "status": "PASS", "detail": "ok"}], "reference": {}, "after": {},
         }
         plain = report.assemble(base)
         self.assertNotIn("compose", plain)

@@ -17,7 +17,7 @@ from co.e2e.casespec.catalog import known_names
 from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.wiring import has_edit, edit_sql
 from co.e2e.casespec.sale_red_invoice import rs_cases
-from co.e2e.casespec.stock_binned_sql import head_rows_sql, lot_prop_sql, pos_rows_sql, stock_binned_samples
+from co.e2e.casespec.stock_binned_sql import bin_base_sql, head_rows_sql, lot_prop_sql, pos_rows_sql, stock_binned_samples
 from co.e2e.casespec.samples import sample_sql
 from co.e2e.casespec.tags import auto_tags, conflicts
 from co.e2e.sqlguard import sql_block_reason
@@ -158,6 +158,13 @@ class StockBinnedRegistryTests(unittest.TestCase):
         for bad in (lambda: pos_rows_sql("08", "1"), lambda: head_rows_sql("01", "0"), lambda: lot_prop_sql("1", "x")):
             with self.assertRaises(ValueError):
                 bad()
+
+
+class BinPickShapeTests(unittest.TestCase):
+    def test_candidates_start_from_the_position_balances(self) -> None:
+        query = bin_base_sql("")
+        self.assertTrue(query.startswith("FROM (\n  SELECT s.cWhCode, s.cPosCode, s.cInvCode FROM dbo.InvPositionSum AS s"))
+        self.assertNotIn("EXISTS", query)
 
 
 class BinnedPurchaseInTests(unittest.TestCase):

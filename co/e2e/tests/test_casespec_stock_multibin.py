@@ -10,7 +10,7 @@ from co.e2e.casespec import stock_multibin_kinds as sk
 from co.e2e.casespec import stock_multibin_sources as ss
 from co.e2e.casespec import stock_multibin_sql as sq
 from co.e2e.casespec.catalog import known_names
-from co.e2e.casespec.stock_positions_edit_sql import pos_line_ids_sql
+from co.e2e.casespec.stock_positions_edit_sql import pos_line_ids_sql, two_bins_pick_sql
 from co.e2e.sqlguard import sql_block_reason
 from co.e2e.tests import support
 
@@ -40,6 +40,11 @@ class StockMultibinTests(unittest.TestCase):
         for name, query in sq.stock_multibin_samples():
             with self.subTest(name):
                 self.assertFalse(sql_block_reason(query))
+
+    def test_two_bins_pick_takes_two_positions_without_pairing_all(self) -> None:
+        query = two_bins_pick_sql()
+        self.assertEqual(query.count("CROSS APPLY (SELECT TOP (1)"), 2)
+        self.assertNotIn("JOIN dbo.Position", query)
 
     def test_every_kind_has_tables(self) -> None:
         for vt in sm._KIND:

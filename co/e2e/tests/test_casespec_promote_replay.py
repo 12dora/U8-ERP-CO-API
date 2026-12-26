@@ -233,6 +233,13 @@ def _settle(pick: dict[str, str], rd_after: list[str] | None = None, delete: tup
 
 
 class SettleReplayTests(unittest.TestCase):
+    def test_pick_checks_shared_lines_as_one_set(self) -> None:
+        query = settle_pick_sql("pair", _DAY)
+        self.assertIn("NOT EXISTS (SELECT 1 FROM shared AS x WHERE x.id = h.PSVID)", query)
+        for column in ("iRdsID", "iBsID"):
+            self.assertIn(f"GROUP BY {column} HAVING MIN(PSVID) <> MAX(PSVID)", query)
+        self.assertNotIn("o.PSVID <> l.PSVID", query)
+
     def test_replays_pair_and_rd_offset(self) -> None:
         fake = _settle({"pair": f"461|{_DAY}|2|0|0", "rd": f"462|{_DAY}|2|0|0"})
         status, detail = _run(fake, st.SETTLE_REPLAY_OPS, "settle_man_replay")

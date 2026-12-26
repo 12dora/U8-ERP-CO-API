@@ -98,7 +98,9 @@ class PlanTests(unittest.TestCase):
     def test_full_order(self) -> None:
         names = [step["name"] for step in build_plan(False)]
         self.assertLess(names.index("s4u_preflight"), names.index("snapshot"))
-        self.assertLess(names.index("fingerprint_before"), names.index("snapshot"))
+        self.assertNotIn("fingerprint_before", names)
+        self.assertLess(names.index("snapshot"), names.index("fingerprint_snapshot"))
+        self.assertLess(names.index("fingerprint_snapshot"), names.index("http_tests"))
         self.assertLess(names.index("snapshot"), names.index("http_tests"))
         self.assertLess(names.index("http_tests"), names.index("revert"))
         self.assertLess(names.index("revert"), names.index("fingerprint_after"))
@@ -331,7 +333,7 @@ class ReportTests(unittest.TestCase):
             "fingerprint_diff": [],
             "tests": [{"name": "健康检查", "status": "PASS", "detail": "ok " + _SECRET}],
             "needles": [_SECRET],
-            "before": {},
+            "reference": {},
             "after": {},
             "password": _SECRET,
             "u8_logins": 1,
@@ -358,7 +360,7 @@ class ReportTests(unittest.TestCase):
                 "snapshots_made": True,
                 "reverted": False,
                 "fingerprint_diff": ["UFDATA_801_2024 有差异"],
-                "before": {},
+                "reference": {},
                 "after": {},
                 "tests": [],
             }

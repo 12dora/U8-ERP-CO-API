@@ -9,6 +9,7 @@ from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.stock_opening_sql import stock_state_sql
 from co.e2e.casespec.stock_plus import _dec, _Fail, _guard, _NotApplicable, _Run
+from co.e2e.casespec.stock_plus_sql import havepo_sql
 from co.e2e.casespec.stock_positions_edit_sql import (
     doc_pos_count_sql,
     invalid_pos_pick_sql,
@@ -103,7 +104,7 @@ def _clear_empty(run: _Run) -> tuple[str, str]:
     if run.cell(line_pos_sql("08", doc, lid)) != "0|" or _psum(run, wh, pa, inv) != sa0:
         raise _Fail("08 cposition='' 后 InvPosition 未清空")
     run.settle(1)
-    if ven:
+    if ven and run.cell(havepo_sql()) != "1":
         phead = {"ddate": run.env.today, "cwhcode": wh, "cvencode": ven, "crdcode": ri, "cmemo": _MEMO}
         pdoc = run.made(_CREATE, {"type": "purchase_in", "head": phead, "lines": [{"cinvcode": inv, "iquantity": 5, "iunitcost": 10, "cposition": pa}]}, "新建采购入库")
         run.drop("purchase_in", pdoc)
@@ -112,7 +113,8 @@ def _clear_empty(run: _Run) -> tuple[str, str]:
         if run.cell(line_pos_sql("01", pdoc, plid)) != "0|":
             raise _Fail("01 cposition='' 后 InvPosition 未清空")
         run.settle(1)
-    return "PASS", "08 与 01 cposition='' 清空货位台账通过"
+        return "PASS", "08 与 01 cposition='' 清空货位台账通过"
+    return "PASS", "08 cposition='' 清空货位台账通过；01 未测（没有供应商或账套不收无来源采购入库）"
 
 
 def _reassign_dry(run: _Run) -> tuple[str, str]:

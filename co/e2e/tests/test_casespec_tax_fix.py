@@ -163,15 +163,11 @@ class RegistryTests(unittest.TestCase):
             self.assertIn("voucher-tax-fix", picked, path)
             self.assertIn("voucher-tax-fix-closed", picked, path)
 
-    def test_pinned_on_ref_and_every_prod_lane(self) -> None:
+    def test_both_account_sets_run_the_fix(self) -> None:
         if not _SHARDS.is_file():
             self.skipTest("没有私有 shards.json")
         shards = json.loads(_SHARDS.read_text(encoding="utf-8"))
-        for name in ("voucher-tax-fix", "voucher-tax-fix-closed"):
-            self.assertIn(name, shards["lanes"]["ref"], name)
-            self.assertIn(name, shards["lane_classes"]["prod"]["everywhere"], name)
-            for lane in ("seed", "prod1", "prod2", "prod3"):
-                self.assertNotIn(name, shards["lanes"][lane], (name, lane))
+        self.assertIn("voucher-tax-fix", shards["lane_classes"]["b"]["everywhere"])
 
     def test_samples_pass_the_guard(self) -> None:
         rows = sample_sql()

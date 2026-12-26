@@ -85,10 +85,9 @@ def _read_json(path: Path) -> object:
 def _bind(remote: Remote, report: Path) -> Run:
     ctx = Run(False, next_reset_dir(report), remote)
     ctx.owner = "session"
-    for attr, name in (("reference", "fingerprint-snapshot.json"), ("before", "fingerprint-before.json")):
-        data = _read_json(report / name)
-        if isinstance(data, dict):
-            setattr(ctx, attr, data)
+    data = _read_json(report / "fingerprint-snapshot.json")
+    if isinstance(data, dict):
+        ctx.reference = data
     return ctx
 
 
@@ -119,7 +118,7 @@ def _assert_keep_script(ctx: Run) -> None:
 
 
 def _preflight(ctx: Run) -> None:
-    if ctx.reference is None and ctx.before is None:
+    if ctx.reference is None:
         raise RuntimeError("会话目录里没有快照指纹，无法核对还原结果")
     gate = _remote_step(ctx, "session-gate.ps1", "session-gate", 60)
     if gate.code != 0:
@@ -190,7 +189,7 @@ def _check_window_after(ctx: Run) -> None:
     if not ctx.reverted:
         return
     try:
-        status = fetch_status(ctx.remote, ctx.report_dir)
+        status = fetch_status(ctx.remote, ctx.report_dir, ensure=False)
     except (RuntimeError, RemoteError, OSError, json.JSONDecodeError) as exc:
         ctx.fail("还原后读不到会话状态 " + str(exc)[:200])
         return

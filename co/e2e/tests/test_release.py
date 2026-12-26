@@ -182,6 +182,8 @@ class VerifyGateTests(unittest.TestCase):
                 ("co/bridge/build.ps1", "# build"),
                 ("co/bridge/u8co-bridge.exe.config", "<configuration/>"),
                 ("co/SafePath.ps1", "# safe"),
+                ("co/Version.ps1", "# version"),
+                ("VERSION", "0.2.0"),
             ):
                 target = root / rel
                 target.parent.mkdir(parents=True, exist_ok=True)

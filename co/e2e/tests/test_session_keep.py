@@ -116,7 +116,7 @@ class KeepRuleTests(unittest.TestCase):
         support.install()
         try:
             doc = {"databases": {name: {"totals": {"tables": 1, "rows": 3}} for name in settings.conf().databases}}
-            state = {"keep": True, "keep_fingerprint": doc, "snapshots_made": True, "before": {}, "after": {}}
+            state = {"keep": True, "keep_fingerprint": doc, "snapshots_made": True, "reference": {}, "after": {}}
             report = assemble(state)
             self.assertEqual(report["overall"], "KEPT")
             self.assertFalse(report["rollback_verified"])

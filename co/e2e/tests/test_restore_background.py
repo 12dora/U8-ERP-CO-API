@@ -50,7 +50,6 @@ def _ctx(after: dict, post: dict | None) -> Run:
     ctx = Run(False, Path("/nonexistent/u8co-report"), None)
     ctx.snapshots_made = True
     ctx.reverted = True
-    ctx.before = _doc(list(_BASE_DATA), list(_BASE_META))
     ctx.reference = _doc(list(_BASE_DATA), list(_BASE_META))
     ctx.after = after
     ctx.post = post
@@ -91,7 +90,7 @@ def _report(ctx: Run) -> dict:
             "fingerprint_diff": diff,
             "background_tolerated": ctx.background_notes,
             "tests": [{"name": "健康检查", "status": "PASS", "detail": "ok"}],
-            "before": ctx.before,
+            "reference": ctx.reference,
             "after": ctx.after,
         }
     )

@@ -136,7 +136,7 @@ class _Bridge:
         moved = 1 if self.out else 0
         lines = [f"21|11|W1|2.0000|{moved}.0000"] + ([] if self.binned else ["22|12|W1|1.0000|0.0000"])
         return [
-            ("CROSS APPLY (SELECT TOP (1) s.cPosCode", _rows("C1|ST|D1|P1|I1|W1|A1|5.0000|") if self.binned else ""),
+            ("AS pos1", _rows("C1|ST|D1|P1|I1|W1|A1|5.0000|") if self.binned else ""),
             ("JOIN dbo.Inventory AS i ON EXISTS (SELECT 1 FROM dbo.CurrentStock", _rows("C1|ST|D1|P1|I1|W1")),
             ("SELECT DISTINCT b.ID", _rows(str(self.out)) if self.out else ""),
             ("cHandler", _rows("操作员甲|2026-12-14 00:00:00")),

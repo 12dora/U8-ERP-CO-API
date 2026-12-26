@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import json
 import unittest
+from decimal import ROUND_HALF_UP, Decimal
 
-from co.e2e import shard_assign
 from co.e2e.casespec import ops_run
 from co.e2e.casespec import pu_aux as pa
 from co.e2e.casespec import pu_aux_sql as q
@@ -33,12 +32,6 @@ class PuAuxTests(unittest.TestCase):
             self.assertEqual(known_names().count(spec.name), 1)
             self.assertTrue(ops_run.has_op(spec.steps[0].sql_name))
 
-    @unittest.skipUnless(shard_assign.DEFAULT_FILE.is_file(), "没有私有 shards.json")
-    def test_shards(self) -> None:
-        shards = json.loads(shard_assign.DEFAULT_FILE.read_text(encoding="utf-8"))
-        for name in _NAMES:
-            self.assertIn(name, shards["lanes"]["prod4"])
-
     def test_source_files_select_the_cases(self) -> None:
         for path in ("PuSrcUnit.cs", "PuRet.cs", "PuMoves.cs", "PuMovesPlan.cs", "PuFieldsFloat.cs", "GenSourceTargets.cs"):
             picked = select_changed(["co/bridge/src/" + path], list(_NAMES))
@@ -53,6 +46,17 @@ class PuAuxTests(unittest.TestCase):
             q.row_sql(1, "ID", 1)
         with self.assertRaises(ValueError):
             q.arr_sums_sql(0)
+
+    def test_qty_plan_for_any_digits(self) -> None:
+        for digits in range(6):
+            with self.subTest(digits=digits):
+                plan = pa.qty_plan(digits)
+                unit = Decimal(1).scaleb(-digits)
+                for numbers in plan.values():
+                    self.assertTrue(all(0 < n == n.quantize(Decimal("0.000001")) for n in numbers))
+                    self.assertTrue(all(n.quantize(unit, ROUND_HALF_UP) <= pa.QTY_ARRIVED - pa.QTY_STOCKED for n in numbers))
+                reject = plan["arrival_reject"]
+                self.assertEqual(reject, sorted(set(reject), reverse=True))
 
 
 if __name__ == "__main__":

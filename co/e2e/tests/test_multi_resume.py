@@ -40,9 +40,10 @@ def _lane_report(names: list[str], bad: dict[str, str] | None = None, **changes:
     return body
 
 
-def _result(label: str, report: dict) -> mr.LaneResult:
+def _result(label: str, report: dict, planned: list[str] | None = None) -> mr.LaneResult:
     code = 0 if report["overall"] == "PASS" else 1
-    return mr.LaneResult(label, _ACCOUNTS[label], code, report, 1000, "run-" + label, len(report["tests"]))
+    names = tuple(planned or [item["case"] for item in report["tests"]])
+    return mr.LaneResult(label, _ACCOUNTS[label], code, report, 1000, "run-" + label, names)
 
 
 class Base(unittest.TestCase):
@@ -201,7 +202,7 @@ class KeepTests(Base):
         planned = {"main": _PLANNED["main"] + ["voucher-tax-fix"], "lane2": _WAVE0 + ["dispatch-verify"]}
         resume = self.prepare(self.old(self.failed_lane2()), planned)
         self.assertEqual(resume.run["main"], _WAVE0 + ["voucher-tax-fix"])
-        self.assertEqual([(item.label, item.planned) for item in resume.kept], [("main", 2)])
+        self.assertEqual([(item.label, len(item.planned)) for item in resume.kept], [("main", 2)])
 
     def test_whole_lane_reruns(self) -> None:
         cases = {
@@ -249,7 +250,7 @@ class FinishTests(Base):
         planned = dict(_PLANNED, lane2=_PLANNED["lane2"] + ["arrival-verify"])
         resume = self.prepare(self.old(self.failed_lane2()), planned)
         self.assertIn("arrival-verify", resume.run["lane2"])
-        new = _result("lane2", _lane_report(_WAVE0 + ["dispatch-verify"], git_sha=_HEAD))
+        new = _result("lane2", _lane_report(_WAVE0 + ["dispatch-verify"], git_sha=_HEAD), resume.run["lane2"])
         report = res.finish(mr.merge([new, *resume.kept], _CATALOG, False), resume)
         self.assertEqual((report["missing"], report["overall"]), ([], "FAIL"))
         self.assertIn("缺通道用例结果：lane2/arrival-verify", report["reasons"])

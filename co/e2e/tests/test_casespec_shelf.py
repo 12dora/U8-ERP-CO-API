@@ -10,7 +10,7 @@ from co.e2e.casespec.shelf_stock import span
 class ShelfCasesTest(unittest.TestCase):
     def test_every_case_has_an_operation(self):
         cases = shelf_cases()
-        self.assertEqual(4, len(cases))
+        self.assertEqual(5, len(cases))
         for case in cases:
             self.assertIn(case.steps[0].sql_name, SHELF_OPS)
 

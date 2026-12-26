@@ -9,8 +9,8 @@ from datetime import datetime, timezone
 
 # 编排阶段：键写进 report.json 的 phases，标签用在 report.md。
 PHASE_LABELS = {
-    "prep": "准备（预检、指纹、快照、看门狗）",
-    "deploy": "编译部署",
+    "prep": "准备（预检、快照、看门狗）",
+    "deploy": "挑单、编译部署、快照指纹",
     "cases": "用例",
     "revert": "还原与复核指纹",
 }

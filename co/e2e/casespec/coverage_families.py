@@ -47,14 +47,14 @@ STOCK = (
     "shape-change-",  # 形态转换单（调拨申请单 transfer-、盘点单 stock- 已在上面）
     "assembly-",  # 组装单
     "disassembly-",  # 拆卸单
-    "scrap-", "material-app-", "chain-",  # 不合格品单据、领料申请单（同走 StockMisc）；整条业务链（都有出入库）
+    "scrap-", "material-app-", "limit-issue-", "chain-",  # 不合格品单据、领料申请单（同走 StockMisc）；整条业务链（都有出入库）
 )
 ARAP = ("ar-", "ap-", "arap-", "load-ar-", "load-ap-", "list-ar-", "list-ap-", "report-arap-", "chain-")  # 含 list-ap-refund；整条业务链都到应收应付
 ARAP += ("refund-voucher-",)  # 供应商退款制单（客户退款 ar-refund-voucher- 已在 ar- 里）
 GL = ("gl-", "idempotency-gl-", "report-gl-", "report-close-status")
 ARC = ("archive-", "arc-", "customer-invoice-company-")
 MO = ("mo-", "production-order-", "load-production-order", "qm02-")  # qm02 参照生产订单
-MFG = ("material-out-", "product-in-", "load-material_out", "load-product_in", "material-app-")
+MFG = ("material-out-", "product-in-", "load-material_out", "load-product_in", "material-app-", "limit-issue-")
 BOM = ("bom-", "report-bom")
 QM = ("qm0", "load-qm", "wf-qm", "purchase-in-from-qm", "purchase-in-qm-", "purchase-in-multi-check", "product-in-from-reject")
 QM += ("qm-incoming-reject-", "qm-product-reject-", "qm-reject-", "qm-merged-")  # 不良品处理单生单、审核、删除

@@ -23,7 +23,6 @@ _NAMES = ("sale-out-trim-multi", "sale-out-trim-compensate", "dry-sale-out-lines
 _SPEC = CaseSpec("s", "s")
 _STEP = Step("custom")
 _GEN = "/v1/vouchers/generate"
-_REFUSED_BIN = "生成的销售出库单有货位记录，桥暂不支持按数量调整"
 
 
 def setUpModule() -> None:
@@ -167,7 +166,7 @@ class MultiTests(unittest.TestCase):
         self.assertEqual(sorted(dropped), [5, 6])
 
     def test_refused_generate_drops_leftovers(self) -> None:
-        client = _multi_client(U8CoError(409, "u8_rejected", "生成的销售出库单有货位记录，桥暂不支持按数量调整"))
+        client = _multi_client(U8CoError(409, "u8_rejected", "超发货数量出库"))
         sql = _multi_sql(_AFTER_GEN, [""], "", _AFTER_DEL)
         status, detail = _run(m.sale_out_trim_multi, client, sql)
         self.assertEqual(status, "FAIL")
@@ -194,53 +193,54 @@ def _comp_client(gen: object) -> _Replay:
     })
 
 
-def _comp_sql(docs: str, outq: str = "", sums: tuple[str, str] = ("5.0000", "9.0000"), doc_rows: str = "") -> _Sql:
+def _comp_sql(docs: list[str], outq: list[str], sums: tuple[str, str], doc_rows: str) -> _Sql:
     return _Sql([
-        ("p2.cPosCode", ["ROW:C1|ST|D1|P1|I1|W1|A01|5.0000|\n"]),
+        ("AS pos1", ["ROW:C1|ST|D1|P1|I1|W1|A01|5.0000|\n"]),
         ("COL_LENGTH", [_rows("1")]),
         ("InvPositionSum AS p", [_rows("5.0000"), _rows(sums[0])]),
         ("CurrentStock AS c", [_rows("9.0000"), _rows(sums[1])]),
         ("SO_SODetails", [_rows("11")]),
         ("MIN(x.iDLsID)", [_rows("21")]),
         ("SET cPosition = N'A01'", [_rows("1")]),
-        ("SELECT DISTINCT b.ID", [docs]),
+        ("SELECT DISTINCT b.ID", docs),
         ("SET cPosition = NULL", [_rows("1")]),
-        ("DispatchLists AS x WHERE x.DLID", [outq or _rows("21|11|W1|2.0000|0.0000")]),
+        ("DispatchLists AS x WHERE x.DLID", outq),
         ("rdrecords32 AS b WHERE b.ID = 5", [doc_rows]),
     ])
 
 
 class CompensateTests(unittest.TestCase):
-    def test_undone_409_passes(self) -> None:
-        client = _comp_client(U8CoError(409, "u8_rejected", _REFUSED_BIN))
-        status, detail = _run(m.sale_out_trim_compensate, client, _comp_sql(""))
-        self.assertEqual(status, "PASS", detail)
-        self.assertIn("事务已回滚", detail)
-        self.assertEqual(client.calls[4][1]["lines"], [{"source_line_id": 21, "quantity": 1}])
-        self.assertNotIn(("delete", "sale_out", ""), _order(client))
+    _OUT = _rows("21|11|W1|2.0000|1.0000")
 
-    def test_undone_but_stock_moved_fails(self) -> None:
-        client = _comp_client(U8CoError(409, "u8_rejected", _REFUSED_BIN))
-        status, detail = _run(m.sale_out_trim_compensate, client, _comp_sql("", sums=("4.0000", "9.0000")))
+    def _sql(self, row: str = "21|1.0000|W1|1", sums: tuple[str, str] = ("5.0000", "9.0000")) -> _Sql:
+        return _comp_sql([_rows("5"), ""], [self._OUT, _rows("21|11|W1|2.0000|0.0000")], sums, _rows(row))
+
+    def test_binned_partial_passes(self) -> None:
+        client = _comp_client(_ok(id=5))
+        status, detail = _run(m.sale_out_trim_compensate, client, self._sql())
+        self.assertEqual(status, "PASS", detail)
+        self.assertEqual(client.calls[4][1]["lines"], [{"source_line_id": 21, "quantity": 1}])
+        self.assertEqual(_order(client)[5], ("delete", "sale_out", ""))
+
+    def test_stock_not_restored_fails(self) -> None:
+        status, detail = _run(m.sale_out_trim_compensate, _comp_client(_ok(id=5)), self._sql(sums=("4.0000", "9.0000")))
         self.assertEqual(status, "FAIL")
         self.assertIn("货位存量", detail)
 
+    def test_no_bin_record_fails(self) -> None:
+        status, detail = _run(m.sale_out_trim_compensate, _comp_client(_ok(id=5)), self._sql(row="21|1.0000|W1|0"))
+        self.assertEqual(status, "FAIL")
+        self.assertIn("货位记录", detail)
+
     def test_outcome_unknown_fails_and_drops(self) -> None:
         client = _comp_client(U8CoError(504, "outcome_unknown", "U8 自行结束了事务"))
-        status, detail = _run(m.sale_out_trim_compensate, client, _comp_sql(_rows("5")))
+        status, detail = _run(m.sale_out_trim_compensate, client, self._sql())
         self.assertEqual(status, "FAIL")
-        self.assertIn("回滚异常", detail)
+        self.assertIn("应 200", detail)
         self.assertIn(("delete", "sale_out", ""), _order(client))
 
-    def test_step2_passed_is_na_and_cleaned(self) -> None:
-        client = _comp_client(_ok(id=5))
-        status, detail = _run(m.sale_out_trim_compensate, client, _comp_sql(_rows("5"), doc_rows=_rows("21|1.0000|W1|0")))
-        self.assertEqual(status, "N/A", detail)
-        self.assertIn("回滚路径未覆盖", detail)
-        self.assertEqual(_order(client)[5], ("delete", "sale_out", ""))
-
     def test_no_position_column_is_na(self) -> None:
-        sql = _Sql([("p2.cPosCode", ["ROW:C1|ST|D1|P1|I1|W1|A01|5.0000|\n"]), ("COL_LENGTH", [_rows("0")])])
+        sql = _Sql([("AS pos1", ["ROW:C1|ST|D1|P1|I1|W1|A01|5.0000|\n"]), ("COL_LENGTH", [_rows("0")])])
         client = _comp_client(_ok(id=5))
         status, detail = _run(m.sale_out_trim_compensate, client, sql)
         self.assertEqual(status, "N/A")
@@ -248,7 +248,7 @@ class CompensateTests(unittest.TestCase):
         self.assertEqual(client.calls, [])
 
     def test_small_bin_is_na(self) -> None:
-        sql = _Sql([("p2.cPosCode", ["ROW:C1|ST|D1|P1|I1|W1|A01|1.0000|A02\n"])])
+        sql = _Sql([("AS pos1", ["ROW:C1|ST|D1|P1|I1|W1|A01|1.0000|A02\n"])])
         status, detail = _run(m.sale_out_trim_compensate, _comp_client(_ok(id=5)), sql)
         self.assertEqual(status, "N/A")
         self.assertIn("不够", detail)

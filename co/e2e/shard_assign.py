@@ -15,6 +15,8 @@
   须是这条线名单的最后几条、按所列顺序，也是登记表里本线最后的几条。两者都只能写必到的线，且须已列在 lanes 里。
 - 第 2 版还可写 known_na（{线: {用例: 原因}}）：已知在这条线上只能 N/A 的固定用例（如 U8 本身不支持、要删真实单据才能造数），
   多通道合并报告不再为它们提示「覆盖可能缺口」。原因必填，便于日后复查；重算分片表时原样保留。
+- 第 2 版还可写 limits（[{"lanes": [线…], "cases": [用例…]}]）和 reserve（[线…]）：重算时归属线的限制与保留线，
+  见 shard_balance.py；分线本身不看它们。固定用例不能和自己的 limits 矛盾。
 - 按各线报告重算分片表见 shard_recompute.py（命令行仍是 python -m co.e2e.shard_assign recompute）。
 """
 
@@ -25,6 +27,8 @@ import sys
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from co.e2e import shard_balance
 
 VERSION = 1
 CLASS_VERSION = 2
@@ -56,6 +60,8 @@ class Assign:
     tail: dict[str, tuple[str, ...]] = field(default_factory=dict)
     known_na: dict[str, dict[str, str]] = field(default_factory=dict)
     everywhere: tuple[str, ...] = ()
+    limits: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    reserve: tuple[str, ...] = ()
 
     def fixed(self) -> dict[str, str]:
         """固定用例 -> 线：pinned 加 tail。"""
@@ -143,6 +149,26 @@ def _everywhere(data: dict) -> tuple[str, ...]:
     return _names(data.get("everywhere", []), "everywhere")
 
 
+def _owner_policy(data: dict) -> tuple[dict[str, tuple[str, ...]], tuple[str, ...]]:
+    """limits、reserve（第 2 版）。"""
+    if data.get("version") == VERSION and any(key in data for key in shard_balance.KEYS):
+        raise ValueError("第 1 版分片文件不能写 limits、reserve，请把 version 改成 2")
+    return shard_balance.parse_limits(data.get("limits", [])), shard_balance.parse_reserve(data.get("reserve", []))
+
+
+def _check_owner_policy(assign: Assign) -> None:
+    """known_na、limits、reserve 只写分片表里有的线；固定用例须在自己的 limits 内。"""
+    named = {"known_na": set(assign.known_na), "reserve": set(assign.reserve)}
+    named["limits"] = {label for lanes in assign.limits.values() for label in lanes}
+    for key, labels in named.items():
+        stray = sorted(labels - assign.labels())
+        if stray:
+            raise ValueError(key + " 里有分片表没有的线：" + ",".join(stray))
+    for name, label in assign.fixed().items():
+        if label not in assign.limits.get(name, (label,)):
+            raise ValueError("用例 " + name + " 固定在 " + label + "，不在它的 limits 里")
+
+
 def _check_pins(assign: Assign) -> None:
     """pinned、tail 只写必到的线，用例须已列在这条线；同一用例不能固定两处；tail 是本线名单最后几条。"""
     seen: dict[str, str] = {}
@@ -185,13 +211,11 @@ def from_dict(data: object) -> Assign:
     parsed = {str(label): _names(names, "lanes." + str(label)) for label, names in lanes.items()}
     out = Assign(
         wave0, parsed, default, _classes(data, default), _pin_group(data, "pinned"), _pin_group(data, "tail"),
-        _known_na(data), _everywhere(data),
+        _known_na(data), _everywhere(data), *_owner_policy(data),
     )
     _check_pins(out)
     _check_everywhere_tail(out)
-    stray = sorted(set(out.known_na) - out.labels())
-    if stray:
-        raise ValueError("known_na 里有分片表没有的线：" + ",".join(stray))
+    _check_owner_policy(out)
     return out
 
 

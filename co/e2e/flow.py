@@ -137,9 +137,7 @@ def do_fingerprint(ctx: Run, label: str) -> dict:
     doc = normalize(merge_parts(parts))
     text = json.dumps(doc, ensure_ascii=False, indent=2)
     (ctx.report_dir / f"fingerprint-{label}.json").write_text(text, encoding="utf-8")
-    if label == "before":
-        ctx.before = doc
-    elif label == "snapshot":
+    if label == "snapshot":
         ctx.reference = doc
     elif label == "post":
         ctx.post = doc
@@ -374,13 +372,12 @@ def run_close_remote(ctx: Run, kind: str) -> None:
 
 
 def _diff_of(ctx: Run) -> list[str]:
-    reference = ctx.reference if ctx.reference is not None else ctx.before
-    if reference is not None and ctx.after is not None:
-        diff = diff_fingerprints(reference, ctx.after)
-        return _explain_taskcfg(ctx, diff)
-    if ctx.before is not None and not ctx.dry_run and ctx.snapshots_made:
-        return ["没有测试后指纹，不能证明已经还原"]
-    return []
+    if ctx.reference is not None and ctx.after is not None:
+        return _explain_taskcfg(ctx, diff_fingerprints(ctx.reference, ctx.after))
+    if ctx.dry_run or not ctx.snapshots_made:
+        return []
+    missing = "测试后" if ctx.after is None else "快照"
+    return ["没有" + missing + "指纹，不能证明已经还原"]
 
 
 def _post_lines(ctx: Run) -> list[str]:
@@ -424,9 +421,6 @@ def close_report(ctx: Run, keep: dict | None = None) -> int:
 
 
 def _report_state(ctx: Run) -> dict:
-    background = []
-    if ctx.before is not None and ctx.reference is not None:
-        background = diff_fingerprints(ctx.before, ctx.reference)
     post = _post_lines(ctx)
     state = {
         "dry_run": ctx.dry_run,
@@ -437,7 +431,6 @@ def _report_state(ctx: Run) -> dict:
         "git_sha": ctx.git_sha,
         "bridge_source_hash": ctx.bridge_source_hash,
         "fingerprint_diff": _diff_of(ctx),
-        "background_diff": background,
         "scheduler_notes": ctx.scheduler_notes,
         "background_tolerated": ctx.background_notes,
         "post_reopen_diff": post,
@@ -456,7 +449,7 @@ def _report_state(ctx: Run) -> dict:
         "cases": ctx.case_names or "全部",
         "jobs": ctx.jobs,
         "needles": ctx.needles,
-        "before": ctx.before,
+        "reference": ctx.reference,
         "after": ctx.after,
         "warnings": ctx.warnings,
     }

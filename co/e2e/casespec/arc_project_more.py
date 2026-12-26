@@ -7,6 +7,7 @@ import re
 from co.e2e.casespec.arc_write_more import _expect, _send
 from co.e2e.casespec.assertutil import first_cell
 from co.e2e.casespec.env import Env
+from co.e2e.casespec.flip_util import rowcount
 from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.sqlexec import run_guarded
 
@@ -88,6 +89,34 @@ def arc_project_category(env: Env, spec: CaseSpec, step: Step) -> tuple[str, str
     return ("FAIL", problem[:240]) if problem else ("PASS", f"大类 {cls} 分类新增两级、改名、删除")
 
 
+def _others(column: str) -> dict[str, str]:
+    """修改 column 时一并核对不被改动的列 → 直接写库的标记值：数值、日期和另一个文本属性。"""
+    text = next(number for number in _TEXT_PROPS if f"cBatchProperty{number}" != column)
+    return {"cBatchProperty1": "12.5", "cBatchProperty10": "'2020-01-02'", f"cBatchProperty{text}": "N'u8co-other'"}
+
+
+def _batch_where(code: str) -> str:
+    inventory, batch = code.split(":", 1)
+    return f"cInvCode = N'{inventory}' AND cBatch = N'{batch}'"
+
+
+def _batch_mark(env: Env, spec: CaseSpec, code: str, values: dict[str, str]) -> bool:
+    """按 values 写这一行（NULL 清空），只在改到 1 行时返回真。"""
+    pairs = ", ".join(f"{column} = {value}" for column, value in values.items())
+    return rowcount(env, spec, (
+        f"SET NOCOUNT ON;\nUPDATE dbo.AA_BatchProperty SET {pairs} WHERE {_batch_where(code)};\n"
+        "SELECT N'ROW:' + CONVERT(varchar(12), @@ROWCOUNT) AS v;\n"
+    )) == 1
+
+
+def _batch_row(env: Env, spec: CaseSpec, code: str, column: str) -> str:
+    """除 column 外的键列、自由项和批次属性现值。"""
+    names = ["cInvCode", "cBatch", *(f"cFree{number}" for number in range(1, 11)),
+             *(f"cBatchProperty{number}" for number in range(1, 11))]
+    parts = ", N'|', ".join(name for name in names if name != column)
+    return _cell(env, spec, f"SELECT N'ROW:' + CONCAT({parts}) AS v FROM dbo.AA_BatchProperty WHERE {_batch_where(code)}")
+
+
 def _batch_pick(env: Env, spec: CaseSpec) -> tuple[str, str]:
     """(编码, 文本属性列)：十个自由项都为空、存货启用了该属性，且属性非必输、不定长、长度够写测试值、不做合法性检查。"""
     no_free = "".join(f" AND ISNULL(b.cFree{number}, N'') = N''" for number in range(1, 11))
@@ -97,6 +126,7 @@ def _batch_pick(env: Env, spec: CaseSpec) -> tuple[str, str]:
             "SELECT TOP (1) N'ROW:' + b.cInvCode + N'|' + b.cBatch AS v FROM dbo.AA_BatchProperty AS b"
             f" JOIN dbo.Inventory_Sub AS s ON s.cInvSubCode = b.cInvCode AND s.bBatchProperty{number} = 1"
             f" WHERE 1 = 1{no_free}"
+            f" AND {' AND '.join(f'b.{name} IS NULL' for name in _others(column))}"
             " AND NOT EXISTS (SELECT 1 FROM dbo.UserDef_Base AS u WHERE u.cClass = N'批次属性'"
             f" AND u.cDicDbName = N'{column}' AND (u.bCheckVal = 1 OR u.bInput = 1 OR u.bFixLength = 1"
             f" OR ISNULL(u.iLength, 0) BETWEEN 1 AND {len(_BATCH_VALUE) - 1})) ORDER BY b.cInvCode, b.cBatch"
@@ -129,14 +159,24 @@ def arc_batch_property(env: Env, spec: CaseSpec, step: Step) -> tuple[str, str]:
         return "FAIL", bad
     before = payload.get("fields", {})
     old = before.get(column, "")
-    problem = ""
+    others = _others(column)
+    if not _batch_mark(env, spec, code, others):
+        return "FAIL", "写核对用的其他批次属性应改 1 行"
+    problem = restored = ""
     try:
+        _, payload = _send(env, "get", key)
+        before = payload.get("fields", {})
+        rest = _batch_row(env, spec, code, column)
         for wanted in (_BATCH_VALUE, ""):
             problem = problem or _batch_set(env, key, column, wanted, before)
+            if not problem and _batch_row(env, spec, code, column) != rest:
+                problem = f"写 {column} 后其他列被改动"
     finally:
         restored = _batch_set(env, key, column, old, before)
+        if not _batch_mark(env, spec, code, dict.fromkeys(others, "NULL")):
+            restored = restored or "核对用的批次属性没有还原"
     problem = problem or restored
-    return ("FAIL", problem[:240]) if problem else ("PASS", f"批次档案的 {column} 修改、清空、还原")
+    return ("FAIL", problem[:240]) if problem else ("PASS", f"批次档案的 {column} 修改、清空、还原，其余列不变")
 
 
 ARC_PROJECT_OPS = {"arc_project_category": arc_project_category, "arc_batch_property": arc_batch_property}

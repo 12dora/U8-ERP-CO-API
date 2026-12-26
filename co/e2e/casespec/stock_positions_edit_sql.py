@@ -13,8 +13,10 @@ SELECT TOP (1)
   + N'|' + LTRIM(RTRIM(ri.cRdCode)) + N'|' + LTRIM(RTRIM(ro.cRdCode)) + N'|' + LTRIM(RTRIM(i.cInvCode))
   + N'|' + LTRIM(RTRIM(ISNULL(v.cVenCode, N''))) AS v
 FROM dbo.Warehouse AS w
-JOIN dbo.Position AS p1 ON p1.cWhCode = w.cWhCode AND ISNULL(p1.bPosEnd, 0) = 1
-JOIN dbo.Position AS p2 ON p2.cWhCode = w.cWhCode AND ISNULL(p2.bPosEnd, 0) = 1 AND p2.cPosCode > p1.cPosCode
+CROSS APPLY (SELECT TOP (1) a.cPosCode FROM dbo.Position AS a
+             WHERE a.cWhCode = w.cWhCode AND ISNULL(a.bPosEnd, 0) = 1 ORDER BY a.cPosCode) AS p1
+CROSS APPLY (SELECT TOP (1) b.cPosCode FROM dbo.Position AS b
+             WHERE b.cWhCode = w.cWhCode AND ISNULL(b.bPosEnd, 0) = 1 AND b.cPosCode > p1.cPosCode ORDER BY b.cPosCode) AS p2
 CROSS JOIN (SELECT TOP (1) cRdCode FROM dbo.Rd_Style WHERE bRdFlag = 1 AND bRdEnd = 1 ORDER BY cRdCode) AS ri
 CROSS JOIN (SELECT TOP (1) cRdCode FROM dbo.Rd_Style WHERE bRdFlag = 0 AND bRdEnd = 1 ORDER BY cRdCode) AS ro
 CROSS JOIN (SELECT TOP (1) cInvCode FROM dbo.Inventory
@@ -22,7 +24,7 @@ CROSS JOIN (SELECT TOP (1) cInvCode FROM dbo.Inventory
             ORDER BY cInvCode) AS i
 OUTER APPLY (SELECT TOP (1) cVenCode FROM dbo.Vendor WHERE dEndDate IS NULL ORDER BY cVenCode) AS v
 WHERE ISNULL(w.bWhPos, 0) = 1 AND ISNULL(w.bFreeze, 0) = 0
-ORDER BY w.cWhCode, p1.cPosCode, p2.cPosCode;
+ORDER BY w.cWhCode;
 """
 
 
@@ -59,10 +61,11 @@ ORDER BY p.RdID DESC;
 
 
 def sale_out_pick_sql() -> str:
-    """检查销售管理是否未启用，并挑一个在用客户与末级部门（供无来源销售出库改货位验证）。"""
+    """账套是否不收无来源销售出库单（启用销售管理或 ST.bSAcreat），并挑一个在用客户与末级部门（供改货位验证）。"""
     return """SET NOCOUNT ON;
 SELECT N'ROW:'
-  + CASE WHEN EXISTS (SELECT 1 FROM dbo.AccInformation WHERE cSysID = N'SA' AND cName = N'dSAStartDate' AND ISNULL(LTRIM(RTRIM(cValue)), N'') <> N'')
+  + CASE WHEN EXISTS (SELECT 1 FROM dbo.AccInformation WHERE (cSysID = N'SA' AND cName = N'dSaleStartDate' AND ISNULL(LTRIM(RTRIM(cValue)), N'') <> N'')
+                     OR (cSysID = N'ST' AND cName = N'bSAcreat' AND LTRIM(RTRIM(cValue)) IN (N'True', N'1')))
          THEN N'1' ELSE N'0' END
   + N'|' + ISNULL((SELECT TOP (1) LTRIM(RTRIM(cCusCode)) FROM dbo.Customer WHERE dEndDate IS NULL ORDER BY cCusCode), N'')
   + N'|' + ISNULL((SELECT TOP (1) LTRIM(RTRIM(cDepCode)) FROM dbo.Department WHERE ISNULL(bDepEnd, 1) = 1 ORDER BY cDepCode), N'') AS v;

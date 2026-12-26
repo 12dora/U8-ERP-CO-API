@@ -100,15 +100,16 @@ def _blue_from_order(run: _Run, seed: _Seed, qty: int) -> int:
     return pin
 
 
-def _pair_ins(run: _Run, seed: _Seed) -> tuple[int, int, int, int]:
-    """蓝字入库 1 个、红字入库 −1 个（都已审核）；返回（蓝字单 id, 蓝字行, 红字单 id, 红字行）。"""
+def _pair_ins(run: _Run, seed: _Seed, head_more: dict | None = None) -> tuple[int, int, int, int]:
+    """蓝字入库 1 个、红字入库 −1 个（都已审核）；返回（蓝字单 id, 蓝字行, 红字单 id, 红字行）。
+    head_more 追加到来源订单表头（外币订单用），只在必有订单时生效。"""
     if not seed.havepo:
         blue, blue_rd = _purchase_in(run, seed, 1)
         red, red_rd = _purchase_in(run, seed, -1)
         return blue, blue_rd, red, red_rd
     # 必有订单：订单 → 到货单 → 参照到货单生成蓝字入库 → 参照到货单生成退货单 → 参照退货单生成红字入库。
     # 到货之后再参照订单生成入库，U8 报「该操作会造成订单到货和入库同时存在」。
-    po, po_line = _order(run, seed, 1)
+    po, po_line = _order(run, seed, 1, head_more)
     arr = _made_verified(run, _GEN, _gen_body("arrival", po, po_line, 1, {"cWhCode": seed.wh}), "参照采购订单生成到货单")
     arr_line = _line_id(run.cell(q.arrival_line_sql(arr)), "到货单行")
     blue_body = dict(_gen_body("purchase_in", arr, arr_line, 1, {"cWhCode": seed.wh}), source_type="arrival")
@@ -146,10 +147,11 @@ def _invoice(run: _Run, pin: int, rd_line: int, qty: int) -> int:
     return _invoice_doc(run, pin, rd_line, qty)[1]
 
 
-def _invoice_doc(run: _Run, pin: int, rd_line: int, qty: int) -> tuple[int, int]:
-    """参照采购入库生成专用发票（红字入库生成红字发票，数量送正数）→ 采购复核；返回（发票 id, 第一行 ID）。"""
+def _invoice_doc(run: _Run, pin: int, rd_line: int, qty: int, head_more: dict | None = None) -> tuple[int, int]:
+    """参照采购入库生成专用发票（红字入库生成红字发票，数量送正数）→ 采购复核；返回（发票 id, 第一行 ID）。
+    head_more 追加发票表头（发票类型、汇率）。"""
     code = "SM" + datetime.now().strftime("%m%d%H%M%S%f")[:14]
-    head = {"cPBVCode": code, "cPBVBillType": "01", "dPBVDate": run.env.today}
+    head = {"cPBVCode": code, "cPBVBillType": "01", "dPBVDate": run.env.today, **(head_more or {})}
     body = {"type": "purchase_invoice", "id": pin, "head": head, "lines": [{"source_line_id": rd_line, "quantity": qty}]}
     pbv = run.made(_GEN, body, "参照采购入库生成采购发票")
     run.drop("purchase_invoice", pbv)

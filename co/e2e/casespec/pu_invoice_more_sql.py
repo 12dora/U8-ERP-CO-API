@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from co.e2e.casespec.openings_pu_sql import pu_start_sql
 from co.e2e.casespec.stock_misc_sql import safe_id
 
 INVOICE_COLS = 7
@@ -63,4 +64,5 @@ def pu_invoice_more_samples() -> list[tuple[str, str]]:
         ("pu-invoice-more-billed", billed_sql(100)),
         ("pu-invoice-more-order-billed", order_billed_sql(100)),
         ("pu-invoice-more-arrival", arrival_sql(100)),
+        ("pu-invoice-more-pu-start", pu_start_sql()),
     ]

@@ -293,7 +293,8 @@ class RegistryTests(unittest.TestCase):
         shards = json.loads(_SHARDS.read_text(encoding="utf-8"))
         self.assertIn("perm-module-dep", shards["lanes"]["ref"])
         self.assertIn("perm-module-dep", shards["pinned"]["ref"])
-        self.assertNotIn("perm-module-dep", shards["lane_classes"]["prod"]["everywhere"])
+        for item in shards["lane_classes"].values():
+            self.assertNotIn("perm-module-dep", item["everywhere"])
 
 
 if __name__ == "__main__":

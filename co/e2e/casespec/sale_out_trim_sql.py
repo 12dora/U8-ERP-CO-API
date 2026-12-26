@@ -1,4 +1,4 @@
-"""销售出库单事务生单（sale_out_trim）的挑单、回读和造数 SQL。
+"""销售出库按行生单（sale_out_trim）的挑单、回读和造数 SQL。
 
 只读（set_pos_sql / clear_pos_sql 除外：只改本用例自建的发货单那一行的货位）；标识符是常量，编码只接受
 [0-9A-Za-z._-]（safe_lot），id 只接受正整数（safe_id），再拼进 SQL。挑单返回一行 ROW:a|b|…，挑不到返回空。
@@ -91,7 +91,7 @@ def doc_rows_sql(doc: str) -> str:
     return _one(expr, f"FROM dbo.rdrecords32 AS b WHERE b.ID = {safe_id(doc)} ORDER BY b.AutoID")
 
 
-# ---- 修整失败回滚用例：发货行带货位 ----
+# ---- 发货行带货位 ----
 
 
 def pos_col_sql() -> str:

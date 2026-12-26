@@ -253,20 +253,15 @@ def sale_generate(run: _Run, made: Made) -> tuple[str, str]:
     same_lots(item, base, "销售出库保存后")
     verify(run, "sale_out", out)
     same_lots(item, base, "销售出库审核后")
-    run.settle(1)
+    # 弃审、删除销售出库单：各批次的结存数量和待发数量都回到生成前（待发回到发货单的批号）。
+    run.settle(2)
     after = item.held()
-    if _on_hand(after) != _on_hand(before):
+    if after != before:
         raise _Fail(f"删除销售出库单后结存没有复原 {before} → {after}"[:240])
-    # 删掉换过批号的出库单后，发货单行仍是原批号，U8 把待发数量留在新批号上。
     kept = run.cells(line_rows_sql("dispatch", dl, item.inv))
     if not {"|".join(row.split("|")[:3]) for row in kept} <= {"|".join(row.split("|")[:3]) for row in base}:
         raise _Fail(f"发货单行的批次日期和结存对不上 {kept} {sorted(base)}"[:240])
-    return "PASS", f"自建存货 {item.inv}：发货单按批号带日期，销售出库 {out} 换批号后日期取结存；删单后发货单行 {kept}，结存 {after}"
-
-
-def _on_hand(rows: list[str]) -> tuple[list[str], float]:
-    # 各批次的结存数量、待发数量合计（仓库|批号|生产|失效|数量|待入|待出）。
-    return [row.rsplit("|", 2)[0] for row in rows], sum(float(row.rsplit("|", 1)[1] or 0) for row in rows)
+    return "PASS", f"自建存货 {item.inv}：发货单按批号带日期，销售出库 {out} 换批号后日期取结存；删单后结存复原 {after}"
 
 
 def _po_body(run: _Run, made: Made) -> tuple[str, str]:

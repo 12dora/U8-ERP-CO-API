@@ -60,7 +60,7 @@ from co.e2e.casespec.coverage_families import (
     WF,
     WP,
 )
-from co.e2e.casespec.coverage_infra import INFRA
+from co.e2e.casespec.coverage_infra import INFRA, OFFLINE
 
 _SRC = "co/bridge/src/"
 
@@ -113,6 +113,7 @@ _BRIDGE = (
     ("LoadMany*.cs", BATCH),  # 批量读单
     ("GenDefines*.cs", PU + STOCK),  # 到货单、采购发票、入库生单的自定义项
     ("StockBins.cs", ("transfer-", "assem-positions", "stock-check-positions")),  # 调拨、转换、盘点行上的货位
+    ("StockLimit*.cs", ("limit-issue-",)), ("LimitIssue*.cs", ("limit-issue-",)),  # 限额领料单与它的领料
     ("StockScrap.cs", ("scrap-",)),  # 不合格品记录单、处理单
     ("GenSource*.cs", SALE + PU + MFG + STOCK),  # 多来源生单 sources 的解析、上限与锁键
     ("SrcLock.cs", PU + MFG + STOCK),  # 来源行加锁的固定顺序（PuSrcLock、MfgSrcLock 共用）
@@ -169,6 +170,7 @@ _BRIDGE = (
     ("FiscalCalendar*.cs", PERIODS + GL + IA + ARAP + ("archive-exchange-rate-",)),  # 会计期间的起止日期
     ("CurrencyCalc*.cs", PU + STOCK + TAX_FIX + ARAP + GL),  # 币种折算与取整
     ("WritePermCatalog*.cs", ("health",) + PERM),  # 写操作所需 U8 功能权限的目录
+    ("WritePermGate*.cs", ("health",) + PERM),  # 写入前的功能权限检查
     ("Period*.cs", PERIODS + GL),  # 月末结账（总账记账只能记第一个未结账期间）
     ("PositionAdjust*.cs", ("position-adjust-",)),  # 货位调整单（ST 19）
     ("MaterialApp*.cs", ("material-app-",) + MFG),  # 领料申请单（ST 64）及材料出库参照领料申请单
@@ -221,7 +223,7 @@ _BRIDGE = (
     ("SelfTest.cs", ("bad-signature",)),  # 启动自检（签名测试向量、配置校验）
     ("MgmtGlSelfTest.cs", ("report-mgmt-pnl", "report-mgmt-meta", "report-mgmt-cash-stock")),  # 经营管理报表（总账口径）自检
     # vouchers/create 的其余类型：其他报检单无来源新增、采购手工结算、固定资产变动单。
-    ("DispatchCreate.cs", ("qm-other-", "purchase-settle-manual-", "purchase-settle-rd-offset", "purchase-settle-inv-offset") + FA),
+    ("DispatchCreate.cs", ("qm-other-", "purchase-settle-manual-", "purchase-settle-rd-offset", "purchase-settle-inv-offset", "purchase-settle-offset-foreign") + FA),
 )
 
 # 嵌进桥的 SQL 脚本（co/bridge/sql/**）。月末结账、取消结账的脚本也给 periods/close 的存货模块用。
@@ -279,6 +281,7 @@ _API = (
     ("api/u8co_api/co_models_compat.py", COMPAT),  # 兼容性自检
     ("api/u8co_api/co_routes_compat.py", COMPAT),
     ("api/u8co_api/co_routes_idem_status.py", IDEM),  # 幂等键执行判定
+    ("api/u8co_api/bridge_state.py", NONE),  # 桥连接状态的判定和文字，只在 API 里
     ("api/u8co_api/bridge_watch.py", NONE),  # /healthz 的 bridge 字段，只在 API 里，e2e 不经过
     ("api/u8co_api/co_models_list.py", LIST),
     ("api/u8co_api/co_models_gl.py", GL),
@@ -330,6 +333,7 @@ _DOCS = (
     ("events/*", NONE),
     ("scripts/docs/*", NONE),
     ("api/tests/*", NONE),
+    ("api/windows/*", NONE),  # API 服务的 Windows 安装与宿主程序（e2e 不经过）
     ("co/e2e/tests/*", NONE), ("co/e2e/reconcile*", NONE),  # 对账命令不在回归里
     ("co/e2e/settings_watch*", NONE), ("co/e2e/settings-watch.example.json", NONE), ("co/e2e/ops/*", NONE),  # 每日设置监视不在回归里
     ("co/e2e/casespec/coverage.py", NONE),  # 只影响挑选本身，由单元测试守
@@ -343,12 +347,16 @@ FAIL_CLOSED = (
     "api/u8co_api/*",
     "co/e2e/*",  # 回归框架本身，含 casespec
     "co/SafePath.ps1",
+    "co/InstallCommon.ps1",
+    "co/Version.ps1",
+    "VERSION",
     "co/__init__.py",
 )
 
 PATH_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     _DOCS
     + tuple((_SRC + name, ALL) for name in _INFRA)
+    + tuple((_SRC + name, NONE) for name in OFFLINE)
     + tuple((_SRC + glob, targets) for glob, targets in _BRIDGE)
     + _SQL
     + _CLIENT

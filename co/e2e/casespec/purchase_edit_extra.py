@@ -9,7 +9,9 @@ from co.e2e.account_values import NO_FOREIGN, fx_currency, tax_rate
 from co.e2e.casespec import pu_settle_manual_sql as sm_sql
 from co.e2e.casespec import purchase_edit_extra_sql as mq
 from co.e2e.casespec import purchase_sourced_edit_sql as pq
+from co.e2e.casespec.bom_qty_sql import digits_sql
 from co.e2e.casespec.env import Env
+from co.e2e.casespec.flip_util import rowcount
 from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.pu_settle_manual import _line_id, _made_verified
 from co.e2e.casespec.stock_plus import _dec, _Fail, _guard, _NotApplicable, _Run
@@ -22,6 +24,7 @@ _VERIFY = "/v1/vouchers/verify"
 _DELETE = "/v1/vouchers/delete"
 CASE_CAP_RED = "purchase-cap-and-red-inv"
 CASE_QM_UPD = "purchase-in-qm-update-more"
+CASE_CAP_ROUND = "purchase-po-cap-rounding"
 CASE_REQ_FX = "purchase-req-fx-memo"
 
 
@@ -77,6 +80,58 @@ def _test_over_po_cap(run: _Run) -> str:
     _expect(run.cell(pq.po_arr_all_sql(l1)) == "0.00|0.00|0.00", "删容差到货单后订单累计数应归零")
     run.settle(2)
     return f"超订单上限(bOverPO={opt}, cap={cap}, 生单/修改超 {over} 409)通过"
+
+
+def _qty_digits(run: _Run) -> int:
+    got = run.cell(digits_sql())
+    return int(got) if got.isdigit() else 6
+
+
+def _test_cap_rounding(run: _Run) -> str:
+    """超订单上限按 U8 回写的舍入口径核对：订单 2 加一个最小单位，两行各改到 1 加半个单位应 409。"""
+    digits = _qty_digits(run)
+    raw = run.pick(mq.pick_excess_sql("ISNULL(i.fInExcess, 0) = 0"), 7)
+    if raw is None or not 0 <= digits <= 4:
+        raise _NotApplicable("挑不到没有超额上限的外购存货，或账套数量小数位超过 4")
+    inv, wh, ven, dep, pt = (safe_lot(raw[at]) for at in (0, 3, 4, 5, 6))
+    unit = Decimal(1).scaleb(-digits)
+    po = _made_verified(run, _CREATE, {
+        "type": "purchase_order",
+        "head": {"cvencode": ven, "cdepcode": dep, "cptcode": pt, "dpodate": run.env.today, "cmemo": "PU-CAP"},
+        "lines": [{"cinvcode": inv, "iquantity": str(2 + unit), "iunitprice": 10, "ipertaxrate": tax_rate(run.env.bag)}],
+    }, "建采购订单")
+    l1 = _line_id(run.cell(mq.po_first_line_sql(po)), "订单行")
+    was = raw[2].strip()
+    closed = was.lower() in ("1", "true")
+    if closed:
+        _expect(rowcount(run.env, run.spec, mq.over_po_set_sql("False", was)) == 1, "关闭超订单到货应改 1 行")
+    try:
+        _rounded_cap(run, (po, l1, wh), unit)
+    finally:
+        if closed:
+            rowcount(run.env, run.spec, mq.over_po_set_sql(was, "False"))
+    return f"超订单上限按舍入后的数量核对（小数位 {digits}）"
+
+
+def _rounded_cap(run: _Run, source: tuple[int, int, str], unit: Decimal) -> None:
+    po, l1, wh = source
+    arr = run.made(_GEN, {"type": "arrival", "id": po, "head": {"cWhCode": wh, "dDate": run.env.today},
+                          "lines": [{"source_line_id": l1, "quantity": 1}]}, "到货单第一行")
+    run.drop("arrival", arr)
+    first = _line_id(run.cell(sm_sql.arrival_line_sql(arr)), "到货行")
+    run.ok(_UPD, {"type": "arrival", "id": arr,
+                  "lines": [{"op": "add", "source_line_id": l1, "iquantity": 1}]}, "到货单加一行")
+    second = _line_id(run.cell(mq.arrival_last_line_sql(arr)), "到货第二行")
+
+    def change(more: str) -> dict:
+        lines = [{"op": "update", "line_id": line, "iquantity": str(1 + Decimal(more) * unit)} for line in (first, second)]
+        return {"type": "arrival", "id": arr, "lines": lines}
+
+    _refuse(run, _UPD, change("0.5"), 409, "两行舍入后超订单")
+    run.ok(_UPD, change("0.4"), "两行舍入后不超订单")
+    # 超出账套小数位的数量留在行上时 U8 拒绝删除到货单（累计数按舍入后的数记）。
+    run.ok(_UPD, change("0"), "改回整数")
+    run.settle(1)
 
 
 def _test_red_invoice_add(run: _Run) -> str:
@@ -195,12 +250,21 @@ def purchase_in_qm_update_more(env: Env, spec: CaseSpec, _step: Step) -> tuple[s
     return _guard(env, spec, _qm_upd_body)
 
 
+def _cap_round_body(run: _Run) -> tuple[str, str]:
+    return "PASS", _test_cap_rounding(run)
+
+
+def purchase_cap_rounding(env: Env, spec: CaseSpec, _step: Step) -> tuple[str, str]:
+    return _guard(env, spec, _cap_round_body)
+
+
 def purchase_req_fx_memo(env: Env, spec: CaseSpec, _step: Step) -> tuple[str, str]:
     return _guard(env, spec, _req_fx_body)
 
 
 PURCHASE_EDIT_EXTRA_OPS = {
     "purchase_cap_and_red_inv": purchase_cap_and_red_inv,
+    "purchase_cap_rounding": purchase_cap_rounding,
     "purchase_in_qm_update_more": purchase_in_qm_update_more,
     "purchase_req_fx_memo": purchase_req_fx_memo,
 }
@@ -217,6 +281,14 @@ def purchase_edit_extra_cases() -> list[CaseSpec]:
             tags=frozenset(("new:purchase_order", "w:purchase_order", "new:arrival", "w:arrival",
                             "new:purchase_in", "w:purchase_in", "new:purchase_invoice", "w:purchase_invoice", "stock")),
             routes=routes,
+        ),
+        CaseSpec(
+            CASE_CAP_ROUND,
+            "超订单到货关闭时，到货单两行的上限按舍入后的数量核对",
+            (), (Step("custom", sql_name="purchase_cap_rounding", id_from="none"),),
+            True, optional=True,
+            tags=frozenset(("new:purchase_order", "w:purchase_order", "new:arrival", "w:arrival")),
+            routes=routes, exclusive=True,
         ),
         CaseSpec(
             CASE_QM_UPD,

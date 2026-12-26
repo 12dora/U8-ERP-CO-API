@@ -25,7 +25,6 @@ class Run:
         self.force_deploy = False
         self.git_sha = ""
         self.bridge_source_hash = ""
-        self.before = None
         self.reference = None
         self.after = None
         self.post = None

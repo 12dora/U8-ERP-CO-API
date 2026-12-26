@@ -122,7 +122,7 @@ def assemble(state: dict) -> dict:
     failed = bool(state.get("failed"))
     tests = list(state.get("tests") or [])
     rollback = _rollback(dry_run, diff, reverted, wrote)
-    if state.get("before") is None or (not dry_run and state.get("after") is None):
+    if state.get("reference") is None or state.get("after") is None:
         rollback = False
     verdict = judge(dry_run, failed, rollback, tests)
     body = {
@@ -137,7 +137,6 @@ def assemble(state: dict) -> dict:
         "rollback_verified": rollback,
         "rollback_note": "试运行未写库" if dry_run else "",
         "fingerprint_diff": diff,
-        "background_diff": list(state.get("background_diff") or []),
         "post_reopen_diff": list(state.get("post_reopen_diff") or []),
         "scheduler_notes": list(state.get("scheduler_notes") or []),
         "background_tolerated": list(state.get("background_tolerated") or []),
@@ -232,7 +231,6 @@ _RESTORE_NOTES = (
         ["## U8 后台表（已容忍）", "还原之后、重新占回单用户之前 U8 后台写入的表，不是被测业务的改动（co/e2e/README.md「已知的还原差异」）。"],
     ),
     ("post_reopen_diff", ["## 放开多用户之后 U8 后台写入(还原已完成,仅供参考)"]),
-    ("background_diff", ["## 快照前 U8 后台写入(测试开始前,仅供参考)"]),
 )
 
 

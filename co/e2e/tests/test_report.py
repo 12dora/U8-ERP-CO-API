@@ -40,7 +40,7 @@ class ReportBuildIdentityTests(unittest.TestCase):
         with mock.patch.object(report, "git_sha", side_effect=AssertionError("assemble 不应现算 git_sha")):
             provided = report.assemble(
                 {
-                    "before": {},
+                    "reference": {},
                     "after": {},
                     "snapshots_made": True,
                     "reverted": True,
@@ -48,7 +48,7 @@ class ReportBuildIdentityTests(unittest.TestCase):
                     "bridge_source_hash": _HASH_X,
                 }
             )
-            absent = report.assemble({"before": {}, "after": {}, "snapshots_made": True, "reverted": True})
+            absent = report.assemble({"reference": {}, "after": {}, "snapshots_made": True, "reverted": True})
         self.assertEqual(provided["git_sha"], "abc1234")
         self.assertEqual(provided["bridge_source_hash"], _HASH_X)
         self.assertEqual(absent["git_sha"], "")

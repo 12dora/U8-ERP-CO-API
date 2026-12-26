@@ -38,6 +38,7 @@ class _Replay:
         self.blue = blue
         self.red = False
         self.made: list[bool] = []
+        self.started = "2024-01-01"
 
     def call(self, route: str, fields: dict) -> tuple[int, dict]:
         if route.endswith("/load"):
@@ -58,6 +59,8 @@ class _Replay:
             return f"ROW:{self.option}\n"
         if "FROM dbo.Warehouse AS w" in query:
             return "ROW:01|V01|D01|INV-1|01\n"
+        if "dPUStartDate" in query:
+            return f"ROW:{self.started}\n"
         if "bPTHavePO" in query:
             return "ROW:1\n" if self.option == "True" else "ROW:0\n"
         if "dbo.PurBillVouch AS h" in query:
@@ -65,7 +68,7 @@ class _Replay:
         raise AssertionError("没有准备回答：" + query[:80])
 
 
-def _free(client: _Replay) -> tuple[str, str]:
+def _free(client: _Replay, run=pm.pu_invoice_free) -> tuple[str, str]:
     operator = SimpleNamespace(acc="802", year="2026", code="OP-001", password="pw")
     env = SimpleNamespace(client=object(), operator=operator, year="2026", today="2026-10-03", bag={"fx_currency": "美元"})
 
@@ -76,7 +79,7 @@ def _free(client: _Replay) -> tuple[str, str]:
         return client.sql(query)
 
     with mock.patch.object(sp, "run_guarded", sql), mock.patch.object(sp, "invoke", invoke):
-        return pm.pu_invoice_free(env, _SPEC, _STEP)  # type: ignore[arg-type]
+        return run(env, _SPEC, _STEP)  # type: ignore[arg-type]
 
 
 class RegistrationTests(unittest.TestCase):
@@ -102,6 +105,19 @@ class FreeInvoiceTests(unittest.TestCase):
         self.assertEqual(verdict, "PASS", note)
         self.assertEqual(client.made, [True, False, False])  # 红字；选项临时关闭后蓝字本币、外币
         self.assertEqual(client.option, "True")
+
+    def test_not_started_expects_refusal(self) -> None:
+        refused = (409, {"ok": False, "code": "state_mismatch", "message": "账套未启用采购管理"})
+        client = _Replay(refused)
+        client.started = ""
+        client.call = lambda route, fields: refused  # type: ignore[method-assign]
+        verdict, note = _free(client, pm.pu_invoice_not_started)
+        self.assertEqual(verdict, "PASS", note)
+        # 生命周期一例在这种账套上什么也没做，不能记 PASS。
+        self.assertEqual(_free(client)[0], "N/A")
+
+    def test_started_account_skips_refusal_case(self) -> None:
+        self.assertEqual(_free(_Replay(_REFUSED), pm.pu_invoice_not_started)[0], "N/A")
 
     def test_blue_accepted_under_the_option_fails(self) -> None:
         verdict, note = _free(_Replay((200, {"ok": True, "id": 900})))

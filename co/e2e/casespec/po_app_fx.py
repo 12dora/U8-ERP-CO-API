@@ -105,6 +105,54 @@ def _untracked(run: _Run, pu: list[str], order_line: int) -> None:
             f"不做订单跟踪的存货应由 U8 拒绝，实际 {status} {payload.get('message')}"[:220])
 
 
+def _by_number(run: _Run, pu: list[str], order_line: int) -> str:
+    """按订单号跟踪（sotype=5）：只有需求跟踪方式为订单号的存货放行。"""
+    inv = pu[4]
+    code = run.cell(q.order_code_sql(order_line))
+    body = {"type": _KIND, "head": {"cdepcode": pu[1], "ddate": run.env.today},
+            "lines": [{"cinvcode": inv, "fquantity": 2, "sotype": 5, "sodid": code}]}
+    status, payload = run.send(_CREATE, body)
+    if status == 200:
+        run.drop(_KIND, payload["id"])
+    _expect((status, payload.get("code")) == (409, "u8_rejected"),
+            f"按订单行跟踪的存货按订单号跟踪应由 U8 拒绝，实际 {status} {payload.get('message')}"[:220])
+    was = run.cell(q.style_sql(inv))
+    if not was:
+        return "存货没有子表行，按订单号跟踪未测"
+    _expect(rowcount(run.env, run.spec, q.style_set_sql(inv, "1")) == 1, "改需求跟踪方式应改 1 行")
+    try:
+        return _numbered(run, pu, body, code)
+    finally:
+        rowcount(run.env, run.spec, q.style_set_sql(inv, was))
+
+
+def _numbered(run: _Run, pu: list[str], body: dict, code: str) -> str:
+    doc = run.made(_CREATE, body, "新建按订单号跟踪的请购单")
+    run.drop(_KIND, doc)
+    line = int(run.cell(q.line_sql(doc, 1)))
+    want = f"5|{code}|{code}|"
+    got = run.cell(q.link_sql(line))
+    _expect(got == want, f"按订单号跟踪落库应为 {want}，实际 {got}")
+    _change(run, doc, line, {"fquantity": 3}, "按订单号跟踪行改数量")
+    _change(run, doc, line, {"sodid": ""}, "去掉按订单号跟踪")
+    _link(run, line, 0, "去掉后")
+    _change(run, doc, line, {"sotype": 5, "sodid": code}, "重新按订单号跟踪")
+    got = run.cell(q.link_sql(line))
+    _expect(got == want, f"重新跟踪落库应为 {want}，实际 {got}")
+    run.ok(_VERIFY, {"type": _KIND, "id": doc, "action": "verify"}, "审核请购单")
+    run.unverify(_KIND, doc)
+    ven, _dep, ptype, *_rest = pu
+    order = run.ok(_GENERATE, {
+        "type": "purchase_order", "id": doc, "head": {"cvencode": ven, "cptcode": ptype, "dpodate": run.env.today},
+        "lines": [{"source_line_id": line, "quantity": 1, "itaxprice": 11.3}],
+    }, "按订单号跟踪的请购单生成采购订单")["id"]
+    run.drop("purchase_order", order)
+    got = run.cell(q.order_head_sql(order))
+    _expect(got.endswith(f"|5|{code}"), f"订单没有带出按订单号跟踪：{got}")
+    run.settle(3)
+    return "按订单号跟踪增删、生单"
+
+
 def _body(run: _Run) -> tuple[str, str]:
     pu = run.pick(PU_SEED_SQL, 6)
     sa = run.pick(SA_SEED_SQL, 6)
@@ -147,7 +195,8 @@ def _linked(run: _Run, pu: list[str], order_line: int) -> tuple[str, str]:
     run.ok(_VERIFY, {"type": _KIND, "id": doc, "action": "verify"}, "审核请购单")
     run.unverify(_KIND, doc)
     _generate(run, pu, doc, first, order_line)
-    return "PASS", f"请购单 {doc}：需求跟踪增删、{note}、生单带表头自定义项"
+    number = _by_number(run, pu, order_line)
+    return "PASS", f"请购单 {doc}：需求跟踪增删、{note}、生单带表头自定义项；{number}"
 
 
 def requisition_link(env: Env, spec: CaseSpec, _step: Step) -> tuple[str, str]:

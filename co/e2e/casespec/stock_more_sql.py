@@ -179,23 +179,29 @@ def _pos_total(wh: str, inv: str) -> str:
 def bin_check_pick_sql() -> str:
     # 货位仓库（bWhPos=1、未冻结、没有未审核的盘点单）里现存量（无批号）>= 1 的简单存货，且货位存量合计等于现存量
     # （货位台账与现存量一致，账面数量才有唯一的对照值）；结存分在多个货位的优先。仓库|存货|有结存的货位数|现存量。
-    bins = (
-        "(SELECT COUNT(*) FROM (SELECT s.cPosCode FROM dbo.InvPositionSum AS s WHERE s.cWhCode = w.cWhCode"
-        " AND s.cInvCode = i.cInvCode AND ISNULL(s.cBatch, N'') = N'' GROUP BY s.cPosCode"
-        " HAVING SUM(ISNULL(s.iQuantity, 0)) <> 0) AS k)"
-    )
-    stock = _stock_total("w.cWhCode", "i.cInvCode")
+    # 货位结存只汇总一遍（先到货位、再到仓库和存货），现存量每个候选只查一次。
+    held = """SELECT b.cWhCode, b.cInvCode, SUM(CASE WHEN b.qty <> 0 THEN 1 ELSE 0 END) AS bins, SUM(b.qty) AS qty
+  FROM (
+    SELECT s.cWhCode, s.cInvCode, s.cPosCode, SUM(ISNULL(s.iQuantity, 0)) AS qty FROM dbo.InvPositionSum AS s
+    WHERE ISNULL(s.cBatch, N'') = N'' GROUP BY s.cWhCode, s.cInvCode, s.cPosCode
+  ) AS b
+  GROUP BY b.cWhCode, b.cInvCode"""
     return f"""SET NOCOUNT ON;
-SELECT TOP (1) N'ROW:' + LTRIM(RTRIM(w.cWhCode)) + N'|' + LTRIM(RTRIM(i.cInvCode)) + N'|' + CONVERT(varchar(10), {bins})
-  + N'|' + {_qty(stock)} AS v
-FROM dbo.Warehouse AS w
-JOIN dbo.Inventory AS i ON EXISTS (SELECT 1 FROM dbo.InvPositionSum AS e WHERE e.cWhCode = w.cWhCode AND e.cInvCode = i.cInvCode)
+SELECT TOP (1) N'ROW:' + LTRIM(RTRIM(w.cWhCode)) + N'|' + LTRIM(RTRIM(i.cInvCode)) + N'|' + CONVERT(varchar(10), h.bins)
+  + N'|' + {_qty("st.qty")} AS v
+FROM (
+  {held}
+) AS h
+JOIN dbo.Warehouse AS w ON w.cWhCode = h.cWhCode
+JOIN dbo.Inventory AS i ON i.cInvCode = h.cInvCode
+CROSS APPLY (SELECT ISNULL(SUM(c.iQuantity), 0) AS qty FROM dbo.CurrentStock AS c
+  WHERE c.cWhCode = h.cWhCode AND c.cInvCode = h.cInvCode AND ISNULL(c.cBatch, N'') = N'') AS st
 WHERE w.bWhPos = 1 AND ISNULL(w.bFreeze, 0) = 0 AND LTRIM(RTRIM(w.cWhCode)) {_SAFE} AND LEN(w.cWhCode) <= 12
   AND {_simple_inv("i")}
   AND NOT EXISTS (SELECT 1 FROM dbo.CheckVouch AS k WHERE k.cWhCode = w.cWhCode AND {_blank("k.cAccounter")})
-  AND {stock} >= 1
-  AND ABS({stock} - {_pos_total("w.cWhCode", "i.cInvCode")}) < 0.0001
-ORDER BY {bins} DESC, w.cWhCode, i.cInvCode;
+  AND st.qty >= 1
+  AND ABS(st.qty - h.qty) < 0.0001
+ORDER BY h.bins DESC, w.cWhCode, i.cInvCode;
 """
 
 

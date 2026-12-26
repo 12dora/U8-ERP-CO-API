@@ -134,7 +134,7 @@ class ReportTimingTests(unittest.TestCase):
         self.assertIn("| 旧 | PASS | ok |  |", text)
         self.assertIn("## 耗时", text)
         self.assertIn("总计（各阶段相加）：285.0 秒", text)
-        self.assertIn("编译部署 5.0 秒", text)
+        self.assertIn("挑单、编译部署、快照指纹 5.0 秒", text)
         self.assertIn("用例合计：20 条，190.0 秒", text)
         self.assertIn("### 最慢的 15 条用例", text)
         self.assertIn("| 用例19 | sale-19 | 19.0 秒 |", text)
@@ -185,6 +185,10 @@ def _tree(root: Path, newline: str, extra: str = "", sql: str = "") -> None:
     (root / "co" / "SafePath.ps1").write_text(
         f"# safe{newline}", encoding="utf-8", newline=""
     )
+    (root / "co" / "Version.ps1").write_text(
+        f"# version{newline}", encoding="utf-8", newline=""
+    )
+    (root / "VERSION").write_text(f"0.2.0{newline}", encoding="utf-8", newline="")
 
 
 class SourceHashTests(unittest.TestCase):

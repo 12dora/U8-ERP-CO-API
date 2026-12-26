@@ -4,7 +4,7 @@ shelf-out-made：材料出库（蓝字、退料）、其他出库、红字采购
   按结存带；修改里换入保质期存货并新增行；同一批号两组日期时要求指明。
 shelf-position-adjust-made：货位仓库备料后其他出库与货位调整单带货位结存的日期。
 shelf-sale-gen-made：参照发货单生成销售出库时指定批号，行上日期取结存。
-shelf-po-add-made：参照采购订单的采购入库修改里新增保质期存货行（日期必填，保质期取档案）。
+shelf-po-add-made：参照采购订单的采购入库修改里新增保质期存货行（日期必填，保质期取档案）；到货单、采购订单生成入库时给批号和日期。
 步骤 kind 为 "custom"，sql_name 是操作名（SHELF_OPS 并入 ops_run）。
 """
 
@@ -12,17 +12,25 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from co.e2e.casespec import shelf_docs
+from co.e2e.casespec import shelf_docs, shelf_more, shelf_received
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.made_inv import ARC_CREATE, ARC_DELETE, Made, made_guard
 from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.stock_plus import _Run
 
+def _po_add(run: _Run, made: Made) -> tuple[str, str]:
+    status, note = shelf_more.po_add(run, made)
+    if status != "PASS":
+        return status, note
+    return status, note + "；" + shelf_received.received(run, made)
+
+
 _BODIES: dict[str, Callable[[_Run, Made], tuple[str, str]]] = {
     "shelf-out-made": shelf_docs.out_docs,
     "shelf-position-adjust-made": shelf_docs.position_adjust,
     "shelf-sale-gen-made": shelf_docs.sale_generate,
-    "shelf-po-add-made": shelf_docs.po_add,
+    "shelf-po-add-made": _po_add,
+    "shelf-opening-made": shelf_more.opening,
 }
 
 
@@ -43,13 +51,15 @@ _TITLES = {
     "shelf-out-made": "保质期存货的材料出库、其他出库、红字采购入库与换存货、新增行按结存带日期",
     "shelf-position-adjust-made": "保质期存货的货位出库与货位调整按货位结存带日期",
     "shelf-sale-gen-made": "保质期存货参照发货单生成销售出库时指定批号，日期取结存",
-    "shelf-po-add-made": "参照采购订单的采购入库修改新增保质期存货行",
+    "shelf-po-add-made": "参照采购订单的采购入库修改新增保质期存货行；红字入库修改新增退货行换批号；生成入库时给批号日期",
+    "shelf-opening-made": "保质期存货的期初结存单不给保质期和单位时取存货档案",
 }
 _WRITES = {
     "shelf-out-made": ("other_in", "material_out", "other_out", "purchase_in", "sale_out", "transfer"),
     "shelf-position-adjust-made": ("other_in", "other_out", "position_adjust"),
     "shelf-sale-gen-made": ("other_in", "sale_order", "dispatch", "sale_out"),
-    "shelf-po-add-made": ("purchase_order", "purchase_in"),
+    "shelf-po-add-made": ("purchase_order", "purchase_in", "other_in", "arrival", "purchase_return"),
+    "shelf-opening-made": ("stock_opening",),
 }
 
 

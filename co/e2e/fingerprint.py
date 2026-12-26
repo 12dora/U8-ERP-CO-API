@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
+import re
+
 from co.e2e.settings import conf
+
+TEMP_TABLE = re.compile(r"dbo\.UFTmpTable_\d+_\d+")
+# 某张表指纹出错就是没有核对到它，按还原未证实处理。账套库里只有下列表出错不算，每项写明原因。
+ERROR_ALLOWED = ((TEMP_TABLE, "U8 会话的临时表，列出表清单之后、计算之前可能已被删除"),)
+UNVERIFIED = "指纹出错，未核对"
 
 
 def _signed(value: int) -> int:
@@ -81,13 +88,24 @@ def _cell(table: dict) -> tuple:
     return (table["rows"], table["checksum"], table["error"])
 
 
+def _unverified(database: str, table: str, rows: tuple[dict | None, ...]) -> str:
+    """不在允许名单里的表在任一侧出错时返回错误文本；两侧错误相同也不算核对过。"""
+    error = next((row["error"] for row in rows if row and row["error"]), "")
+    if database == conf().data_db and any(pattern.fullmatch(table) for pattern, _why in ERROR_ALLOWED):
+        return ""
+    return error
+
+
 def _diff_db(name: str, left: dict, right: dict) -> list[str]:
     messages = []
     before = {(row["schema"], row["name"]): row for row in left["tables"]}
     after = {(row["schema"], row["name"]): row for row in right["tables"]}
     for key in sorted(set(before) | set(after)):
         label = f"{name} {key[0]}.{key[1]}"
-        if key not in before:
+        error = _unverified(name, f"{key[0]}.{key[1]}", (before.get(key), after.get(key)))
+        if error:
+            messages.append(f"{label} {UNVERIFIED}: {error}")
+        elif key not in before:
             messages.append(f"{label} 仅出现在测试后")
         elif key not in after:
             messages.append(f"{label} 仅出现在测试前")

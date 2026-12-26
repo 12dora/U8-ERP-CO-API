@@ -13,6 +13,7 @@ _RES = _ROOT / "co/bridge/res"
 _COPIES = {
     "write_operation_vectors.json": "write-operation-vectors.json",
     "write_operation_decisions.json": "write-operation-decisions.json",
+    "write_policy_diff_vectors.json": "write-policy-diff-vectors.json",
 }
 
 

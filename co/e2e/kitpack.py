@@ -42,6 +42,8 @@ _KIT_SPECS: tuple[tuple[str, Callable[[Path, str], list[tuple[Path, str]]]], ...
     ("co/bridge/build.ps1", _single_file),
     ("co/bridge/u8co-bridge.exe.config", _single_file),
     ("co/SafePath.ps1", _single_file),
+    ("co/Version.ps1", _single_file),  # build.ps1 经它读 VERSION，写进程序的版本属性
+    ("VERSION", _single_file),
 )
 KIT_ROOTS: tuple[str, ...] = tuple(rel for rel, _ in _KIT_SPECS)
 

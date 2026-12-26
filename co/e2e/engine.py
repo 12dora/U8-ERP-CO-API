@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import signal
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from typing import Any
 
 from co.e2e.bridge_job import deploy_service
@@ -64,8 +66,9 @@ def _prep(ctx: Run) -> None:
     if not ctx.dry_run:
         ctx.git_sha = git_sha()
     do_preflight(ctx)
-    do_fingerprint(ctx, "before")
     if ctx.dry_run:
+        # 试运行不建快照，只给在线库取一份指纹。
+        do_fingerprint(ctx, "before")
         return
     _cred_ready()
     capture_msgcenter(ctx, "open")
@@ -73,8 +76,16 @@ def _prep(ctx: Run) -> None:
 
     write_both_markers(ctx, "run")
     arm_snapshot(ctx)
-    do_fingerprint(ctx, "snapshot")
-    do_pick(ctx)
+
+
+@contextmanager
+def _snapshot_proof(ctx: Run) -> Iterator[None]:
+    # 快照指纹读的是不再变化的数据库快照，可以和挑单、部署同时做。离开代码块前一定等它结束（还原在此之后），
+    # 失败在这里抛出，用例不会开跑。
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(do_fingerprint, ctx, "snapshot")
+        yield
+    future.result()
 
 
 def sequence(ctx: Run) -> None:
@@ -83,7 +94,9 @@ def sequence(ctx: Run) -> None:
         _prep(ctx)
     if ctx.dry_run:
         return
-    with phase(ctx, "deploy"):
+    # 阶段在外层：等快照指纹的时间记在本阶段里。
+    with phase(ctx, "deploy"), _snapshot_proof(ctx):
+        do_pick(ctx)
         deploy_service(ctx)
     with phase(ctx, "cases"):
         run_suite(ctx, local_day(), local_stamp(), utc_stamp())
@@ -105,7 +118,7 @@ def _wind_down(ctx: Run) -> None:
         cleanup(ctx)
     except Exception as exc:
         _fail_soft(ctx, "清理中断: ", exc)
-    if ctx.before is not None and not ctx.dry_run and ctx.snapshots_made:
+    if not ctx.dry_run and ctx.snapshots_made:
         try:
             do_fingerprint(ctx, "post")
         except Exception:
