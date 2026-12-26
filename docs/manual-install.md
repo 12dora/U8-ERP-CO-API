@@ -110,7 +110,7 @@ $CLI login-check --base-url http://192.0.2.10:18089/u8co --acc 801 --year 2026 -
 
 - `summary`：`ok` 或 `mismatch:<n>`（n 为不通过的功能个数）。
 - `counts`：各状态的行数。
-- `features`：按功能（`login`、`sa`、`pu`、`st`、`arap`、`gl-write`、`arc-write`、`wf`、`mo` 等）给出 `status`、受影响的 `routes`，以及不通过或带提示的行（`progid`、`member`、`status`、`detail`、`note`）。
+- `features`：按功能（`login`、`sa`、`pu`、`st`、`arap`、`gl-write`、`arc-write`、`wf`、`mo` 等）给出名称 `title`、`status`、受影响的 `routes`，以及不通过或带提示的行（`progid`、`member`、`status`、`detail`、`note`）。
 
 | 状态 | 含义 |
 | --- | --- |
@@ -138,7 +138,7 @@ $CLI login-check --base-url http://192.0.2.10:18089/u8co --acc 801 --year 2026 -
 带幂等键的写请求会在台账库（缺省 `U8CoLedger`，与账套库同一个 SQL Server 实例）记一行。安装时三选一：
 
 - 缺省：不用做任何事，桥第一次用到时建库建表。U8 登录给出的连接没有 `CREATE DATABASE` 权限时，由 DBA 先建库。
-- 用了 `sql.json`：由 DBA 先执行 [配置参考](configuration.md#idem-ledger) 中的建库脚本并授权。
+- 用了 `sql.json`：由 DBA 先执行 `u8co-bridge.exe --database script` 生成的脚本（见 [sql.json](configuration.md#sql-json)），其中包括建库和授权。
 - 不用台账：在 `config.json` 写 `"idemLedger": ""` 后重启服务。
 
 台账库不可用时，带幂等键的写请求返回 503 `ledger_unavailable`、不执行，其他请求不受影响。

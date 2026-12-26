@@ -2,7 +2,7 @@
 
 在 Linux 主机上用 Docker 启动 API 服务（和可选的单据事件服务）。桥装在 U8 应用服务器上（[Windows 安装](windows.md#split)），`u8co-api setup` 生成部署目录并核对连通，之后只用 `docker compose`。
 
-需要：Docker 和 Docker Compose 插件；本机能访问桥的端口（缺省 18089）。下文 `<所有者>` 是发布镜像的 GitHub 所有者（小写），`<版本>` 是发布版本号。地址和账套是占位。
+需要：Docker 和 Docker Compose 插件（2.20.2 或更高版本，生成的 `compose.yml` 用到了 `depends_on` 的 `required: false`）；本机能访问桥的端口（缺省 18089）。下文 `<所有者>` 是发布镜像的 GitHub 所有者（小写），`<版本>` 是发布版本号。地址和账套是占位。
 
 ## 1. 导出连接文件
 
@@ -53,6 +53,7 @@ docker run --rm -i --user 0 -v "$PWD/u8co:/setup" ghcr.io/<所有者>/u8-erp-co-
 | `--listen` | 监听地址，如 `0.0.0.0:8080` |
 | `--key-name`、`--key-permissions`、`--no-key` | 第一把调用方密钥 |
 | `--events`、`--events-operator`、`--events-password-file` | 单据事件服务（第 5 节） |
+| `--events-push-url` | 事件用 HTTP 推送到这个地址，不用 Redis（第 5 节） |
 | `--login-test 801:op001`、`--password-file` | 登录测试。会真正登录 U8，口令不保存 |
 | `--image-prefix`、`--image-version` | 从源码自行构建的镜像 |
 | `--allow-simulated` | 开发用：允许桥地址指向[模拟桥](development.md)。缺省拒绝 |
@@ -69,7 +70,7 @@ docker run --rm -i --user 0 -v "$PWD/u8co:/setup" ghcr.io/<所有者>/u8-erp-co-
 | `keys/` | 调用方密钥文件 |
 | `config/` | 可选文件（信任配置、写入策略等），`.env` 里写 `/config/...` 路径。归服务账户，其他账户只读 |
 | `data/` | 调用统计、按日审计文件（`.env` 里写 `/data/...` 路径） |
-| `events/` | 事件服务的配置和操作员凭证 |
+| `events/` | 事件服务的配置、操作员凭证和推送验签密钥 |
 
 再次运行 `setup` 不带参数时不改任何设置；带参数时只改对应的项，`.env` 里的其他行和 `events/config.json` 的其他设置保留。`.env` 里 `setup` 管理的项如果写法在 Compose、systemd 和 shell 里读出来不一样（值里有空格而没加引号、带行尾注释），会改成加引号的写法，注释移到上一行；同名的行以最后一行为准。去掉账套时，只读例外和分流桥路由里还有它会被拒绝，先改那两处。
 
@@ -115,13 +116,38 @@ curl -s http://127.0.0.1:8080/healthz
 ```bash
 docker run --rm -it --user 0 -v "$PWD/u8co:/setup" ghcr.io/<所有者>/u8-erp-co-api:<版本> setup \
   --events --events-operator 801:op001
+cd u8co
 docker compose up -d
 docker compose exec u8co-events u8co-events status
 ```
 
-- 生成 `events/config.json` 和操作员凭证文件（含口令，只有服务账户能读），`.env` 里加 `COMPOSE_PROFILES=events`。
+- 生成 `events/config.json` 和操作员凭证文件（含口令，只有服务账户能读），`.env` 里加 `COMPOSE_PROFILES=events,events-redis`。
 - 同时启动 Redis。Redis 不映射端口：消费方加入 Compose 网络 `<目录名>_events`，或在 `compose.yml` 里改成只绑本机。
 - 单据类型、数据源、轮询间隔在 `events/config.json` 里改，见 [单据事件](events.md)。
+
+### HTTP 推送（不用 Redis）
+
+事件服务可以把每个事件直接 POST 到一个地址，请求格式和接收方的写法见 [单据事件](events.md)。
+
+需要高于 0.2.0 的镜像，旧版事件服务不认这项配置。已有部署先按[升级](#8-升级与备份)换到新版本：`setup` 不改 `.env` 里已有的 `U8CO_VERSION`。
+
+```bash
+docker run --rm -it --user 0 -v "$PWD/u8co:/setup" ghcr.io/<所有者>/u8-erp-co-api:<版本> setup \
+  --events-push-url https://app.example.com/u8co/events --events-operator 801:op001
+cd u8co
+docker compose up -d
+docker compose restart u8co-events
+docker compose exec u8co-events u8co-events push-test
+```
+
+- `--events-push-url` 包含 `--events`。交互运行 `setup --events` 时会问推送地址，回车为 Redis（已在推送时为保持现有地址）。
+- 地址是 `http://` 或 `https://`，带主机名，只用 ASCII 字符，不带账号口令和锚点。容器里的 `127.0.0.1` 是容器自己。明文 `http://` 时单据内容在网络上不加密。`events/config.json` 本机其他账户可读，不要把口令或令牌放进地址，接收方用签名核对来源。
+- `setup` 在 `events/config.json` 里写 `publisher.kind`、`push.url`、`push.secret_file`，删掉 `publisher.batch`，`.env` 的 `COMPOSE_PROFILES` 只要 `events`（自己另加的 profile 保留）。
+- 验签密钥生成在 `events/push.secret`（只有服务账户能读），已有时保留原值。`setup` 不显示它：在部署目录里用 `sudo cat events/push.secret` 取出交给接收方。
+- `setup --check` 核对地址写法和密钥文件，不发请求；`push-test` 发一条测试事件。
+- 从 Redis 改过来时，原来的 Redis 容器不会自行停止：`docker compose --profile events-redis rm -sf redis`。数据卷 `redis-data` 保留。
+- 0.2.0 生成的 `compose.yml` 照常可用，只是 Redis 仍会一起启动；不需要时删掉其中的 `redis` 服务、`redis-data` 卷和事件服务的 `depends_on`。
+- 改回 Redis 改两处：`events/config.json` 的 `publisher.kind` 改为 `redis`，`.env` 的 `COMPOSE_PROFILES` 改为 `events,events-redis`；然后 `docker compose up -d && docker compose restart u8co-events`。直接部署没有第二处，但要确认 `redis.url` 指向实际的 Redis。
 
 ## 6. 离线安装
 
@@ -131,7 +157,7 @@ docker compose exec u8co-events u8co-events status
 docker load -i u8-erp-co-images-<版本>-linux-amd64.tar.gz
 ```
 
-之后同第 2 节。事件服务另需 `redis:7-alpine`，它不在包里：在能联网的计算机上 `docker pull` 后 `docker save` 传过来。
+之后同第 2 节。事件服务用 Redis 时另需 `redis:7-alpine`（HTTP 推送不需要），它不在包里：在能联网的计算机上 `docker pull` 后 `docker save` 传过来。
 
 ## 7. 不用 Docker
 

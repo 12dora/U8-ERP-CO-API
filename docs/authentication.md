@@ -183,7 +183,7 @@ u8co-api keys rotate 0123456789abcdef --old-valid-hours 24
 | `accounts_claim` | 无 | 设置后令牌只能使用该声明中列出的账套，再与 `U8CO_ACCOUNTS` 取交集。见下文「账套限制」 |
 | `accounts` | 无 | 该信任项的静态账套上限。见下文「账套限制」 |
 | `perm_evaluate` | `false` | 设为 JSON `true` 才能调用 `/v1/co/perm/evaluate`、`/v1/co/perm/check_operations`。见下文「专项权限」 |
-| `stats` | `false` | 设为 JSON `true` 才能调用 `/v1/co/stats/*`。见下文「专项权限」 |
+| `stats` | `false` | 设为 JSON `true` 才能调用 `/v1/co/stats/*` 和读取 `GET /metrics`。见下文「专项权限」 |
 | `account_ops` | `false` | 设为 JSON `true` 才能调用 `/v1/co/accounts/*`。见下文「专项权限」 |
 | `on_behalf_header` | `false` | 设为 JSON `true` 表示这是代人调用的机器调用方。见下文「代人调用」 |
 | `operators` | 无 | 限定该调用方能用的 U8 登录操作员。见下文「操作员限制」 |
@@ -223,7 +223,7 @@ u8co-api keys rotate 0123456789abcdef --old-valid-hours 24
 - 令牌还须有读或写权限；令牌中的声明不能打开它们。读、写、经营管理、调用统计权限均不能代替 `account_ops`。
 - `perm_evaluate`：查询其他操作员的权限、检查写入操作所需的权限，只授予专门的系统后台调用方。
 - 桥一侧 `perm/evaluate` 另须把调用操作员列入 `permEvaluateOperators`，`perm/check_operations` 另须开启 `permCheckOperations`。
-- `stats`：见[调用统计](configuration.md#调用统计)。能看到全部调用方和账套的调用计数，只授予运维用的调用方。
+- `stats`：见[调用统计](configuration.md#调用统计)。能看到全部调用方和账套的调用计数，只授予运维用的调用方。同一权限可读取[监控指标](configuration.md#metrics)。
 - `account_ops`：测试账套维护，见 [测试账套维护](guide/accounts.md)。
 
 代人调用（`on_behalf_header`）：审计的终端用户取 `U8CO_USER_HEADER` 头中的 UUID，令牌自身的 `sub` 另记在审计的 `sub` 字段。不设置时令牌有 `sub` 即以 `sub` 为终端用户，该头被忽略。

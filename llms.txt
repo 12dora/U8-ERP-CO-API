@@ -39,7 +39,7 @@
 - [单据通用规则](docs/guide/vouchers.md): 读取、列表、新增、修改、删除、审核、关闭、生单的通用规则
 - 支持总览：站点页面 `guide/matrix.html`（生成页，仓库里没有源文件）：每种单据、档案支持的操作，链接到接口卡片
 - [已知限制](docs/limitations.md): 功能范围、写入分级与风险、一致性、预演、安全，与 U8 官方接口的覆盖对照
-- [单据事件](docs/events.md): 单据、票据、应收应付处理、总账凭证和基础档案的变化推送到 Redis Streams
+- [单据事件](docs/events.md): 单据、票据、应收应付处理、总账凭证和基础档案的变化写入 Redis Streams 或以 HTTP 推送
 
 ## 接口目录（docs/ref/，每个操作一张卡片）
 
@@ -67,6 +67,7 @@
 - [U8 行为说明](docs/u8-notes.md): 业务组件的调用方式、事务行为和已知差异
 - [开发](docs/development.md): 开发命令、模拟桥、修改 API 和桥、从 fork 构建
 - [测试](docs/testing.md)
+- [大量查询与只读副本](docs/heavy-reads.md)
 - [常见问题](docs/faq.md)
 - [贡献指南](CONTRIBUTING.md)
 - [安全](SECURITY.md)

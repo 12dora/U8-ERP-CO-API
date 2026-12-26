@@ -564,7 +564,7 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 
 - 到货单、采购发票参照生单时，自定义项、表头备注、行备注由调用方写进 DOM，组件不从来源单据带出；已有的参照单据里这些列与来源相同，桥照此复制。部门、业务员、采购类型、付款条件、发运方式、开票单位的编码由 `VoucherSave2` 核对（「业务员录入不正确，请检查！」等）。
 - 参照到货单、采购订单生成采购入库时，保质期存货的行没有批号或生产、失效日期，`USERPCO.VoucherCO.Insert` 拒绝（「有保质期管理，请输入失效日期」「有批次管理，请输入批号」）；来源行没有时由请求写到入库行上即可保存（实测）。
-- 采购管理没有启用日期的账套（`AccInformation` 的 `PU` / `dPUStartDate` 为空）：订单、到货、退货、入库都能保存，采购发票的 `VoucherSave2` 报「类型不匹配」。同一写法在有启用日期的账套上正常；`Info_PU` 读取这个日期，补上日期后是否恢复没有验证。
+- 采购管理没有启用日期的账套（`AccInformation` 的 `PU` / `dPUStartDate` 为空）：订单、到货、退货、入库都能保存，采购发票的 `VoucherSave2` 报「类型不匹配」。同一写法在有启用日期的账套上正常。`Info_PU` 读取这个日期，补上后不再报「类型不匹配」；采购期初未记账（`GL_mend` 第 0 期 `bflag_PU` 为 0）时接着回「系统尚未做期初记账或单据所在会计月已经结账」。接口在调用组件前回 409。已实测。
 - 用视图 `where 1=2` 做采购发票的空白 DOM，`VoucherSave2` 报「类型不匹配」；单据键写错报「列前缀 '' 无效」。
 - U8 有时在 `VoucherSave2` 里自行提交事务（本连接 `@@TRANCOUNT` 回到 0）。回写核对要放在提交之前，并处理这种情况（见 `architecture.md`）。
 - 采购订单模板号 `ivtid` 用 `GetDefaultVTID(conn, "88")` 取。
@@ -831,7 +831,7 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 - `USERPCO.VoucherCO.Insert` 不收序列号（参数里只有表头、表体、货位三个 DOM）。不录序列号也能保存；审核时 U8 拒绝「存货[..]的序列号录入个数不等于数量！」。
 - 录入：`UFSTSNCO.clsUFSTSNCO`。`Init(login, cn, err)`（by-ref `{0,1,2}`）后，`Load(cn, 短码, domSN, domSNHead, err, domH, domB, bAddew=true)`（by-ref `{0..7}`；短码与 VoucherCO 相同，如 `08`、`12`）按表体每行数量给出 `editprop=A` 的空行（只给序列号管理的存货，仓库、货位、批次已带好）；表头、表体 DOM 取 U8 的视图 `V_ST_SNRdrecord<短码>` / `V_ST_SNRdrecords<短码>`（材料出库表体 `V_ST_SNRdreCords_MA`，调拨 `V_ST_SNTransVouch` / `V_ST_SNTransVouchs`）。U8 新加的 `z:row` 不带命名空间，XPath 选不到，取 `xml` 重新 `loadXML` 后再填 `cinvsn`。然后 `Save(cn, 短码, 操作, domH, domB, domSN, err, bSelfTran=false)`（by-ref `{0..7}`），在调用方事务里写明细和状态，回滚即撤销；操作串（`add`、`A` 等）不影响结果，按 `editprop` 处理。入库的序列号已在库或已录入、出库的序列号不在库时 `Save` 返回 false，`err` 为「存货[..]序列号[..]不符合当前单据约束条件…该序列号目前状态处于…，当前操作需要处于以下状态：…」。
 - 对照：`USERPCO.SNCO`（`IniLogin` 后）的 `Update("08", domSN, err, "add", cn)` 传同样的序列号 DOM 返回 false、`err` 为空、什么也没写（`List` 传 DOM 可以读），所以录入用 `UFSTSNCO`。
-- 删除：单据有序列号明细时，`VoucherCO.Delete` 以 `bList=false` 调用在服务进程里弹模态界面卡死（同货位）；`bList=true` 返回 false（`msg` 是缺货提示 DOM）。正确做法：同一事务里先 `UFSTSNCO.clsUFSTSNCO.Save_Batch(cn, 短码, "del", "<单据主键>", ufts, err, bSelfTran=false)`（by-ref `{0..6}`，返回 true，明细删掉、状态退回），再照常 `Delete(bList=false)`。`Save_Batch` 的操作串只有 `del` 有效（`delete`、`Delete`、`D` 都返回 false）；以 `editprop=D` 的行调 `Save` 返回 false、不删除。
+- 删除：单据有序列号明细时，`VoucherCO.Delete` 以 `bList=false` 调用在服务进程里弹模态界面卡死（同货位）；`bList=true` 返回 false（`msg` 是缺货提示 DOM）。正确做法：同一事务里先 `UFSTSNCO.clsUFSTSNCO.Save_Batch(cn, 短码, "del", "<单据主键>", ufts, err, bSelfTran=false)`（by-ref `{0..6}`，返回 true，明细删掉、状态退回），再照常 `Delete(bList=false)`。同一行既有序列号又有货位时次序是 `Save_Batch("del")` → `ClearPosition` → `Delete(bList=true)`，三步在同一事务里；先 `ClearPosition` 会被拒绝「存货..已经指定序列号! 不能清除货位!」。其他入库、其他出库、材料出库、采购入库、产成品入库、销售出库都已实测；清掉序列号之后 `ClearPosition` 被拒（货位结存不足）时回滚，序列号、货位和单据都不变。`Save_Batch` 的操作串只有 `del` 有效（`delete`、`Delete`、`D` 都返回 false）；以 `editprop=D` 的行调 `Save` 返回 false、不删除。
 - 红字：`GetsVouchtypeFromBaseType(cn, domH, domB, 短码)`（by-ref `{0..3}`）按表体数量的正负给出序列号单据类型，数量为负的 `01`、`11` 返回 `01R`、`11R`。`Load`、`Save`、`Save_Batch` 仍传基础短码，组件自己换算；`Load(bAddew=true)` 按数量绝对值给空行。实测状态：红字采购入库 2 → 3，审核 4；红字材料出库 4 → 1，审核 2；弃审、删除逐步退回。
 - 参照生成的采购入库、调拨单在 `Insert` 之后同样这样写，来源累计数不受影响。
 - 仓库「序列号管理」（`Warehouse.bControlSerial`）没打开时，`Save` 只写明细，不建 `ST_SNState`，也不检查是否在库。
@@ -884,7 +884,7 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 - 一轮里有的行正数、有的行负数时，U8 生成一张同时有正负数行的材料出库单，可以审核，累计数量各自增减。
 - `Update("11")` 可以改这种材料出库单的数量、删它的行，但不回写 `iSumActiQuantity`；U8 帮助也写明不能在材料出库单里修改。只改备注、货位、序列号没有影响。
 - `UnVerify("39")` 删除本单全部未审核的材料出库单，不退回 `iSumActiQuantity`；同一事务里再把本次数量改成 0、`VouchCheck`，才回到领料前。有一张已审核就拒绝。
-- `Delete("39")` 连同全部未审核的材料出库单删除，占用的可用量、货位存量、子件已领数量都退回。材料出库单上有货位、序列号时要先清掉（`ClearPosition`、`Save_Batch` 的 `del`）。
+- `Delete("39")` 连同全部未审核的材料出库单删除，占用的可用量、货位存量、子件已领数量都退回。材料出库单上有序列号、货位时要先清掉（先 `Save_Batch` 的 `del`，再 `ClearPosition`）。
 - 材料出库单的日期是登录日期，不是 `PlanDate`；期间已结账时 `Verify` 报「单据日期所在月份已经结账，请重新输入日期」。限额领料单自己的 `PlanDate` 不受结账限制。
 - 限额按累计数量判断：`ST.bOverMatchOut` 关闭报「不允许超限额领料」，打开时按存货的 `fOutExcess`，没有设置报「不允许超限额上限领料」。现存量在材料出库单审核时才查。
 - 组件不拒绝、由桥拒绝的：同一轮重复分单、关闭后分单、材料出库单未审核就结束本轮、退料超过已领数量（累计会变成负数）。

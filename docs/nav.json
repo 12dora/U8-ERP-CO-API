@@ -506,6 +506,10 @@
      "title": "U8 行为说明"
     },
     {
+     "path": "heavy-reads.md",
+     "title": "大量查询与只读副本"
+    },
+    {
      "path": "faq.md",
      "title": "常见问题"
     }

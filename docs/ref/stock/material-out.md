@@ -345,7 +345,7 @@ type: material_out
 - 参照领料申请单走 `USERPCO.Insert("11")`：表头 `csource=领料申请单`、`cbuscode` 为申请单号；所有行来自同一生产订单行时另写 `cmpocode`、`iproorderid`、`cpspcode`、`imquantity`。
 - 表体 `imaids` 是申请单行 `AutoID`，`corufts` 是申请单表头 `ufts`；`applydid` / `applycode` 属于补料申请，不写。申请单行带子件时另写 `impoids` 等订单关联。
 - U8 回写 `MaterialAppVouchs.fOutQuantity`（子件行另回写 `mom_moallocate.IssQty`），删除时退回；接口核对回写与新行的 `iMaIDs`。
-- 参照限额领料单在一个事务里依次调用 `USERPCO` 的 `VouchCheck("39")`（需要结束上一轮时）、`Update("39")`（状态 `OUTQUANTITY`）、`Verify("39")`（分单）；撤回先清掉材料出库单的货位和序列号，再依次是 `UnVerify("39")`、本次数量改 0 的 `Update`、`VouchCheck`。接口核对 `rdrecords11.iTrIds` 对应的数量、仓库与 `MatchVouchs.iSumActiQuantity`。
+- 参照限额领料单在一个事务里依次调用 `USERPCO` 的 `VouchCheck("39")`（需要结束上一轮时）、`Update("39")`（状态 `OUTQUANTITY`）、`Verify("39")`（分单）；撤回先清掉材料出库单的序列号和货位，再依次是 `UnVerify("39")`、本次数量改 0 的 `Update`、`VouchCheck`。接口核对 `rdrecords11.iTrIds` 对应的数量、仓库与 `MatchVouchs.iSumActiQuantity`。
 - 材料出库单删除另持 `new:material_out` 锁，与生单串行。
 
 **序列号**

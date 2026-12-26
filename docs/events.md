@@ -1,6 +1,6 @@
 # 单据事件
 
-`events/`（`u8co-events`，Python 3.12 以上）是一个独立的小服务：定时轮询桥的只读列表，和上一轮的状态对比，把变化写成事件，发到 Redis Streams。下游程序订阅 stream 就能知道 U8 里哪些单据变了，不用自己轮询，也不用在 U8 里装插件。
+`events/`（`u8co-events`，Python 3.12 以上）是一个独立的小服务：定时轮询桥的只读列表，和上一轮的状态对比，把变化写成事件，发到 Redis Streams，或用 HTTP 逐个推送到你的接收地址（[§7](#7-http-推送)，不需要 Redis）。下游程序订阅 stream 或接收推送，就能知道 U8 里哪些单据变了，不用自己轮询，也不用在 U8 里装插件。
 
 能订阅的数据源（`accounts[].sources`，缺省只开 `vouchers`）：
 
@@ -13,11 +13,11 @@
 | `archives` | `archive:<档案>` | `archives/list` | 基础档案的新增、修改、停用、启用、删除 |
 | `stock` | `current_stock` | `stock/current` | 现存量行的新增、数量变化、删除，见 §2「现存量」 |
 
-所有数据源进同一个 stream（`<stream_prefix><账套>`），按 `type` 区分；投递语义（§1）、出箱、健康检查都相同。
+所有数据源走同一个发布目标（Redis 时是同一个 stream `<stream_prefix><账套>`），按 `type` 区分；投递语义（§1）、出箱、健康检查都相同。
 
 ```
 桥的只读路由 --HTTP，签名--> u8co-events --XADD--> Redis Streams（u8co:events:<账套>）--XREADGROUP--> 你的程序
-                                   |
+                                   |    \--HTTP POST，签名--> 你的接收地址（publisher.kind=http）
                                    +-- SQLite 状态库（水位、快照、出箱）
 ```
 
@@ -28,15 +28,15 @@
 ## 1. 投递语义
 
 - **至少一次。** 同一个事件可能收到不止一次（服务在发出后、记账前断电或重启时会重发）。消费方**必须按 `event_id` 去重**。
-- **断电不丢。** 事件先和水位、快照一起在一个 SQLite 事务里写进出箱（WAL、`synchronous=FULL`，提交即落盘），之后才发 Redis；Redis 确认落盘后才从出箱删掉。任何时刻断电，重启后没发完的会重发，还没轮询到的会从已提交的水位接着轮询。
+- **断电不丢。** 事件先和水位、快照一起在一个 SQLite 事务里写进出箱（WAL、`synchronous=FULL`，提交即落盘），之后才发出；对方确认（Redis 落盘，或 HTTP 接收方应答 `2xx`）后才从出箱删掉。任何时刻断电，重启后没发完的会重发，还没轮询到的会从已提交的水位接着轮询。
 - **`event_id` 是确定的。** `sha256("账套|type|id|kind|ufts")` 的十六进制（`workflow` 也一样，`kind` 就是 `workflow`）；删除事件是 `sha256("账套|type|id|deleted|最后一次看到的 ufts")`。
   - 同一次变化无论重发几次、服务重启几次，`event_id` 都一样。
-- **顺序。** 只保证同一张单据（同一账套、`type`、`id`）的事件按发生顺序进同一个 stream。不同单据之间、不同 `type` 之间没有全局顺序。
+- **顺序。** 只保证同一张单据（同一账套、`type`、`id`）的事件按发生顺序进同一个 stream（HTTP 推送时按发生顺序发送）。不同单据之间、不同 `type` 之间没有全局顺序。
 - **延迟。** 轮询间隔（缺省 30 秒）加一次列表调用。删除靠定期全量扫描发现（缺省 30 分钟一次），所以 `deleted` 最多晚一个扫描周期。
 
 ### Redis 必须配置成断电不丢
 
-服务启动时用 `CONFIG GET` 核对 Redis，不合格就拒绝启动：
+本小节只适用于 `publisher.kind=redis`（缺省）。服务启动时用 `CONFIG GET` 核对 Redis，不合格就拒绝启动：
 
 | 配置 | 要求 |
 | --- | --- |
@@ -108,6 +108,8 @@ Redis 客户端关闭了自动重试：重连后在新连接上单独补发的 `
 桥返回的列表行不带这两个键时（桥的版本早于事件服务）不对比、不发 `workflow`；请先升级桥，再升级事件服务。
 
 ### 字段
+
+HTTP 推送时请求正文就是下面的 `payload`，请求头见 [§7](#7-http-推送)。Redis 发布时：
 
 stream：`<stream_prefix><账套>`，缺省 `u8co:events:999`。每条消息的字段：
 
@@ -385,6 +387,8 @@ rowversion 看不到删除（行已经没了）。服务每隔 `delete_scan_minu
 
 ## 3. 消费示例
 
+本节是 Redis Streams 的消费方式，HTTP 推送的接收方示例见 [§7](#7-http-推送)。
+
 用消费组读，处理完再 `XACK`；按 `event_id` 去重（示例用 Redis 集合，保留 7 天）。消费方崩溃后，未 `XACK` 的消息还在该消费者的待处理列表里，重启后先读 `0` 把它们处理完。
 
 ```python
@@ -434,7 +438,7 @@ redis-cli XINFO GROUPS u8co:events:999
 
 ### Docker Compose
 
-与 API 服务一起部署时用 `u8co-api setup --events` 生成配置和 compose 文件（[Linux 部署](linux.md#5-单据事件服务)）。下面是单独部署事件服务的步骤。
+与 API 服务一起部署时用 `u8co-api setup --events` 生成配置和 compose 文件，改用 HTTP 推送时加 `--events-push-url <接收地址>`（[Linux 部署](linux.md#5-单据事件服务)）。下面是单独部署事件服务的步骤。
 
 ```bash
 cd events
@@ -450,12 +454,13 @@ docker compose up -d
 docker compose exec u8co-events u8co-events status
 ```
 
-- 镜像以 uid 10001、只读根文件系统运行，状态库在命名卷 `events-state`（`/var/lib/u8co-events`）。**这个卷必须持久**：丢了它，出箱里没发出的事件和上次水位之后的变化都没了；服务发现状态库是空的而 Redis 里已有 stream 时会拒绝启动（退出码 4），见 §6 的「状态库丢失」一条。
+- 镜像以 uid 10001、只读根文件系统运行，状态库在命名卷 `events-state`（`/var/lib/u8co-events`）。**这个卷必须持久**：丢了它，出箱里没发出的事件和上次水位之后的变化都没了；Redis 发布时服务发现状态库是空的而 Redis 里已有 stream 会拒绝启动（退出码 4），见 §6 的「状态库丢失」一条。
 - 样例缺省使用已发布的镜像 `ghcr.io/<所有者>/u8-erp-co-events:<版本>`，在 `.env` 或环境变量里用 `U8CO_IMAGE_OWNER` 给出发布仓库的 GitHub 所有者（小写）。从源码构建时按样例里的注释改用 `build:`，执行 `docker compose up -d --build`。
 - 基础镜像按摘要固定；升级 Python 时用 `docker buildx imagetools inspect python:3.12-slim` 查新摘要改 `events/Dockerfile` 和 `api/Dockerfile`（两处相同）。
 - 构建上下文是仓库根目录（要带上 `co/client`），排除规则在 `events/Dockerfile.dockerignore`。
 - 本机 IP 要写进桥的 `allowedClients`。操作员用一个只有查询权限的 U8 账号即可。
 - 用自己的 Redis 时，按 §1 配好持久化。
+- HTTP 推送不需要 Redis，容器要能访问接收地址（[§7](#7-http-推送)）。
 
 ### 直接运行
 
@@ -464,7 +469,7 @@ cd events
 uv sync --frozen
 export PYTHONPATH=..                                   # 要能 import co.client
 export U8CO_EVENTS_CONFIG=/etc/u8co-events/config.json
-uv run u8co-events check                               # 检查配置、密钥文件权限、状态库、Redis 持久化
+uv run u8co-events check                               # 检查配置、密钥文件权限、状态库和发布目标
 uv run u8co-events run
 ```
 
@@ -474,18 +479,21 @@ uv run u8co-events run
 | --- | --- |
 | `u8co-events run` | 启动轮询和发布，`SIGTERM` / `SIGINT` 停止（Windows 上 Ctrl+C / Ctrl+Break） |
 | `u8co-events run --init` | 状态库为空而 Redis 里已有 stream 时仍然启动（重新回填），效果同配置 `allow_reseed=true` |
-| `u8co-events check` | 只做启动检查（含状态卷是否丢失），不轮询 |
+| `u8co-events check` | 只做启动检查（Redis 发布时含持久化和状态卷是否丢失），不轮询、不推送 |
 | `u8co-events status` | 用只读连接打印每种单据的水位、快照数、延迟、删除扫描、最后错误，以及出箱积压（JSON） |
 | `u8co-events healthcheck` | 请求本机 `/healthz`，健康时退出码 0（镜像的 `HEALTHCHECK` 用它） |
+| `u8co-events push-test` | HTTP 推送：发一个测试事件（[§7](#7-http-推送)） |
 
-退出码：0 正常；1 运行中某个线程异常退出（交给容器重启），或 `status` 读不了状态库；2 配置错误（含 Redis 持久化不合格）；3 启动时连不上 Redis；4 状态库为空而 Redis 里已有 stream，拒绝启动。
+退出码：0 正常；1 运行中某个线程异常退出（交给容器重启），`status` 读不了状态库，或 `push-test` 未送达；2 配置错误（含 Redis 持久化不合格）；3 启动时连不上 Redis；4 状态库为空而 Redis 里已有 stream，拒绝启动。
 
 ### 健康检查
 
-`health.listen`（缺省 `127.0.0.1:8090`，留空关闭）上有两个只读路径，正文相同：
+`health.listen`（缺省 `127.0.0.1:8090`，留空关闭）上有两个只读的状态路径，正文相同：
 
 - `GET /healthz`：健康 200，否则 503。
 - `GET /status`：总是 200。
+
+同一监听上另有 `GET /metrics`（Prometheus 文本格式，指标见[监控指标](configuration.md#metrics)），访问规则与 `/status` 相同。
 
 健康检查用只读连接（`mode=ro`）读状态库，不建库、不写库；状态库不存在时返回 503。只看配置里的（账套, 类型），配置里去掉的类型留下的旧记录不算。
 
@@ -495,7 +503,7 @@ uv run u8co-events run
 
 不健康（`problems`）的情况：
 
-- 轮询或发布线程退出；发布线程超过 5 分钟没有成功一轮（比如 Redis 连不上）；
+- 轮询或发布线程退出；发布线程超过 5 分钟没有成功一轮（比如 Redis 或接收地址连不上）；
 - 出箱首条事件连续发布失败 5 次以上（报出它的 `event_id`，见 §6 的「发不出去的事件」一条）；
 - 某种单据（或数据源类型）超过 max(10 分钟, 10 个轮询周期) 没有成功轮询；
 - 删除扫描失败（`scan_error`），或超过 max(10 分钟, 3 × `delete_scan_minutes`) 没有完成一次扫描；
@@ -534,14 +542,15 @@ JSON 文件，未知键直接报错。路径取 `--config`，其次环境变量 
 | `gl_closed_periods` | 1 | 总账凭证除未结账月份外再比对最近几个已结账月份，0–12 |
 | `backfill_events` | `false` | 首次运行是否为已有单据发 `created`；附加数据源只对状态库全新时就开着的类型生效（见 §2「首次运行」） |
 | `outbox_high_water` | 100000 | 出箱积压达到这个数就暂停轮询（水位不前移，不丢变化），等发布追上 |
-| `redis.url` | `redis://redis:6379/0` | `redis://`、`rediss://` 或 `unix://`；不能带口令（`user:口令@` 或 `?password=` 直接报错） |
+| `redis.url` | `redis://redis:6379/0` | `redis.*` 只用于 `publisher.kind=redis`。`redis://`、`rediss://` 或 `unix://`；不能带口令（`user:口令@` 或 `?password=` 直接报错） |
 | `redis.password_file` | 空 | Redis 口令文件（0600），口令只能放这里 |
 | `redis.stream_prefix` | `u8co:events:` | stream 名 = 前缀 + 账套 |
 | `redis.maxlen` | 1000000 | stream 超过这个长度才裁剪，且只裁所有消费组都已确认的（见 §3） |
 | `redis.allow_nondurable_redis` | `false` | 见 §1 |
-| `publisher.kind` | `redis` | `stdout` 把事件逐行打到标准输出，只用于开发调试 |
-| `publisher.batch` | 100 | 每批发布条数 |
+| `publisher.kind` | `redis` | `redis`：Redis Streams；`http`：[HTTP 推送](#7-http-推送)；`stdout`：逐行打到标准输出，只用于开发调试 |
+| `publisher.batch` | 100 | 每批发布条数。`kind=http` 时固定为 1，不能写 |
 | `publisher.idle_seconds` | 1.0 | 出箱空闲时的检查间隔 |
+| `push.url`、`push.secret_file`、`push.ca_file`、`push.timeout_seconds` | 见 §7 | 只用于 `publisher.kind=http` |
 | `health.listen` | `127.0.0.1:8090` | 健康检查地址，空串关闭 |
 | `allow_reseed` | `false` | 状态库是新的、但 Redis 里该账套的流已存在时，是否允许重新回填（见 §6 的「状态库丢失」一条） |
 
@@ -560,10 +569,10 @@ JSON 对象，权限 0600：
 
 ## 6. 运维
 
-- **积压。** `status` 里 `outbox_size` 持续增长说明 Redis 发不出去，看日志里的「发布失败」。达到 `outbox_high_water` 后轮询暂停，恢复后自动追上。
+- **积压。** `status` 里 `outbox_size` 持续增长说明事件发不出去（Redis 或接收地址），看日志里的「发布失败」。达到 `outbox_high_water` 后轮询暂停，恢复后自动追上。
 - **发不出去的事件。** 事件按出箱顺序发，一条发不出去会挡住后面所有事件。
   - 出箱首条连续失败 3 次后改为一次只发这一条，日志（ERROR）写出它的 `event_id`、账套、类型和单据 ID；连续失败 5 次后健康检查报不健康。
-  - 服务不会自动跳过或丢弃任何事件：查明原因（Redis 报错内容在日志和 `problems` 里）修好后自动继续。
+  - 服务不会自动跳过或丢弃任何事件：查明原因（失败原因在日志和 `problems` 里）修好后自动继续。
 - **某种单据报错。** 看 `status` 的 `last_error`；该类型的水位不前移，其他类型不受影响。
   - 删除扫描的失败单独记在 `scan_error`，增量轮询成功不会清掉它，下一次扫描成功才清；扫描超过 3 倍 `delete_scan_minutes` 没成功，健康检查也会报。
   - `scan_error` 是「主键扫描没有返回任何单据」时看后半句：「仍能读取」或读取出错，查操作员的查询权限和账套；「超过逐张确认上限」，确认该类型单据确实都删了之后，临时调大 `empty_scan_confirm_max`（最大 500）让下一次扫描确认。
@@ -575,7 +584,7 @@ JSON 对象，权限 0600：
   - 还原后单据的 `ufts` 可能与还原前用过的值重复，按 `event_id` 去重的消费方可能把个别事件当成重复，请人工核对该时段。
   - 应收应付处理、总账凭证按自增计数（`ident`）判断还原，之后的事件换指纹（见 §2 对应小节）；没有时间戳的档案按内容比对，不受还原影响。
   - 测试账套恢复备份后，先等一轮轮询（让服务看到还原）再继续测试，否则可能看不到变化。
-- **状态库丢失。** 状态库是新的（没有水位、快照、待发事件），而 Redis 里已经有该账套的流，多半是状态卷丢了：服务拒绝启动（`run` 和 `check` 都是退出码 4）。
+- **状态库丢失。** HTTP 推送见 [§7](#7-http-推送)。Redis 发布时，状态库是新的（没有水位、快照、待发事件），而 Redis 里已经有该账套的流，多半是状态卷丢了：服务拒绝启动（`run` 和 `check` 都是退出码 4）。
   - 直接回填会丢掉上次水位之后的变化和发件箱里没发出的事件。
   - 确认接受后用 `u8co-events run --init`（或设 `allow_reseed=true`）启动一次，回填完成后去掉。
 - **换年度重置。** 改凭证文件的 `year` 时：停服务，执行下面的语句（账套号按实际替换，状态库路径同 `state_path`），改 `year`，再启动。
@@ -633,3 +642,243 @@ JSON 对象，权限 0600：
   - 现存量：一次增量（只读变过的行，按页）；删除扫描整表读一遍。
   - 基础档案：有时间戳的档案每种每轮一次 `archives/list`（缺省 32 种即 32 次）；没有时间戳的按删除扫描的节奏整表读。
   大账套开 `arap_process`、`gl` 前先在测试账套上看一轮的耗时，必要时调大 `poll_interval_seconds`。
+
+## 7. HTTP 推送
+
+`publisher.kind` 设为 `http` 时，事件服务把每个事件用一次 `POST` 发到你的接收地址，不需要 Redis。请求按 [Standard Webhooks](https://www.standardwebhooks.com/)（对称签名 `v1`）签名，接收方可以用它的现成库，也可以按下面的示例自己验签。
+
+轮询、事件内容、`event_id`、出箱和投递语义（§1）与 Redis 发布相同：至少一次，按出箱顺序逐个发送。
+
+### 配置
+
+```json
+{
+  "publisher": {"kind": "http"},
+  "push": {
+    "url": "https://receiver.example.com/u8co-events",
+    "secret_file": "/run/secrets/u8co_push_secret",
+    "ca_file": "",
+    "timeout_seconds": 10
+  }
+}
+```
+
+| 键 | 缺省 | 说明 |
+| --- | --- | --- |
+| `push.url` | 必填 | 接收地址，`http` 或 `https`，可以带路径和查询串；只用 ASCII 字符，不能带账号口令和片段。一个服务只有一个地址；要发给多个接收方时在自己这边分发，或改用 Redis |
+| `push.secret_file` | 必填 | 签名密钥文件，权限要求同桥密钥文件（0600 或 0400）。内容是 `whsec_` 加 24 到 64 个随机字节的 base64 |
+| `push.ca_file` | 空 | 私有证书机构的 PEM 文件。给出时只信任其中的根证书，空串用系统的根证书 |
+| `push.timeout_seconds` | 10 | 连接和每次收发的超时，1–60 |
+
+- `publisher.batch` 不能与 `kind=http` 同时写：固定每次一个事件，成功一个记一个。
+- `redis` 节用不到。
+- `https` 地址始终校验证书和主机名。不使用系统代理环境变量。
+- `http` 不加密，签名只保证来源和完整性；跨主机时用 `https`。
+
+生成密钥（接收方用同一个值）：
+
+```bash
+python3 -c 'import base64, secrets; print("whsec_" + base64.b64encode(secrets.token_bytes(32)).decode())' > secrets/push.secret
+chmod 0600 secrets/push.secret          # 容器部署时另需 chown 10001
+```
+
+检查与试发：
+
+| 命令 | 作用 |
+| --- | --- |
+| `u8co-events check` | 检查配置，读密钥和 CA 文件，不发请求 |
+| `u8co-events push-test` | 向 `push.url` 发一个签名的测试事件并打印结果。送达退出码 0，未送达 1，配置错误 2。不读写状态库，服务运行中可以执行 |
+
+测试事件的信封与其他事件相同：`type` 为 `test`，`kind` 为 `ping`，`id` 为 0，`account` 是配置里的第一个账套，`code`、`prev`、`curr` 为 `null`。
+
+### 请求格式
+
+| 项 | 内容 |
+| --- | --- |
+| 方法与地址 | `POST`，`push.url` |
+| 正文 | 事件 JSON（即 §2「字段」里的 `payload`），UTF-8 |
+| `Content-Type` | `application/json; charset=utf-8` |
+| `User-Agent` | `u8co-events/<版本>` |
+| `webhook-id` | 事件的 `event_id`，重发时不变 |
+| `webhook-timestamp` | 本次发送时刻，Unix 秒 |
+| `webhook-signature` | `v1,<base64(HMAC-SHA256(密钥, webhook-id + "." + webhook-timestamp + "." + 正文))>`；密钥是 `whsec_` 之后部分的 base64 解码结果 |
+
+按规范这个头可以带多个空格分隔的签名，任一匹配即可。
+
+应答 `2xx` 表示已送达，正文被忽略。其他状态码（含 `103` 等 `1xx`）、重定向（不跟随）、超时、连接或 TLS 错误都算失败，事件留在出箱里重发。
+
+### 接收方
+
+1. 用收到的原始字节验签（不要先解析再序列化），比较用常数时间函数。
+2. `webhook-timestamp` 与本机时间相差超过 5 分钟的拒绝，两边时钟要同步。
+3. **事件落盘后立即应答 `2xx`，之后再处理。** 处理慢或处理失败不要让发送方等：后面的事件都排在这一条之后。
+4. 按 `webhook-id` 去重：同一个事件可能收到不止一次，重复的也应答 `2xx`。
+
+Python（只用标准库，收件箱是一个 SQLite 表，`webhook_id` 为主键）：
+
+```python
+import base64
+import hashlib
+import hmac
+import os
+import sqlite3
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+with open(os.environ["PUSH_SECRET_FILE"], encoding="ascii") as handle:
+    KEY = base64.b64decode(handle.read().strip().removeprefix("whsec_"))
+DATABASE = os.environ.get("INBOX_DB", "inbox.sqlite3")
+TOLERANCE_SECONDS = 300
+MAX_BODY = 1024 * 1024
+
+
+def verified(headers, body: bytes) -> bool:
+    message_id = headers.get("webhook-id", "")
+    timestamp = headers.get("webhook-timestamp", "")
+    try:
+        if abs(time.time() - int(timestamp)) > TOLERANCE_SECONDS:
+            return False
+    except ValueError:
+        return False
+    content = f"{message_id}.{timestamp}.".encode() + body
+    expected = "v1," + base64.b64encode(hmac.new(KEY, content, hashlib.sha256).digest()).decode()
+    signatures = headers.get("webhook-signature", "").split()
+    return any(hmac.compare_digest(item.encode(), expected.encode()) for item in signatures)
+
+
+def store(message_id: str, body: bytes) -> None:
+    db = sqlite3.connect(DATABASE, timeout=5)
+    try:
+        with db:  # 提交后才返回
+            db.execute("INSERT OR IGNORE INTO inbox(webhook_id, body) VALUES (?, ?)", (message_id, body))
+    finally:
+        db.close()
+
+
+class Receiver(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"  # 保持连接
+    timeout = 120
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length", 0))
+        if not 0 < length <= MAX_BODY:
+            self.close_connection = True
+            return self.reply(413)
+        body = self.rfile.read(length)
+        if not verified(self.headers, body):
+            return self.reply(401)
+        store(self.headers["webhook-id"], body)
+        self.reply(200)
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass  # 缺省日志带整个请求行，地址里的令牌会写进日志
+
+    def reply(self, status: int) -> None:
+        self.send_response(status)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+
+if __name__ == "__main__":
+    db = sqlite3.connect(DATABASE)
+    db.execute("CREATE TABLE IF NOT EXISTS inbox(webhook_id TEXT PRIMARY KEY, body BLOB, done INTEGER DEFAULT 0)")
+    db.close()
+    ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("PORT", "8080"))), Receiver).serve_forever()
+```
+
+处理程序另行读取 `done = 0` 的行，按 `rowid` 顺序处理后置 `done = 1`。行要保留一段时间，用来识别重发。
+
+C#（.NET 6 以上，`Microsoft.NET.Sdk.Web` 项目（开启 `ImplicitUsings`，模板缺省）的 `Program.cs`；收件箱是一个目录，每个事件一个文件）：
+
+```csharp
+using System.Security.Cryptography;
+using System.Text;
+
+var secret = File.ReadAllText(Environment.GetEnvironmentVariable("PUSH_SECRET_FILE")!).Trim();
+var key = Convert.FromBase64String(secret.Substring("whsec_".Length));
+var inbox = Directory.CreateDirectory("inbox").FullName;
+var gate = new object();
+
+var app = WebApplication.CreateBuilder(args).Build();
+
+app.MapPost("/u8co-events", async (HttpRequest request) =>
+{
+    using var buffer = new MemoryStream();
+    await request.Body.CopyToAsync(buffer);
+    var body = buffer.ToArray();
+    var id = request.Headers["webhook-id"].ToString();
+    var timestamp = request.Headers["webhook-timestamp"].ToString();
+    var signatures = request.Headers["webhook-signature"].ToString();
+    if (!Verified(key, id, timestamp, signatures, body))
+        return Results.StatusCode(401);
+    Store(id, body);
+    return Results.Ok();
+});
+
+app.Run();
+
+static bool Verified(byte[] key, string id, string timestamp, string signatures, byte[] body)
+{
+    if (!long.TryParse(timestamp, out var sent))
+        return false;
+    var age = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - sent;
+    if (age > 300 || age < -300)
+        return false;
+    var content = Encoding.UTF8.GetBytes($"{id}.{timestamp}.").Concat(body).ToArray();
+    using var hmac = new HMACSHA256(key);
+    var expected = Encoding.ASCII.GetBytes("v1," + Convert.ToBase64String(hmac.ComputeHash(content)));
+    return signatures.Split(' ').Any(item =>
+        CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(item), expected));
+}
+
+// 处理程序读 *.json，处理完改名为 *.done（不要立即删除，用来识别重发）。
+void Store(string id, byte[] body)
+{
+    var pending = Path.Combine(inbox, id + ".json");
+    lock (gate)
+    {
+        if (File.Exists(pending) || File.Exists(Path.Combine(inbox, id + ".done")))
+            return;
+        var temporary = Path.Combine(inbox, id + ".tmp");
+        using (var file = File.Create(temporary))
+        {
+            file.Write(body, 0, body.Length);
+            file.Flush(true);
+        }
+        File.Move(temporary, pending);
+    }
+}
+```
+
+两个示例只演示验签、落盘和去重；正式使用时换成自己的数据库（`webhook-id` 做唯一键），并放在 HTTPS 之后。
+
+### 发不出去的事件
+
+接收方一直不应答 `2xx` 时（停机、验签失败、时钟偏差超过 5 分钟、证书不受信任等）：
+
+- 首条事件按 1 秒起、每次加倍、最长 60 秒的间隔一直重发；后面的事件排队，不跳过、不丢弃，也没有手工跳过的命令。
+- 连续失败 3 次后日志（ERROR）写出它的 `event_id`、账套、类型和单据 ID；连续 5 次后 `/healthz` 返回 503。日志和 `problems` 里只有状态码或错误类别，不含地址、密钥和应答正文。
+- 出箱达到 `outbox_high_water` 后暂停轮询。
+- 修好接收方（或改正配置并重启）后自动接着发。
+
+事件逐个发送、等到应答才发下一个，积压时的速度取决于接收方的应答时间。
+
+### 状态库丢失
+
+HTTP 推送没有可以对照的事件流：状态库是空的时候照常启动，从当时的状态开始记（`allow_reseed`、`--init` 不起作用）。
+
+- 丢失期间的变化（含删除）和出箱里没发出的事件不会再发。
+- 要让现有数据重新发一遍时设 `backfill_events=true`（见 §2「首次运行」）：现有单据按新增事件发送，接收方按下表的键覆盖更新。
+- 状态库仍须放在持久卷上。
+
+同一条数据的键因数据源而异（`id` 在不同账套间会重复，档案和总账凭证的 `id` 恒为 0）：
+
+| 数据源 | 键 |
+| --- | --- |
+| 单据、票据 | `account` + `type` + `id` |
+| 应收应付处理 | `account` + `type` + `style` + `code`（处理号） |
+| 基础档案 | `account` + `type` + `code` |
+| 总账凭证 | `account` + `year` + `period` + `sign` + `no` |
+| 现存量 | `account` + `type` + `id`（现存量行主键） |
+
+`style`、`year`、`period`、`sign`、`no` 在 `curr` 里，`curr` 为 `null` 时在 `prev` 里。重发判断仍按 `event_id`。

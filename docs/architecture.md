@@ -30,7 +30,7 @@
 | `co/client/` | Python 客户端库和命令行，直接签名调用桥 | 受信任的运维主机 |
 | `co/simbridge/` | [模拟桥](development.md#simbridge)：开发时代替桥，数据在内存中，不连 U8 | 开发机，只监听本机 |
 | `mcp/` | [MCP 服务](mcp.md)：把 API 包装成供 AI 代理使用的工具，经 HTTPS 调用 API，不直接连桥 | 使用者的计算机，或托管主机 |
-| `events/` | [单据事件服务](events.md)：轮询桥的只读路由，把变化写入 Redis Streams | Linux 或容器 |
+| `events/` | [单据事件服务](events.md)：轮询桥的只读路由，把变化写入 Redis Streams 或以 HTTP 推送 | Linux 或容器 |
 
 分两层的原因：
 

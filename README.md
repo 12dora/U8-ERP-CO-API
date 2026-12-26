@@ -53,7 +53,7 @@ curl -H "Authorization: Bearer <调用方密钥>" http://127.0.0.1:18090/v1/co/h
 | 安装程序、管理工具 | `installer/`、`co/manager` | Windows 安装向导和图形管理界面 |
 | 客户端 | `co/client` | Python SDK 与命令行 |
 | MCP 服务 | `mcp/` | 供 Claude Code、Cursor 等 AI 客户端读写 U8 |
-| 单据事件 | `events/` | 把单据、档案、凭证和现存量的变化写入 Redis Streams |
+| 单据事件 | `events/` | 把单据、档案、凭证和现存量的变化写入 Redis Streams 或以 HTTP 推送 |
 
 ## 功能
 
@@ -79,12 +79,12 @@ curl -H "Authorization: Bearer <调用方密钥>" http://127.0.0.1:18090/v1/co/h
 | 配置与安全 | [配置参考](docs/configuration.md) · [调用方认证](docs/authentication.md) · [U8 权限](docs/guide/permissions.md) · [安全](SECURITY.md) |
 | 调用接口 | [快速开始](docs/guide/quickstart.md) · [请求约定](docs/guide/conventions.md) · [写入](docs/guide/writes.md) · [错误码](docs/guide/errors.md) · [业务流程](docs/guide/flows.md) · [接口目录](docs/ref/) |
 | 集成 | [Python 客户端](docs/client.md) · [MCP 服务](docs/mcp.md) · [单据事件](docs/events.md) |
-| 说明 | [CO 接口与集成方式](docs/overview.md) · [已知限制](docs/limitations.md) · [U8 行为说明](docs/u8-notes.md) · [架构](docs/architecture.md) · [常见问题](docs/faq.md) |
+| 说明 | [CO 接口与集成方式](docs/overview.md) · [已知限制](docs/limitations.md) · [U8 行为说明](docs/u8-notes.md) · [架构](docs/architecture.md) · [大量查询与只读副本](docs/heavy-reads.md) · [常见问题](docs/faq.md) |
 | 参与开发 | [开发](docs/development.md) · [测试](docs/testing.md) · [贡献指南](CONTRIBUTING.md) · [变更日志](CHANGELOG.md) |
 
 ## English
 
-U8-ERP-CO-API exposes Yonyou U8+ business components as an HTTP API (`/v1/co/*`, OpenAPI 3.1) for business systems, integration platforms and AI agents. Writes go through U8's own components and are checked by U8; every call runs with the caller's U8 operator permissions. It ships with a Windows installer and management tool, Docker images, a Python SDK/CLI, an MCP server and a Redis Streams event service.
+U8-ERP-CO-API exposes Yonyou U8+ business components as an HTTP API (`/v1/co/*`, OpenAPI 3.1) for business systems, integration platforms and AI agents. Writes go through U8's own components and are checked by U8; every call runs with the caller's U8 operator permissions. It ships with a Windows installer and management tool, Docker images, a Python SDK/CLI, an MCP server and an event service (Redis Streams or HTTP push).
 
 **It changes business data in U8** — validate on a test account set first. Replicated writes (period close, inventory accounting, openings, etc.) are disabled by default.
 
