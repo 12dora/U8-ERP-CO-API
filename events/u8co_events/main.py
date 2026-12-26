@@ -17,8 +17,10 @@ import signal
 import sqlite3
 import sys
 import threading
+import time
 from collections.abc import Callable, Sequence
 from contextlib import closing
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -29,6 +31,7 @@ from u8co_events.http_push import ping_row
 from u8co_events.outbox import OutboxLoop
 from u8co_events.poller import Poller
 from u8co_events.publisher import (
+    DeliveryUnknown,
     Publisher,
     PublishError,
     RedisStreamsPublisher,
@@ -48,10 +51,38 @@ EXIT_FAIL = 1
 EXIT_CONFIG = 2
 EXIT_REDIS_DOWN = 3
 EXIT_RESEED = 4
+# 只用于 push-test：请求已发出，没有收到应答。
+EXIT_UNKNOWN = 7
+
+# 停机时在途的桥调用或 HTTP 推送之外再等的秒数；Windows 宿主程序的 EventsSpec 用同一个数。
+STOP_MARGIN = 10
 
 
 class ReseedRefused(RuntimeError):
     """状态库是空的，但 Redis 里已有 stream。"""
+
+
+class StateUnavailable(RuntimeError):
+    """状态库建不了或打不开。"""
+
+
+@dataclass(frozen=True)
+class Failure:
+    """命令没有执行成的一类原因：check --json 的 code、文字前缀和退出码。"""
+
+    error: type[Exception]
+    code: str
+    prefix: str
+    exit_code: int
+
+
+FAILURES = (
+    Failure(ConfigError, "config_invalid", "配置错误", EXIT_CONFIG),
+    Failure(RedisUnavailable, "redis_unavailable", "Redis 不可用（稍后重试或检查 redis.url）", EXIT_REDIS_DOWN),
+    Failure(ReseedRefused, "reseed_refused", "拒绝启动", EXIT_RESEED),
+    Failure(StateUnavailable, "state_unavailable", "状态库不可用", EXIT_FAIL),
+    Failure(health.ListenFailed, "listen_failed", "拒绝启动", EXIT_FAIL),
+)
 
 
 class Runner:
@@ -75,12 +106,12 @@ class Runner:
             self.stop.set()
 
     def _poll(self) -> None:
-        with closing(Store(self.cfg.state_path)) as store:
+        with closing(Store(self.cfg.state_path, self.cfg.codes())) as store:
             Poller(self.cfg, store, self.lister).run_forever(self.stop)
 
     def _publish(self) -> None:
         pub = self.cfg.publisher
-        with closing(Store(self.cfg.state_path)) as store:
+        with closing(Store(self.cfg.state_path, self.cfg.codes())) as store:
             self.loop = OutboxLoop(store, self.publisher, pub.batch, pub.idle_seconds)
             self.loop.run_forever(self.stop)
 
@@ -101,19 +132,18 @@ class Runner:
         while not self.stop.wait(1.0):
             if any(not th.is_alive() for th in self.threads.values()):
                 self.stop.set()
-        # 线程可能正卡在一次桥调用或 HTTP 推送里，最多等两个时限中较长的一个再多 10 秒。
+        # 线程可能正卡在一次桥调用或 HTTP 推送里，合计最多等两个时限中较长的一个再加 STOP_MARGIN。
         push = self.cfg.push
-        limit = max(self.cfg.bridge.timeout_seconds, push.timeout_seconds if push else 0) + 10
+        limit = max(self.cfg.bridge.timeout_seconds, push.timeout_seconds if push else 0) + STOP_MARGIN
+        deadline = time.monotonic() + limit
         for th in self.threads.values():
-            th.join(limit)
+            th.join(max(0.0, deadline - time.monotonic()))
         self.publisher.close()
         return EXIT_FAIL if self.failed else EXIT_OK
 
 
-def guard_reseed(cfg: Config, publisher: Publisher, init: bool) -> None:
-    """状态库为空且目标 stream 已存在时拒绝启动（见模块说明）。"""
-    with closing(Store(cfg.state_path)) as store:
-        fresh = store.is_fresh()
+def guard_reseed(cfg: Config, publisher: Publisher, fresh: bool, init: bool = False) -> None:
+    """状态库为空（fresh）且目标 stream 已存在时拒绝启动（见模块说明）。"""
     if not fresh or not isinstance(publisher, RedisStreamsPublisher):
         return
     existing = publisher.existing_streams([acc.acc for acc in cfg.accounts])
@@ -129,17 +159,35 @@ def guard_reseed(cfg: Config, publisher: Publisher, init: bool) -> None:
     )
 
 
-def _prepare(cfg: Config, init: bool) -> tuple[Any, Publisher]:
-    """启动前检查：状态库可写、数据源模块、密钥和操作员文件、发布目标（Redis 持久化和状态卷是否丢失）。"""
-    with closing(Store(cfg.state_path)):
-        pass
+def _open_state(path: str) -> bool:
+    """打开状态库，没有就建、旧结构就升级。返回库是不是空的。"""
+    try:
+        with closing(Store(path)) as store:
+            return store.is_fresh()
+    except (sqlite3.Error, OSError, RuntimeError) as exc:
+        raise StateUnavailable(f"{path}：{exc}") from exc
+
+
+def _look_at_state(path: str) -> bool:
+    """只读地看状态库是不是空的，不建库、不升级结构；没有库文件算空的。"""
+    try:
+        if not Path(path).exists():
+            return True
+        with closing(ReadOnlyState(path)) as state:
+            return state.is_fresh()
+    except (sqlite3.Error, OSError) as exc:
+        raise StateUnavailable(f"{path}：{exc}") from exc
+
+
+def _prepare(cfg: Config, fresh: bool, init: bool = False) -> tuple[Any, Publisher]:
+    """启动前检查：数据源模块、密钥和操作员文件、发布目标（Redis 持久化和状态卷是否丢失）。"""
     # 配置里开了、但还没有实现模块的数据源：启动前就报配置错误。
     for name in sorted({name for account in cfg.accounts for name in account.sources if name in SOURCE_MODULES}):
         default_factory(name)
     lister = bridge.build_lister(cfg)
     publisher = build_publisher(cfg)
     try:
-        guard_reseed(cfg, publisher, init)
+        guard_reseed(cfg, publisher, fresh, init)
     except BaseException:
         publisher.close()
         raise
@@ -147,8 +195,17 @@ def _prepare(cfg: Config, init: bool) -> tuple[Any, Publisher]:
 
 
 def cmd_run(cfg: Config, args: argparse.Namespace) -> int:
-    lister, publisher = _prepare(cfg, args.init)
-    runner = Runner(cfg, lister, publisher)
+    # 先占住状态地址再开始轮询和发布：端口被占时什么都还没做。
+    server = health.bind(cfg.health.listen) if cfg.health.listen else None
+    try:
+        return _run(cfg, args.init, server)
+    finally:
+        if server is not None:
+            health.stop_server(server)
+
+
+def _run(cfg: Config, init: bool, server: Any) -> int:
+    runner = Runner(cfg, *_prepare(cfg, _open_state(cfg.state_path), init))
 
     def _on_signal(signum: int, _frame: object) -> None:
         log.info("收到信号 %d，停止", signum)
@@ -160,31 +217,26 @@ def cmd_run(cfg: Config, args: argparse.Namespace) -> int:
     if hasattr(signal, "SIGBREAK"):
         signal.signal(signal.SIGBREAK, _on_signal)
     runner.start()
-    server = None
-    if cfg.health.listen:
-        server = health.start_server(cfg.health.listen, runner.monitor(), cfg.state_path, lambda: runner.loop)
+    if server is not None:
+        health.start_server(server, runner.monitor(), cfg.state_path, lambda: runner.loop)
     log.info("u8co-events 已启动：%d 个账套，发布到 %s", len(cfg.accounts), cfg.publisher.kind)
-    try:
-        return runner.wait()
-    finally:
-        if server is not None:
-            health.stop_server(server)
+    return runner.wait()
 
 
-def cmd_check(cfg: Config, _args: argparse.Namespace) -> int:
-    _lister, publisher = _prepare(cfg, False)
+def cmd_check(cfg: Config, args: argparse.Namespace) -> int:
+    _lister, publisher = _prepare(cfg, _look_at_state(cfg.state_path))
     try:
-        if isinstance(publisher, RedisStreamsPublisher):
+        if isinstance(publisher, RedisStreamsPublisher) and not args.json:
             print("redis: " + describe(publisher.durability))
     finally:
         publisher.close()
-    print("配置检查通过")
+    print(json.dumps({"ok": True, "problems": []}) if args.json else "配置检查通过")
     return EXIT_OK
 
 
 def cmd_status(cfg: Config, _args: argparse.Namespace) -> int:
     try:
-        with closing(ReadOnlyState(cfg.state_path)) as state:
+        with closing(ReadOnlyState(cfg.state_path, cfg.codes())) as state:
             report = health.Monitor(cfg).report(state)
     except sqlite3.Error as exc:
         print(f"读不了状态库 {cfg.state_path}: {exc}", file=sys.stderr)
@@ -205,6 +257,9 @@ def cmd_push_test(cfg: Config, _args: argparse.Namespace) -> int:
     row = ping_row(cfg.accounts[0].acc, datetime.now(UTC))
     try:
         publisher.publish([row])
+    except DeliveryUnknown as exc:
+        print(f"测试事件 {row.event_id} 结果未知，请求已发出但没有收到应答：{exc}", file=sys.stderr)
+        return EXIT_UNKNOWN
     except PublishError as exc:
         print(f"测试事件 {row.event_id} 未送达：{exc}", file=sys.stderr)
         return EXIT_FAIL
@@ -234,26 +289,30 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         action="store_true",
         help="状态库为空而 Redis 里已有 stream 时仍然启动（重新回填，之前没发出的事件会丢）",
     )
-    sub.add_parser("check", help="检查配置、密钥文件、状态库和发布目标（Redis 持久化和状态卷是否丢失），不轮询、不推送")
+    check = sub.add_parser("check", help="检查配置、密钥文件、状态库和发布目标（Redis 持久化和状态卷是否丢失），不轮询、不推送")
+    check.add_argument("--json", action="store_true", help="结果为一行 JSON：ok、problems（code、text）")
     sub.add_parser("status", help="打印每种单据的水位、延迟、删除扫描和出箱积压（JSON，只读）")
     sub.add_parser("healthcheck", help="请求本机 /healthz，健康时退出码 0（给容器 HEALTHCHECK 用）")
-    sub.add_parser("push-test", help="向 push.url 发一个签名的测试事件（publisher.kind=http），送达时退出码 0")
+    sub.add_parser("push-test", help="向 push.url 发一个签名的测试事件（publisher.kind=http），送达时退出码 0，结果未知时 7")
     return parser.parse_args(argv)
+
+
+def _fail(args: argparse.Namespace, exc: Exception) -> int:
+    failure = next(item for item in FAILURES if isinstance(exc, item.error))
+    if getattr(args, "json", False):
+        # 只含 ASCII：调用方按什么代码页读都一样。
+        print(json.dumps({"ok": False, "problems": [{"code": failure.code, "text": str(exc)}]}))
+    else:
+        print(f"{failure.prefix}: {exc}", file=sys.stderr)
+    return failure.exit_code
 
 
 def _dispatch(args: argparse.Namespace) -> int:
     try:
         cfg = config.load(Path(args.config) if args.config else None)
         return COMMANDS[args.command](cfg, args)
-    except ConfigError as exc:
-        print(f"配置错误: {exc}", file=sys.stderr)
-        return EXIT_CONFIG
-    except RedisUnavailable as exc:
-        print(f"Redis 不可用（稍后重试或检查 redis.url）: {exc}", file=sys.stderr)
-        return EXIT_REDIS_DOWN
-    except ReseedRefused as exc:
-        print(f"拒绝启动: {exc}", file=sys.stderr)
-        return EXIT_RESEED
+    except tuple(item.error for item in FAILURES) as exc:
+        return _fail(args, exc)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

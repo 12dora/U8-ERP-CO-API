@@ -82,7 +82,8 @@ def test_http_metrics_follow_the_publish_loop(tmp_path):
     loop = OutboxLoop(store, publisher, 10, 0.0)
     holder: list[OutboxLoop] = []
     monitor = health.Monitor(cfg, now=lambda: T0 + timedelta(seconds=90))
-    server = health.start_server("127.0.0.1:0", monitor, cfg.state_path, lambda: holder[0] if holder else None)
+    server = health.bind("127.0.0.1:0")
+    health.start_server(server, monitor, cfg.state_path, lambda: holder[0] if holder else None)
     try:
         status, content_type, text = _get(server)
         assert (status, content_type) == (200, metrics.CONTENT_TYPE)
@@ -120,7 +121,8 @@ def test_http_metrics_follow_the_publish_loop(tmp_path):
 
 def test_metrics_on_missing_db_is_503_and_creates_nothing(tmp_path):
     cfg = make_config(str(tmp_path / "missing.sqlite3"))
-    server = health.start_server("127.0.0.1:0", health.Monitor(cfg), cfg.state_path)
+    server = health.bind("127.0.0.1:0")
+    health.start_server(server, health.Monitor(cfg), cfg.state_path)
     try:
         with pytest.raises(urllib.error.HTTPError) as caught:
             _get(server)

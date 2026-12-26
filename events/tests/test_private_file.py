@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from u8co_events.private_file import NO_FOREIGN_WRITE, SECRET, dacl_exposed, exposed
+from u8co_events.private_file import NO_FOREIGN_WRITE, SECRET, dacl_exposed, exposed, service_sid
 
 VECTORS = json.loads(
     (Path(__file__).resolve().parents[2] / "co/client/tests/fixtures/private_file_vectors.json").read_text(
@@ -28,7 +28,13 @@ def _exposed(path: Path, rule) -> bool:
 def test_dacl_vectors(case: dict) -> None:
     aces = None if case["aces"] is None else [tuple(item) for item in case["aces"]]
     for key, rule in RULES:
-        assert dacl_exposed(aces, case["owner"], case["process"], rule.windows) is case[key]
+        assert dacl_exposed(aces, case["owner"], case["process"], rule.windows, case.get("service", "")) is case[key]
+
+
+@pytest.mark.parametrize("case", VECTORS["service_sid"], ids=lambda c: repr(c["value"]))
+def test_service_sid_vectors(case: dict, monkeypatch) -> None:
+    monkeypatch.setenv("U8CO_SERVICE_SID", case["value"])
+    assert service_sid() == (case["value"] if case["accepted"] else "")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="权限位只在 POSIX 上有意义")

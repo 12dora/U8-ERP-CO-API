@@ -41,6 +41,10 @@ class PublishError(RuntimeError):
     """发布失败。出箱行不删，下一轮重发。"""
 
 
+class DeliveryUnknown(PublishError):
+    """事件已经完整发出，没有收到应答：对方可能收到了，也可能没有。出箱照样重发。"""
+
+
 class DurabilityError(ConfigError):
     """Redis 没有配置成断电不丢，拒绝启动。"""
 

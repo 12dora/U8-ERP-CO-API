@@ -1,13 +1,15 @@
 """私密文件的权限检查：别的账户拿不拿得到。Windows 权限判定与 API 相同。
 
 POSIX 看权限位；Windows 上 st_mode 不反映 ACL，读文件的 DACL，规则同桥端 co/bridge/src/FileAcl.cs：
-允许项只能给 SYSTEM、Administrators 和运行本进程的账户。
+允许项只能给 SYSTEM、Administrators 和运行本进程的账户；Windows 服务程序以管理员身份离线检查配置时，用 U8CO_SERVICE_SID
+给出服务账户，它与运行本进程的账户同等看待。
 本文件是 api/u8co_api/private_file.py 的镜像（两个包分别发布），共用 private_file_vectors.json 核对。
 """
 
 from __future__ import annotations
 
 import os
+import re
 import sys
 from dataclasses import dataclass
 
@@ -15,6 +17,7 @@ _SYSTEM = "S-1-5-18"
 _ADMINISTRATORS = "S-1-5-32-544"
 # “所有者权限”占位账户：实际给的是文件所有者。
 _OWNER_RIGHTS = "S-1-3-4"
+_SERVICE_SID = re.compile(r"S-1-5-80(-[0-9]{1,10}){5}")
 _DENY_TYPES = frozenset((1, 6, 10, 12))
 _PLAIN_ALLOW_TYPES = frozenset((0, 9))
 
@@ -39,15 +42,24 @@ def exposed(fd: int, rule: Rule = SECRET) -> bool:
     if sys.platform != "win32":
         return os.fstat(fd).st_mode & rule.posix != 0
     owner, aces = _win_security(fd)
-    return dacl_exposed(aces, owner, _win_process_sid(), rule.windows)
+    return dacl_exposed(aces, owner, _win_process_sid(), rule.windows, service_sid())
 
 
 # 霰弹豁免：API 服务同名函数的镜像，两个包分别发布、互不依赖，共用测试向量核对
-def dacl_exposed(aces: list[tuple[int, int, str]] | None, owner: str, process: str, mask: int) -> bool:
+def service_sid() -> str:
+    """U8CO_SERVICE_SID 给出的服务账户；不是单个服务 SID 时当作没有。"""
+    value = os.environ.get("U8CO_SERVICE_SID", "")
+    return value if _SERVICE_SID.fullmatch(value) else ""
+
+
+# 霰弹豁免：API 服务同名函数的镜像，两个包分别发布、互不依赖，共用测试向量核对
+def dacl_exposed(
+    aces: list[tuple[int, int, str]] | None, owner: str, process: str, mask: int, service: str = ""
+) -> bool:
     """DACL 判定。aces 为（ACE 类型, 访问掩码, SID）；None 表示没有 DACL（所有人可访问）。"""
     if aces is None:
         return True
-    trusted = {_SYSTEM, _ADMINISTRATORS, process}
+    trusted = {_SYSTEM, _ADMINISTRATORS, process, service or process}
     for kind, bits, sid in aces:
         if kind in _DENY_TYPES or not bits & mask:
             continue

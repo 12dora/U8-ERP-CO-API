@@ -15,12 +15,14 @@ Labels = tuple[tuple[str, str], ...]
 
 
 class Publishing(Protocol):
-    """发布循环（outbox.OutboxLoop）里指标要用的部分。"""
+    """发布循环（outbox.OutboxLoop）里指标和状态要用的部分。"""
 
     published: int
     failures: int
 
     def problems(self) -> list[str]: ...
+
+    def head_failure(self, seq: int) -> tuple[int, str | None]: ...
 
 
 def render(rows: Sequence[Mapping[str, Any]], outbox_events: int, loop: Publishing | None) -> str:

@@ -127,7 +127,7 @@ def test_schema_version_mismatch(tmp_path) -> None:
     path = tmp_path / "s.db"
     Store(path).close()
     db = sqlite3.connect(path)
-    db.execute("UPDATE meta SET value = '99' WHERE key = 'schema_version'")
+    db.execute("UPDATE meta SET value = 'x' WHERE key = 'schema_version'")
     db.commit()
     db.close()
     with pytest.raises(RuntimeError, match="版本"):
@@ -314,6 +314,40 @@ def test_migrates_schema_v3_to_v4(tmp_path) -> None:
         s.close()
     # 再打开一次不再迁移，也不出错。
     Store(path).close()
+
+
+def test_older_programs_can_use_an_upgraded_database(tmp_path) -> None:
+    """结构只增加：第 1 版程序的语句在升级过的库上照样能读写。更新失败时换回旧程序，状态库不换。"""
+    path = tmp_path / "s.db"
+    Store(path).close()
+    db = sqlite3.connect(path)
+    with db:
+        db.execute(
+            "INSERT INTO snapshot (account, type, id, code, ufts, verified, closed, red, verifier, closer) "
+            "VALUES ('999', 'sale_order', 1, 'DEMO-001', '10', 0, 0, 0, NULL, NULL)"
+        )
+        db.execute(
+            "INSERT INTO type_state (account, type, watermark, last_poll_at, last_ok_at, last_error) "
+            "VALUES ('999', 'sale_order', '10', 't', 't', NULL)"
+        )
+        db.execute(
+            "INSERT OR IGNORE INTO outbox (event_id, account, type, kind, doc_id, payload, created_at) "
+            "VALUES ('e1', '999', 'sale_order', 'created', 1, '{}', 't')"
+        )
+    assert db.execute("SELECT id, code, ufts, verified, closed, red, verifier, closer FROM snapshot").fetchall()
+    assert db.execute("SELECT seq, event_id, account, type, kind, doc_id, payload FROM outbox").fetchall()
+    # 本程序对更新的程序升级过的库也一样。
+    with db:
+        db.execute("ALTER TABLE outbox ADD COLUMN later TEXT")
+        db.execute("UPDATE meta SET value = '5' WHERE key = 'schema_version'")
+    db.close()
+    s = Store(path)
+    try:
+        s.commit_cycle(SCOPE, "11", *changes(SCOPE, [doc(2, 11)], {}, emit_created=True))
+        assert [row.doc_id for row in s.pending_outbox(10)] == [1, 2]
+        assert s._db.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0] == "5"
+    finally:
+        s.close()
 
 
 def test_readonly_status_counts_entity_snaps(tmp_path) -> None:

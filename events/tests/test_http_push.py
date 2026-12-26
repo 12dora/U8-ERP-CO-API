@@ -287,7 +287,7 @@ def test_shutdown_waits_for_the_longer_time_limit(tmp_path, bridge_timeout, push
     runner.threads["outbox"] = thread = _JoinRecorder()
     runner.stop.set()
     assert runner.wait() == main.EXIT_OK
-    assert thread.waited == waited
+    assert thread.waited == pytest.approx(waited, abs=1)
 
 
 def test_timeout_fails(tmp_path, receiver):
@@ -480,6 +480,31 @@ def test_cli_push_test_failure_exit_code(tmp_path, receiver, capsys):
     assert main.main(["--config", _config_file(tmp_path, _url(receiver)), "push-test"]) == main.EXIT_FAIL
     err = capsys.readouterr().err
     assert "500" in err and "query-token" not in err
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_cli_push_test_without_an_answer_is_unknown(tmp_path, receiver, capsys, timeout):
+    receiver.hanging = True
+    if not timeout:
+        receiver.hang.set()
+    path = _config_file(tmp_path, _url(receiver))
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    data["push"]["timeout_seconds"] = 1
+    _private(Path(path), json.dumps(data))
+    assert main.main(["--config", path, "push-test"]) == main.EXIT_UNKNOWN == 7
+    err = capsys.readouterr().err
+    assert "结果未知" in err and "query-token" not in err
+    assert len(receiver.requests) == 1
+
+
+def test_cli_push_test_without_a_connection_is_not_delivered(tmp_path, capsys):
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+        path = _config_file(tmp_path, f"http://127.0.0.1:{port}/x")
+        assert main.main(["--config", path, "push-test"]) == main.EXIT_FAIL
+    err = capsys.readouterr().err
+    assert "未送达" in err and "结果未知" not in err
 
 
 def test_cli_push_test_needs_http_publisher(tmp_path, capsys):

@@ -462,6 +462,10 @@ docker compose exec u8co-events u8co-events status
 - 用自己的 Redis 时，按 §1 配好持久化。
 - HTTP 推送不需要 Redis，容器要能访问接收地址（[§7](#7-http-推送)）。
 
+### Windows 服务
+
+Windows 上用 `install-events.ps1` 装成系统服务，自带 Python，不需要容器，也不需要装 API 服务，见 [Windows 安装与运维](windows.md#events)。安装时设为 HTTP 推送；用 Redis 时按 §5 编辑 `%ProgramData%\U8Co\events\config\config.json` 后重启服务。
+
 ### 直接运行
 
 ```bash
@@ -479,12 +483,29 @@ uv run u8co-events run
 | --- | --- |
 | `u8co-events run` | 启动轮询和发布，`SIGTERM` / `SIGINT` 停止（Windows 上 Ctrl+C / Ctrl+Break） |
 | `u8co-events run --init` | 状态库为空而 Redis 里已有 stream 时仍然启动（重新回填），效果同配置 `allow_reseed=true` |
-| `u8co-events check` | 只做启动检查（Redis 发布时含持久化和状态卷是否丢失），不轮询、不推送 |
+| `u8co-events check [--json]` | 只做启动检查（Redis 发布时含持久化和状态卷是否丢失），不轮询、不推送。`--json` 输出一行 `{"ok", "problems": [{"code", "text"}]}`，`code` 为 `config_invalid`、`redis_unavailable`、`reseed_refused` 或 `state_unavailable` |
 | `u8co-events status` | 用只读连接打印每种单据的水位、快照数、延迟、删除扫描、最后错误，以及出箱积压（JSON） |
-| `u8co-events healthcheck` | 请求本机 `/healthz`，健康时退出码 0（镜像的 `HEALTHCHECK` 用它） |
+| `u8co-events healthcheck` | 请求本机 `/healthz` 并输出应答，健康时退出码 0（镜像的 `HEALTHCHECK` 用它） |
 | `u8co-events push-test` | HTTP 推送：发一个测试事件（[§7](#7-http-推送)） |
 
-退出码：0 正常；1 运行中某个线程异常退出（交给容器重启），`status` 读不了状态库，或 `push-test` 未送达；2 配置错误（含 Redis 持久化不合格）；3 启动时连不上 Redis；4 状态库为空而 Redis 里已有 stream，拒绝启动。
+从源码运行时也可以写成 `python -m u8co_events <命令>`。
+
+退出码：0 正常；1 运行中某个线程异常退出（交给容器重启），状态库建不了或打不开，`health.listen` 监听不了（如端口被占用），或 `push-test` 未送达；2 配置错误（含 Redis 持久化不合格）；3 启动时连不上 Redis；4 状态库为空而 Redis 里已有 stream，拒绝启动；7 `push-test` 的结果未知（[§7](#7-http-推送)）。
+
+### Windows 宿主程序
+
+`u8co-events-service.exe` 在 Windows 上把事件服务作为 Windows 服务运行，和 API 服务的宿主程序共用一套代码和一个离线包。运行目录 `<root>` 缺省 `%ProgramData%\U8Co\events`，配置固定为 `<root>\config\config.json`，其中的路径必须是带盘符的绝对路径。系统环境里的 `U8CO_*` 和 `PYTHON*` 不生效。
+
+| 命令 | 作用 | 退出码 |
+| --- | --- | --- |
+| `--root <目录> [--service-name <服务名>] --check-config [--json]` | 执行 `check`；私密文件允许该服务的账户读取（服务名缺省 `u8co-events`）。`--json` 输出一行 `ok`、`warnings`，不通过时为 `ok`、`code`、`message` | 0；3 不通过 |
+| `--root <目录> --health` | 执行 `healthcheck` | 0；1 |
+| `--root <目录> [--service-name <服务名>] --run <参数...>` | 执行 `u8co-events <参数...>`，例如 `--run push-test` | 该命令的退出码 |
+| `--root <目录> --console [--stop-event <名字>]` | 前台运行，Ctrl+C 或指定的事件停止 | 0；5 进程自行结束；6 超时强制结束 |
+| `--version` | 离线包的版本号 | 0；3 |
+| `--selftest` | 自检 | 0；1 |
+
+另有退出码 2（参数错误）和 4（Python 启动失败）。日志在 `<root>\logs\service-yyyyMMdd.log`，保留 30 天。停止时最多等 `bridge.timeout_seconds` 和 `push.timeout_seconds` 中较长的一个加 20 秒，之后强制结束；没发出的事件留在状态库，下次启动继续发。Python 自行结束时宿主按失败退出，由服务管理器的恢复设置重新启动。
 
 ### 健康检查
 
@@ -495,7 +516,7 @@ uv run u8co-events run
 
 同一监听上另有 `GET /metrics`（Prometheus 文本格式，指标见[监控指标](configuration.md#metrics)），访问规则与 `/status` 相同。
 
-健康检查用只读连接（`mode=ro`）读状态库，不建库、不写库；状态库不存在时返回 503。只看配置里的（账套, 类型），配置里去掉的类型留下的旧记录不算。
+健康检查用只读连接（`mode=ro`）读状态库，不建库、不写库；状态库不存在时返回 503。只看配置里的（账套, 类型），配置里去掉的类型留下的旧记录不算。监听不了这个地址（如端口被占用）时服务不启动，轮询和发布都不开始。
 
 `types[]` 每个（账套, 类型）一行，附加数据源也一样：开了哪些数据源，就多出哪些行——票据 `ar_note`、`ap_note`，应收应付处理 `ar_process`、`ap_process`，总账凭证 `gl_voucher`，现存量 `current_stock`，档案每种一行 `archive:<档案>`（如 `archive:customer`；批次档案须显式订阅，才有 `archive:batch_property`）。
 
@@ -511,13 +532,26 @@ uv run u8co-events run
 
 启动后的前 max(10 分钟, 10 个轮询周期) 不检查「多久没成功」。
 
-`warnings` 只提示、不影响 200/503，目前是 stream 超过 `maxlen` 但有消费组没读完。
+`warnings` 只提示、不影响 200/503：stream 超过 `maxlen` 但有消费组没读完；测试账套被还原；配置里去掉的账套还有没发出的事件（写明账套和条数）。
 
-`types[].lag_seconds` 是距上次成功轮询的秒数，`scan_age_seconds` 是距上次完成删除扫描的秒数，`outbox_size` 是还没发出的事件数。
+`types[].lag_seconds` 是距上次成功轮询的秒数，`scan_age_seconds` 是距上次完成删除扫描的秒数，`outbox_size` 是配置里各账套还没发出的事件数。
+
+`outbox_head` 是出箱首条，也就是最早还没发出的事件；没有等待发送的事件时为 `null`：
+
+```json
+{"account": "801", "type": "sale_order", "id": 1000123, "code": "DEMO-001", "kind": "verified",
+ "created_at": "2026-01-15T02:20:00Z", "failures": 8, "error": "PublishError: HTTP 推送失败：状态码 401"}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `account`、`type`、`id`、`code`、`kind` | 与事件相同；没有单据 ID 的附加数据源 `id` 为 0，事件没有编号时 `code` 是它的实体键。可以为 `null` |
+| `created_at` | 发现变化的时间（UTC） |
+| `failures`、`error` | 这一条连续发布失败的次数和最近一次的原因；没有失败过为 `0`、`null`。`status` 命令看不到服务进程内的计数，总是 `0`、`null` |
 
 ## 5. 配置
 
-JSON 文件，未知键直接报错。路径取 `--config`，其次环境变量 `U8CO_EVENTS_CONFIG`，缺省 `/etc/u8co-events/config.json`（Windows：`%ProgramData%\U8Co\events\config.json`）。样例见 `events/config.example.json`。
+JSON 文件，未知键直接报错。路径取 `--config`，其次环境变量 `U8CO_EVENTS_CONFIG`，缺省 `/etc/u8co-events/config.json`（Windows：`%ProgramData%\U8Co\events\config\config.json`）。样例见 `events/config.example.json`。
 
 表中的 0600 / 0400 是 Linux 上的要求；Windows 上按 NTFS 权限判断，见[配置参考](configuration.md#windows-acl)。
 
@@ -573,6 +607,7 @@ JSON 对象，权限 0600：
 - **发不出去的事件。** 事件按出箱顺序发，一条发不出去会挡住后面所有事件。
   - 出箱首条连续失败 3 次后改为一次只发这一条，日志（ERROR）写出它的 `event_id`、账套、类型和单据 ID；连续失败 5 次后健康检查报不健康。
   - 服务不会自动跳过或丢弃任何事件：查明原因（失败原因在日志和 `problems` 里）修好后自动继续。
+- **去掉账套。** 从 `accounts` 去掉的账套不再轮询，它没发出的事件也不再发送，留在状态库里，`warnings` 写明条数；账套加回后接着发。
 - **某种单据报错。** 看 `status` 的 `last_error`；该类型的水位不前移，其他类型不受影响。
   - 删除扫描的失败单独记在 `scan_error`，增量轮询成功不会清掉它，下一次扫描成功才清；扫描超过 3 倍 `delete_scan_minutes` 没成功，健康检查也会报。
   - `scan_error` 是「主键扫描没有返回任何单据」时看后半句：「仍能读取」或读取出错，查操作员的查询权限和账套；「超过逐张确认上限」，确认该类型单据确实都删了之后，临时调大 `empty_scan_confirm_max`（最大 500）让下一次扫描确认。
@@ -606,7 +641,26 @@ JSON 对象，权限 0600：
   docker compose up -d
   ```
 
-- **重建。** 想从头来（比如换了账套）：停服务，删状态库文件（连同 `-wal`、`-shm`），再启动。会按 `backfill_events` 重新回填；此前未发出的事件会丢，先确认 `outbox_size` 为 0。
+  Windows 上用事件推送服务自带的 Python，以管理员身份执行（路径按实际安装）。订阅了这两种档案的账套，`set-events.ps1` 不接受新的 `year`，要直接改 `config\operator-801.json`：
+
+  ```powershell
+  Stop-Service u8co-events
+  @'
+  import sqlite3, sys
+  db = sqlite3.connect(sys.argv[1])
+  with db:
+      for name in ("account", "exchange_rate"):
+          key = ("801", "archive:" + name)
+          db.execute("DELETE FROM entity_snap WHERE account = ? AND type = ?", key)
+          db.execute("DELETE FROM type_state WHERE account = ? AND type = ?", key)
+          db.execute("DELETE FROM meta WHERE key = ?", ("backfill|%s|%s" % key,))
+  db.close()
+  '@ | & "$env:ProgramData\U8Co\events\app\runtime\python.exe" - "$env:ProgramData\U8Co\events\data\state.sqlite3"
+  notepad "$env:ProgramData\U8Co\events\config\operator-801.json"   # 改 year，保存后再继续
+  Start-Service u8co-events
+  ```
+
+- **重建。** 想从头来（比如换了账套）：停服务，删状态库文件（连同 `-wal`、`-shm`），再启动。会按 `backfill_events` 重新回填；此前未发出的事件会丢，删除前先用 `status` 确认 `outbox_size` 为 0，且 `warnings` 里没有去掉的账套留下的事件：`outbox_size` 不含它们。要发出它们，把账套加回 `accounts`，发完再重建。
 - **操作员权限。** 事件服务的操作员须对要轮询的每种类型有查询功能权限，否则该类型每轮 403（`status` 的 `last_error`），水位不前移，其他类型不受影响。
   - 不需要的类型在 `accounts[].types` 中不写即可。
   - 部分类型要求的功能 id（满足其一即可；账套主管不受限）：
@@ -634,7 +688,7 @@ JSON 对象，权限 0600：
   - 货位调整单（`position_adjust`，表 `AdjustPVouch`）、出入库调整单（`ia_adjust`，表 `JustInVouch`）、存货调价单（`inventory_price_adjust`，表 `SA_InvPriceJustMain`）、退货申请单（`sale_return_apply`，表 `SA_ReturnsApplyMain`）、销售报价单（`sale_quote`，表 `SA_QuoMain`）只按表头 `ufts` 增量。
   - 出入库调整单的 `verified` 表示表体每行都已记账；记账只改表体、不改表头时不会触发 `verified`（期末处理自动生成的调整单是新增，照常发 `created`）。
   - 退款单（`ar_refund`、`ap_refund`）的事件同收付款单。
-- **版本搭配。** 先升级桥，再升级事件服务：版本较低的桥不认识的类型每轮报错，其他类型不受影响。状态库版本与程序不符时拒绝启动（报「状态库版本 N 与程序（M）不符」）；回退程序前先停服务、备份状态库。
+- **版本搭配。** 先升级桥，再升级事件服务：版本较低的桥不认识的类型每轮报错，其他类型不受影响。状态库的结构只增加表和列，旧程序能读写新程序升级过的库，回退程序时状态库原样使用（0.3.0 及更早的程序例外：状态库版本高于自己的时拒绝启动）。
 - **负载。** 空闲时每轮每种单据一次列表调用；删除扫描每种单据按 `page_limit` 翻页，读的都是桥的只读线程池。附加数据源每轮（`poll_interval_seconds`）还有：
   - 应收应付处理：每侧一次增量（取水位、`IDENT_CURRENT`、读 `GL_mend`、列明细），再每个摘要期间一次摘要（未结账期间数 + 1）。
     - 每次摘要按期间扫一遍往来明细（`Ar_Detail` / `Ap_Detail`，排除单据审核行的条件用不上索引）、再读一次往来单位和 `GL_mend`；4 个未结账期间时每轮约 20 次明细表扫描，表随年度增长。
@@ -687,7 +741,16 @@ chmod 0600 secrets/push.secret          # 容器部署时另需 chown 10001
 | 命令 | 作用 |
 | --- | --- |
 | `u8co-events check` | 检查配置，读密钥和 CA 文件，不发请求 |
-| `u8co-events push-test` | 向 `push.url` 发一个签名的测试事件并打印结果。送达退出码 0，未送达 1，配置错误 2。不读写状态库，服务运行中可以执行 |
+| `u8co-events push-test` | 向 `push.url` 发一个签名的测试事件并打印结果。不读写状态库，服务运行中可以执行 |
+
+`push-test` 的退出码：
+
+| 退出码 | 含义 |
+| --- | --- |
+| 0 | 已送达：接收方应答 2xx |
+| 1 | 未送达：连不上、没有发完，或接收方应答其他状态码 |
+| 2 | 配置错误 |
+| 7 | 结果未知：请求已发出，连接中断、超时或应答无效，接收方可能已经收到 |
 
 测试事件的信封与其他事件相同：`type` 为 `test`，`kind` 为 `ping`，`id` 为 0，`account` 是配置里的第一个账套，`code`、`prev`、`curr` 为 `null`。
 

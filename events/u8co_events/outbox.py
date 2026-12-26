@@ -85,6 +85,10 @@ class OutboxLoop:
                 self.head_failures,
             )
 
+    def head_failure(self, seq: int) -> tuple[int, str | None]:
+        """出箱首条 seq 连续失败的次数和最近一次的原因；没有失败过为 (0, None)。"""
+        return (self.head_failures, self.last_error) if seq == self.head_seq else (0, None)
+
     def drain_all(self) -> int:
         """一直发到出箱空。任何失败都向上抛。"""
         total = 0

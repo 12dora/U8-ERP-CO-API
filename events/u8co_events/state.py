@@ -22,7 +22,7 @@ from co.client.u8co_kinds import WORKFLOW_KINDS
 
 from u8co_events.diff import Scope, Snapshot, payload_text
 from u8co_events.entities import EntityStoreMixin
-from u8co_events.status import TypeStatus, query_status
+from u8co_events.status import StateReader
 
 SCHEMA_VERSION = "4"
 # 后加的列：第 2 版在 type_state 上，第 3 版在 snapshot 上（审批流字段），第 4 版在 outbox 上（entity_key）。
@@ -166,8 +166,10 @@ def _prepare_file(path: Path) -> None:
     os.close(fd)
 
 
-class Store(EntityStoreMixin):
-    def __init__(self, path: str | Path) -> None:
+class Store(EntityStoreMixin, StateReader):
+    def __init__(self, path: str | Path, accounts: Collection[str] | None = None) -> None:
+        """accounts：出箱只发、只算这些账套的事件，见 StateReader。"""
+        self._accounts = None if accounts is None else frozenset(accounts)
         target = Path(path)
         _prepare_file(target)
         self._db = sqlite3.connect(str(target), isolation_level=None, timeout=30)
@@ -177,21 +179,28 @@ class Store(EntityStoreMixin):
             self._db.close()
             raise RuntimeError(f"状态库 {target} 开不了 WAL 模式（得到 {mode}），不能保证断电不丢事件")
         self._db.execute("PRAGMA synchronous = FULL")
-        with self._tx():
-            for statement in _SCHEMA:
-                self._db.execute(statement)
-            self._migrate()
-        version = self._db.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0]
-        if version != SCHEMA_VERSION:
+        try:
+            with self._tx():
+                for statement in _SCHEMA:
+                    self._db.execute(statement)
+                self._migrate()
+        except BaseException:
             self._db.close()
-            raise RuntimeError(f"状态库版本 {version} 与程序（{SCHEMA_VERSION}）不符")
+            raise
 
     def _migrate(self) -> None:
+        """旧结构补成现在的。
+
+        结构只增加：新表，和可空或带缺省值的列；不删、不改名、不改含义。所以旧程序能直接读写新程序升级过的库，
+        更新失败换回旧程序时状态库原样使用，安装脚本不复制、不放回它。
+        """
         row = self._db.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
         if row is None:
             self._db.execute("INSERT INTO meta (key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,))
             return
-        if row[0] not in ("1", "2", "3"):
+        if not str(row[0]).isdigit():
+            raise RuntimeError(f"状态库版本 {row[0]} 不认识")
+        if int(row[0]) >= int(SCHEMA_VERSION):
             return
         for table, name, decl in _ADDED_COLUMNS:
             have = {str(col[1]) for col in self._db.execute(f"PRAGMA table_info({table})").fetchall()}
@@ -230,9 +239,10 @@ class Store(EntityStoreMixin):
     # ---- 发布端 ----
 
     def pending_outbox(self, limit: int) -> list[OutboxRow]:
+        where, params = self._scope()
         rows = self._db.execute(
-            "SELECT seq, event_id, account, type, kind, doc_id, payload, entity_key FROM outbox ORDER BY seq LIMIT ?",
-            (max(1, int(limit)),),
+            f"SELECT seq, event_id, account, type, kind, doc_id, payload, entity_key FROM outbox{where} ORDER BY seq LIMIT ?",
+            (*params, max(1, int(limit))),
         ).fetchall()
         return [OutboxRow(int(r[0]), r[1], r[2], r[3], r[4], int(r[5]), r[6], r[7]) for r in rows]
 
@@ -241,24 +251,6 @@ class Store(EntityStoreMixin):
             return
         with self._tx() as db:
             db.executemany("DELETE FROM outbox WHERE seq = ?", [(int(seq),) for seq in seqs])
-
-    def outbox_size(self) -> int:
-        return int(self._db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0])
-
-    def status(self, pairs: Collection[tuple[str, str]] | None = None) -> list[TypeStatus]:
-        """每个（账套, 类型）的状态，见 query_status。"""
-        return query_status(self._db, pairs)
-
-    def is_fresh(self) -> bool:
-        """全新（或丢失后重建）的状态库：没有任何水位、快照（含附加数据源的）和待发事件。
-
-        main 用它配合 Redis 判断是不是状态卷丢了：库是新的但流已存在，就不能悄悄重新回填。
-        """
-        row = self._db.execute(
-            "SELECT (SELECT COUNT(*) FROM type_state WHERE watermark IS NOT NULL), "
-            "(SELECT COUNT(*) FROM snapshot), (SELECT COUNT(*) FROM entity_snap), (SELECT COUNT(*) FROM outbox)"
-        ).fetchone()
-        return not any(int(value) for value in row)
 
     # ---- 轮询端 ----
 

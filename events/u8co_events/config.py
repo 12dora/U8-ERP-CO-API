@@ -31,7 +31,7 @@ from u8co_events.winhost import default_path
 from u8co_events.zone import zone_of
 
 
-DEFAULT_CONFIG = default_path("/etc/u8co-events/config.json", "events", "config.json")
+DEFAULT_CONFIG = default_path("/etc/u8co-events/config.json", "events", "config", "config.json")
 DEFAULT_STATE = default_path("/var/lib/u8co-events/state.sqlite3", "events", "data", "state.sqlite3")
 
 _TOP_KEYS = frozenset(
@@ -175,6 +175,10 @@ class Config:
     timezone: tzinfo | None = None
     # 只在 publisher.kind=http 时有值。
     push: PushConf | None = None
+
+    def codes(self) -> frozenset[str]:
+        """配置里的账套号。发布和积压只看这些账套的事件。"""
+        return frozenset(account.acc for account in self.accounts)
 
     def pairs(self) -> frozenset[tuple[str, str]]:
         """配置里的全部（账套, 类型）。状态和健康检查只看这些，去掉的类型留下的旧行不算。"""
@@ -337,9 +341,12 @@ def config_path() -> Path:
 def load(path: Path | None = None) -> Config:
     target = path if path is not None else config_path()
     try:
-        raw = target.read_text(encoding="utf-8")
+        # Windows 上的记事本保存时可能带 BOM。
+        raw = target.read_text(encoding="utf-8-sig")
     except OSError:
         raise ConfigError(f"读不了配置文件 {target}") from None
+    except UnicodeDecodeError:
+        raise ConfigError(f"配置文件 {target} 不是 UTF-8 文本") from None
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
@@ -354,7 +361,7 @@ def read_private(path: str, what: str) -> str:
         with open(target, "rb") as handle:
             if private_file.exposed(handle.fileno()):
                 raise ConfigError(f"{what}文件 {target} 权限过宽，请 chmod 600（Windows 上收紧 ACL）")
-            return handle.read().decode("utf-8")
+            return handle.read().decode("utf-8-sig")
     except FileNotFoundError:
         raise ConfigError(f"找不到{what}文件 {target}") from None
     except (OSError, UnicodeDecodeError):

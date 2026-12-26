@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import socket
 import threading
 import urllib.error
 import urllib.request
@@ -20,7 +22,7 @@ from typing import Any, Protocol
 from u8co_events import metrics
 from u8co_events.config import Config
 from u8co_events.readonly import ReadOnlyState
-from u8co_events.status import TypeStatus, parse_utc
+from u8co_events.status import OutboxHead, TypeStatus, parse_utc
 
 log = logging.getLogger("u8co_events")
 
@@ -41,6 +43,10 @@ class StateView(Protocol):
     def status(self, pairs: Collection[tuple[str, str]] | None = None) -> list[TypeStatus]: ...
 
     def outbox_size(self) -> int: ...
+
+    def outbox_kept(self) -> dict[str, int]: ...
+
+    def outbox_head(self) -> OutboxHead | None: ...
 
 
 def _age(ts: str | None, now: datetime) -> float | None:
@@ -66,6 +72,18 @@ def type_row(st: TypeStatus, now: datetime) -> dict[str, Any]:
     }
 
 
+def _head_row(head: OutboxHead | None, loop: metrics.Publishing | None) -> dict[str, Any] | None:
+    if head is None:
+        return None
+    failures, error = (0, None) if loop is None else loop.head_failure(head.seq)
+    row = {name: getattr(head, name) for name in ("account", "type", "id", "code", "kind", "created_at")}
+    return {**row, "failures": failures, "error": error}
+
+
+def _kept_text(kept: Mapping[str, int]) -> list[str]:
+    return [f"账套 {acc} 不在配置里，它的 {count} 个事件留在状态库，不发送；账套加回后接着发" for acc, count in kept.items()]
+
+
 def _recent_resets(rows: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
     """24 小时内发生过水位倒退（库被还原等）的类型行；更早的只在 types 里留记录。"""
     return [
@@ -86,7 +104,7 @@ class Monitor:
     """汇总状态。threads / checks / notes 在 run 模式下由 main 传入；status 命令下为空。
 
     checks 返回的是问题（报不健康），notes 返回的是警告（照常 200，写进 warnings）。
-    只看配置里的（账套, 类型），配置里去掉的类型留下的旧行不算。
+    只看配置里的（账套, 类型），配置里去掉的类型留下的旧行不算；去掉的账套没发出的事件写进警告。
     """
 
     def __init__(
@@ -105,6 +123,7 @@ class Monitor:
         self._started = self._now()
         # 含附加数据源的类型行（ar_process、gl_voucher、archive:customer……），同样看延迟、扫描、水位倒退。
         self._pairs = set(cfg.pairs())
+        self.accounts = cfg.codes()
         # 会被测试还原的账套：水位倒退只记警告（见 AccountConf.restored_by_tests）。
         self._test_accounts = frozenset(account.acc for account in cfg.accounts if account.restored_by_tests)
 
@@ -121,7 +140,8 @@ class Monitor:
         at = now or self._now()
         return [type_row(st, at) for st in state.status(self._pairs)]
 
-    def report(self, state: StateView) -> dict[str, Any]:
+    def report(self, state: StateView, loop: metrics.Publishing | None = None) -> dict[str, Any]:
+        """loop 是发布循环；status 命令没有，首条的失败次数为 0。"""
         now = self._now()
         rows = self.type_rows(state, now)
         size = state.outbox_size()
@@ -129,9 +149,10 @@ class Monitor:
         return {
             "ok": not problems,
             "problems": problems,
-            "warnings": self._warnings(rows, now),
+            "warnings": self._warnings(rows, now) + _kept_text(state.outbox_kept()),
             "now": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "outbox_size": size,
+            "outbox_head": _head_row(state.outbox_head(), loop),
             "outbox_high_water": self._cfg.outbox_high_water,
             "types": rows,
         }
@@ -178,10 +199,22 @@ class Monitor:
         return found
 
 
+class ListenFailed(RuntimeError):
+    """health.listen 监听不了。"""
+
+
 class _Server(HTTPServer):
+    # Windows 上 SO_REUSEADDR 允许两个进程监听同一个端口，改用独占。
+    allow_reuse_address = os.name != "nt"
     monitor: Monitor
     state_path: str
     publishing: Publishing
+    serving = False
+
+    def server_bind(self) -> None:
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 # (状态码, Content-Type, 正文)
@@ -202,14 +235,14 @@ class _Handler(BaseHTTPRequestHandler):
         build = self._metrics if self.path == "/metrics" else self._report
         try:
             # 每个请求开一个只读连接，用完就关（SQLite 连接不跨线程）。
-            with closing(ReadOnlyState(self.server.state_path)) as state:
+            with closing(ReadOnlyState(self.server.state_path, self.server.monitor.accounts)) as state:
                 reply = build(state)
         except Exception as exc:
             reply = _json_reply(503, {"ok": False, "problems": [f"读状态失败: {type(exc).__name__}"]})
         self._send(reply)
 
     def _report(self, state: ReadOnlyState) -> _Reply:
-        body = self.server.monitor.report(state)
+        body = self.server.monitor.report(state, self.server.publishing())
         return _json_reply(200 if body["ok"] or self.path == "/status" else 503, body)
 
     def _metrics(self, state: ReadOnlyState) -> _Reply:
@@ -234,25 +267,32 @@ def split_listen(listen: str) -> tuple[str, int]:
     return host.strip("[]"), int(port)
 
 
-def start_server(listen: str, monitor: Monitor, state_path: str, publishing: Publishing = lambda: None) -> _Server:
-    """在后台线程起 HTTP 服务，返回 server（调用方 shutdown）。"""
-    host, port = split_listen(listen)
-    server = _Server((host, port), _Handler)
+def bind(listen: str) -> _Server:
+    """占住监听地址，还不应答请求（start_server 之后才应答）。"""
+    try:
+        return _Server(split_listen(listen), _Handler)
+    except (OSError, OverflowError) as exc:
+        raise ListenFailed(f"状态地址 health.listen={listen} 监听不了，端口可能被别的程序占用：{exc}") from exc
+
+
+def start_server(server: _Server, monitor: Monitor, state_path: str, publishing: Publishing = lambda: None) -> None:
+    """在后台线程应答请求，由调用方 stop_server。"""
     server.monitor = monitor
     server.state_path = state_path
     server.publishing = publishing
-    thread = threading.Thread(target=server.serve_forever, name="health", daemon=True)
-    thread.start()
-    return server
+    server.serving = True
+    threading.Thread(target=server.serve_forever, name="health", daemon=True).start()
 
 
 def stop_server(server: _Server) -> None:
-    server.shutdown()
+    # 没有开始应答时 shutdown 会一直等。
+    if server.serving:
+        server.shutdown()
     server.server_close()
 
 
 def probe(listen: str, timeout: float = 5.0) -> int:
-    """给容器 HEALTHCHECK 用：/healthz 返回 200 则 0，否则 1。"""
+    """/healthz 返回 200 则 0，否则 1；应答原样写到标准输出。只连本机，不走代理。"""
     if not listen:
         return 0
     host, port = split_listen(listen)
@@ -260,8 +300,13 @@ def probe(listen: str, timeout: float = 5.0) -> int:
         host = "127.0.0.1"
     if ":" in host:
         host = f"[{host}]"
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with urllib.request.urlopen(f"http://{host}:{port}/healthz", timeout=timeout) as resp:
+        with opener.open(f"http://{host}:{port}/healthz", timeout=timeout) as resp:
+            print(resp.read().decode("utf-8", "replace"))
             return 0 if resp.status == 200 else 1
+    except urllib.error.HTTPError as exc:
+        print(exc.read().decode("utf-8", "replace"))
+        return 1
     except (urllib.error.URLError, OSError):
         return 1

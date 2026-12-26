@@ -21,7 +21,7 @@ from pathlib import Path
 
 from u8co_events.config import ConfigError, PushConf, read_secret
 from u8co_events.diff import Scope, event_id, payload_text, utc_text
-from u8co_events.publisher import PublishError
+from u8co_events.publisher import DeliveryUnknown, PublishError
 from u8co_events.state import OutboxRow
 
 _SECRET_PREFIX = "whsec_"
@@ -108,10 +108,14 @@ class HttpPushPublisher:
         self._drop_if_closed()
         try:
             self._conn.request("POST", self._target, body, self._headers(row.event_id, body))
-            response = self._conn.getresponse()
         except _NET_ERRORS as exc:
             self._conn.close()
             raise PublishError(f"HTTP 推送失败：{type(exc).__name__}") from None
+        try:
+            response = self._conn.getresponse()
+        except _NET_ERRORS as exc:
+            self._conn.close()
+            raise DeliveryUnknown(f"HTTP 推送失败：{type(exc).__name__}") from None
         if not 200 <= response.status < 300:
             # 后面可能还有应答（如 103 之后的最终应答），这条连接不能再用，否则下一个事件会读到它。
             self._discard(response)
