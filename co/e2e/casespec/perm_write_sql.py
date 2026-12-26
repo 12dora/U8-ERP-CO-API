@@ -1,6 +1,6 @@
-"""写路由权限用例（perm_write）的 SQL：记录级数据权限开关与库存选项的查改、测试操作员本人的数据权限行、挑末级货位。
+"""写路由权限用例的 SQL：记录级数据权限开关与模块选项的查改、测试操作员本人的数据权限行、挑另一个末级货位。
 
-只动测试账套的 AA_BusObject_base（iAuthType = 0 的已有对象行）、AccInformation（ST 的已有选项行）和「测试操作员本人」
+只动测试账套的 AA_BusObject_base（iAuthType = 0 的已有对象行）、AccInformation（清单里的已有选项行）和「测试操作员本人」
 （isUserGroup = 0）的 AA_HoldAuth 行；插入前调用方先确认本人在这些对象上没有任何行，删除删到的只会是本用例插入的行。
 拼进 SQL 的只有经 nlit 校验的操作员编码、经 safe_lot 校验的档案编码和本模块固定清单里的对象号、选项名。
 """
@@ -10,12 +10,14 @@ from __future__ import annotations
 from co.e2e.casespec.perm_check_sql import nlit
 from co.e2e.casespec.stock_plus_sql import safe_lot
 
-# 对象号 → 库存模块控制它的选项。
-OBJECTS = {"warehouse": "bWarehouseCheck", "position": "bPostionCheck"}
+# 对象号 →（模块，控制它的选项）。
+OPTIONS = {"warehouse": ("ST", "bWarehouseCheck"), "position": ("ST", "bPostionCheck"), "customer": ("SA", "bAuth_Cus")}
+STOCK_OBJECTS = ("warehouse", "position")
+SALE_OBJECTS = ("customer",)
 
 
 def _obj(name: str) -> str:
-    if name not in OBJECTS:
+    if name not in OPTIONS:
         raise ValueError("对象号不在清单里")
     return "N'" + name + "'"
 
@@ -31,20 +33,19 @@ def _bus(name: str) -> str:
 
 
 def _opt(name: str) -> str:
-    if name not in OBJECTS.values():
-        raise ValueError("选项名不在清单里")
-    return f"cSysID = N'ST' AND cName = N'{name}'"
+    _obj(name)
+    module, option = OPTIONS[name]
+    return f"cSysID = N'{module}' AND cName = N'{option}'"
 
 
-def state_sql(op: str) -> str:
-    """一行：仓库开关|货位开关|bWarehouseCheck|bPostionCheck|本人数据权限行数|本人数据权限管理员行数。缺行记 -。"""
-    names = tuple(OBJECTS)
+def state_sql(op: str, names: tuple[str, ...] = STOCK_OBJECTS) -> str:
+    """一行：各对象开关|各对象的模块选项|本人数据权限行数|本人数据权限管理员行数。缺行记 -。"""
     buses = " + N'|' + ".join(
         f"ISNULL((SELECT TOP (1) CONVERT(varchar(1), ISNULL(bAuthControl, 0)) FROM AA_BusObject_base WHERE {_bus(n)}), '-')"
         for n in names
     )
     opts = " + N'|' + ".join(
-        f"ISNULL((SELECT TOP (1) cValue FROM AccInformation WHERE {_opt(OBJECTS[n])}), N'-')" for n in names
+        f"ISNULL((SELECT TOP (1) cValue FROM AccInformation WHERE {_opt(n)}), N'-')" for n in names
     )
     inlist = ", ".join(_obj(n) for n in names)
     hold = f"SELECT COUNT(*) FROM AA_HoldAuth WHERE isUserGroup = 0 AND cUserId = {nlit(op)} AND cBusObId IN ({inlist})"
@@ -71,7 +72,7 @@ def option_set_sql(name: str, value: str) -> str:
         raise ValueError("选项值不能拼进 SQL")
     return (
         "SET NOCOUNT ON;\n"
-        f"UPDATE AccInformation SET cValue = N'{value}' WHERE {_opt(OBJECTS[name])};\n"
+        f"UPDATE AccInformation SET cValue = N'{value}' WHERE {_opt(name)};\n"
         "SELECT N'ROW:' + CONVERT(varchar(12), @@ROWCOUNT) AS v;\n"
     )
 
@@ -95,6 +96,16 @@ def revoke_sql(op: str, name: str) -> str:
     )
 
 
+def other_pos_sql(wh: str, pos: str) -> str:
+    """同一仓库里另一个末级货位；没有时没有行。"""
+    return (
+        "SET NOCOUNT ON;\n"
+        "SELECT TOP (1) N'ROW:' + LTRIM(RTRIM(p.cPosCode)) AS v FROM dbo.Position AS p\n"
+        f"WHERE p.cWhCode = N'{safe_lot(wh)}' AND p.cPosCode <> N'{safe_lot(pos)}' AND ISNULL(p.bPosEnd, 0) = 1\n"
+        "ORDER BY p.cPosCode;\n"
+    )
+
+
 def perm_write_samples() -> list[tuple[str, str]]:
     return [
         ("perm-write-state", state_sql("op-001")),
@@ -102,4 +113,7 @@ def perm_write_samples() -> list[tuple[str, str]]:
         ("perm-write-option", option_set_sql("position", "True")),
         ("perm-write-grant", grant_sql("op-001", "warehouse", "W01")),
         ("perm-write-revoke", revoke_sql("op-001", "position")),
+        ("perm-write-sale-state", state_sql("op-001", SALE_OBJECTS)),
+        ("perm-write-sale-option", option_set_sql("customer", "True")),
+        ("perm-write-other-pos", other_pos_sql("W01", "A01")),
     ]

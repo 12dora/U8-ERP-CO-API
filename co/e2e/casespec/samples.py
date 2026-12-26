@@ -72,6 +72,7 @@ from co.e2e.casespec.stock_more_sql import stock_more_samples
 from co.e2e.casespec.gl_controlled_sql import gl_controlled_samples
 from co.e2e.casespec.made_inv_sql import made_samples
 from co.e2e.casespec.stock_serials_sql import serials_samples
+from co.e2e.casespec.stock_serials_bins_sql import serials_bins_samples
 from co.e2e.casespec.stock_serials_gen_sql import serials_gen_samples
 from co.e2e.casespec.position_adjust_sql import position_adjust_samples
 from co.e2e.casespec.pu_settle_read_sql import pu_settle_samples
@@ -253,7 +254,7 @@ def _round_samples_more() -> list[tuple[str, str]]:
     rows.extend(pu_settle_man_samples() + pu_settle_foreign_samples() + settle_replay_samples() + exgain_replay_samples() + replay_prep_samples())  # pu_settle_manual；重做比对
     rows.extend(pu_arr_in_samples() + pu_multi_samples() + pu_aux_samples() + pu_receipt_edit_samples() + purchase_sourced_edit_samples() + purchase_edit_extra_samples() + stock_free_edit_samples() + stock_project_samples())  # pu_arrival_in / purchase_sourced_edit / purchase_edit_extra / stock_free_edit
     rows.extend(arrival_close_samples() + close_more_samples() + po_from_app_samples() + po_app_fx_samples() + po_app_price_samples() + vendor_price_adjust_samples())
-    rows.extend(made_samples() + serials_samples() + serials_gen_samples())  # made_inv / mo_alloc；stock_serials
+    rows.extend(made_samples() + serials_samples() + serials_gen_samples() + serials_bins_samples())  # made_inv / mo_alloc；stock_serials
     rows.extend(sale_out_trim_samples())  # sale_out_trim
     rows.extend(sale_out_lines_samples())  # sale_out_lines
     rows.extend(dispatch_add_samples() + voucher_change_samples() + red_invoice_edit_samples() + sale_edit_more_samples() + sale_out_invoiced_defines_samples() + recode_samples() + blue_red_samples() + tax_fix_samples() + invoice_multi_samples() + invoice_red_out_link_samples() + invoice_sum_samples() + invoice_rate_samples() + invoice_credit_samples() + dispatch_credit_samples() + return_credit_samples() + dispatch_bdefine_samples())  # dispatch_add / recode / sale_blue_red；invoice_multi / invoice_red_out_link / invoice_sum / invoice_rate / invoice_credit；dispatch_line_bdefine

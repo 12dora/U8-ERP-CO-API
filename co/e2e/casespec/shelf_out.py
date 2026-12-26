@@ -4,7 +4,8 @@ shelf-out-made：材料出库（蓝字、退料）、其他出库、红字采购
   按结存带；修改里换入保质期存货并新增行；同一批号两组日期时要求指明。
 shelf-position-adjust-made：货位仓库备料后其他出库与货位调整单带货位结存的日期。
 shelf-sale-gen-made：参照发货单生成销售出库时指定批号，行上日期取结存。
-shelf-po-add-made：参照采购订单的采购入库修改里新增保质期存货行（日期必填，保质期取档案）；到货单、采购订单生成入库时给批号和日期。
+shelf-po-add-made：参照采购订单的采购入库修改里新增保质期存货行（日期必填，保质期取档案）；到货单、采购订单生成入库时给批号和日期；
+  参照来料检验单、来料不良品处理单的入库行带到货行的日期。
 步骤 kind 为 "custom"，sql_name 是操作名（SHELF_OPS 并入 ops_run）。
 """
 
@@ -58,7 +59,8 @@ _WRITES = {
     "shelf-out-made": ("other_in", "material_out", "other_out", "purchase_in", "sale_out", "transfer"),
     "shelf-position-adjust-made": ("other_in", "other_out", "position_adjust"),
     "shelf-sale-gen-made": ("other_in", "sale_order", "dispatch", "sale_out"),
-    "shelf-po-add-made": ("purchase_order", "purchase_in", "other_in", "arrival", "purchase_return"),
+    "shelf-po-add-made": ("purchase_order", "purchase_in", "other_in", "arrival", "purchase_return",
+                          "qm_incoming_inspect", "qm_incoming_check", "qm_incoming_reject"),
     "shelf-opening-made": ("stock_opening",),
 }
 
@@ -67,6 +69,8 @@ def _case(name: str) -> CaseSpec:
     tags = [f"{verb}:{kind}" for kind in _WRITES[name] for verb in ("new", "w")]
     routes = (ARC_CREATE, "/v1/vouchers/create", "/v1/vouchers/delete", ARC_DELETE)
     step = Step("custom", sql_name=_op(name), id_from="none")
+    if name == "shelf-po-add-made":
+        tags.append("wf")  # 检验单、不良品处理单受审批流控制时由用例审批、弃审
     return CaseSpec(name, _TITLES[name], (), (step,), True, tags=frozenset((*tags, "stock", "arc:inventory")),
                     routes=routes, observe=True)
 

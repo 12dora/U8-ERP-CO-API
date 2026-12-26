@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from co.e2e.casespec.flow_pick_sql import plain_agreement_or_none
 from co.e2e.casespec.mo_close_sql import safe_id
+from co.e2e.casespec.sale_out_trim_sql import _bit
 
 
 def _one(expr: str, frm: str) -> str:
@@ -94,7 +95,23 @@ def ro_sql(name: str, doc_id: str, bag: dict[str, str]) -> str:
     return builder(doc_id, bag)
 
 
+def ro_settled_sql(dl: str, line: str) -> str:
+    """退货行「结算完毕」标记的原值：1|<bSettleAll>，NULL 时后一段为空。"""
+    expr = "N'1|' + ISNULL(CONVERT(varchar(1), x.bSettleAll), N'')"
+    return _one(expr, f"FROM dbo.DispatchLists AS x WHERE x.DLID = {safe_id(dl)} AND x.iDLsID = {safe_id(line)}")
+
+
+def ro_settle_sql(dl: str, line: str, value: str) -> str:
+    """写自建退货行的「结算完毕」标记（1、0，空串为 NULL）；一行：<改动行数>。"""
+    return f"""SET NOCOUNT ON;
+UPDATE dbo.DispatchLists SET bSettleAll = {_bit(value)} WHERE DLID = {safe_id(dl)} AND iDLsID = {safe_id(line)};
+SELECT N'ROW:' + CONVERT(varchar(12), @@ROWCOUNT) AS v;
+"""
+
+
 def ro_samples() -> list[tuple[str, str]]:
     rows = [("more-" + lead.replace("_", "-"), sql()) for lead, _names, _flags, sql in RO_PACKS]
+    rows.append(("more-ro-settled", ro_settled_sql("100", "101")))
+    rows.append(("more-ro-settle", ro_settle_sql("100", "101", "1")))
     rows.extend(("more-" + name.replace("_", "-"), fn("100", {"ro_ret": "90"})) for name, fn in _READBACK.items())
     return rows

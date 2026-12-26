@@ -5,12 +5,13 @@ from __future__ import annotations
 import unittest
 from types import SimpleNamespace
 
+from co.e2e.casespec import ops_run
 from co.e2e.casespec.catalog import known_names
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.picks import pick_keys
 from co.e2e.casespec.runner import _HANDLERS
 from co.e2e.casespec.sale_red_out import RO_BUILDERS, RO_CLEANUP, ro_cases, ro_out, ro_return
-from co.e2e.casespec.sale_red_out_sql import RO_PACKS, ro_sql
+from co.e2e.casespec.sale_red_out_sql import RO_PACKS, ro_settle_sql, ro_sql
 from co.e2e.casespec.steps import finish_call
 from co.e2e.casespec.wiring import EDIT_BUILDERS, EDIT_PACKS, edit_samples, edit_sql, has_edit
 from co.e2e.tests import support
@@ -174,6 +175,17 @@ class RedOutCleanupTests(unittest.TestCase):
 
     def test_nothing_made(self) -> None:
         self.assertEqual(RO_CLEANUP[_NAME](_cleanup_env(_Replay({}), {}), _NAME), "没有新建的单据")
+
+
+class RefuseRowTests(unittest.TestCase):
+    def test_registered_and_flag_sql(self) -> None:
+        self.assertIn("sale-red-out-refuse-row", known_names())
+        self.assertIn("sale_red_out_refuse_row", ops_run._ops())
+        self.assertIn("bSettleAll = 1 WHERE DLID = 7 AND iDLsID = 8", ro_settle_sql("7", "8", "1"))
+        self.assertIn("bSettleAll = NULL", ro_settle_sql("7", "8", ""))
+        for call in (lambda: ro_settle_sql("7", "8 OR 1=1", "0"), lambda: ro_settle_sql("7", "8", "2")):
+            with self.assertRaises(ValueError):
+                call()
 
 
 class RedOutSqlTests(unittest.TestCase):

@@ -14,6 +14,8 @@ sale-out-trim-compensate：货位仓库里结存 >= 2 的货位 → 销售订单
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -64,6 +66,21 @@ def _track(run: _Run, dl: int, known: set[int]) -> list[int]:
             run.drop("sale_out", doc)
             known.add(doc)
     return docs
+
+
+@contextmanager
+def _flag_on(run: _Run, read: str, write: Callable[[str], str], what: str) -> Iterator[None]:
+    """块内把一行的标记置 1，退出时写回原值（含 NULL）。read 答 1|<原值>，write(值) 答改动行数；第一次改动在保护块里。"""
+    old = run.pick(read, 2)
+    if old is None:
+        raise _Fail(f"读不到{what}的原值")
+    try:
+        if run.cell(write("1")) != "1":
+            raise _Fail(what + "应改 1 行")
+        yield
+    finally:
+        if run.cell(write(old[1])) != "1":
+            raise _Fail(f"还原{what}应改 1 行")
 
 
 def _gen_out(run: _Run, dl: int, line: str, qty: int) -> tuple[int, dict]:

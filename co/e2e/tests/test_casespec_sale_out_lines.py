@@ -76,6 +76,44 @@ def _doc(line: int, **more: object) -> dict:
     return {"type": "sale_out", "head": {"id": line, "cwhcode": "W1"}, "lines": [{"autoid": line, "idlsid": 21, **more}]}
 
 
+class FreezeSqlTests(unittest.TestCase):
+    def test_flag_and_code_are_checked(self) -> None:
+        self.assertIn("bFreeze = 1 WHERE cWhCode = N'W01'", q.freeze_sql("W01", "1"))
+        self.assertIn("bFreeze = 0", q.freeze_sql("W01", "0"))
+        self.assertIn("bFreeze = NULL", q.freeze_sql("W01", ""))
+        for call in (lambda: q.freeze_sql("W01'--", "1"), lambda: q.freeze_sql("W01", "1; DROP")):
+            with self.assertRaises(ValueError):
+                call()
+
+
+class RefusedCallTests(unittest.TestCase):
+    def test_document_made_by_a_non_200_answer_is_registered(self) -> None:
+        client = _Replay({_GEN: [_refuse(504, "outcome_unknown", "超时")]})
+        with mock.patch.object(sp, "run_guarded", _Sql([("SELECT DISTINCT b.ID", [_rows("5")])])):
+            run = sp._Run(_env(client), _SPEC)
+            self.assertEqual(m._gen(run, 7, None)[0], 504)
+        self.assertEqual([(extra["type"], extra["id"]) for _route, extra, _what in run.undo], [("sale_out", 5)])
+
+
+class FlagTests(unittest.TestCase):
+    def _freeze(self, first: str) -> list[str]:
+        sql = _Sql([("bFreeze = 1", [first]), ("ISNULL(CONVERT", [_rows("1|")]), ("bFreeze = NULL", [_rows("1")])])
+        with mock.patch.object(sp, "run_guarded", sql), mock.patch.object(m, "_refused", lambda *_a, **_k: {}):
+            run = sp._Run(_env(_Replay({})), _SPEC)
+            if first == _rows("1"):
+                m._wh_frozen(run, 7, 21, "W2")
+            else:
+                with self.assertRaises(sp._Fail):
+                    m._wh_frozen(run, 7, 21, "W2")
+        return sql.seen
+
+    def test_null_is_written_back(self) -> None:
+        self.assertIn("bFreeze = NULL", self._freeze(_rows("1"))[-1])
+
+    def test_failed_first_write_is_still_restored(self) -> None:
+        self.assertIn("bFreeze = NULL", self._freeze("")[-1])
+
+
 class DiffTests(unittest.TestCase):
     def test_only_keys_and_numbers_may_differ(self) -> None:
         self.assertEqual(m.doc_diff([_doc(1, iquantity=2, cchecksignflag="A")], [_doc(9, iquantity=2, cchecksignflag="B")]), [])
@@ -88,14 +126,14 @@ class DiffTests(unittest.TestCase):
 _LINE = "21|11|W1|1.0000|{0}.0000"
 
 
-def _qa_sql() -> _Sql:
+def _qa_sql(after_refused: str = "") -> _Sql:
     return _Sql([
         ("ORDER BY ISNULL(i.iGroupType", [_rows("C1|ST|D1|P1|I1|W1")]),
         ("SO_SODetails AS d WHERE d.ID", [_rows("11")]),
         ("DispatchLists AS x WHERE x.DLID", [_rows(_LINE.format(0))]),
         ("bQANeedCheck = 1", [_rows("1")]),
         ("bQANeedCheck = 0", [_rows("1")]),
-        ("SELECT DISTINCT b.ID", [_rows("5")]),
+        ("SELECT DISTINCT b.ID", [after_refused, _rows("5")]),
     ])
 
 
@@ -117,9 +155,10 @@ class QaTests(unittest.TestCase):
         self.assertEqual(kinds, ["sale_out", "dispatch", "sale_order"])
 
     def test_accepting_the_line_fails_and_still_clears_the_flag(self) -> None:
-        client, sql = _qa_client(_ok(id=5)), _qa_sql()
+        client, sql = _qa_client(_ok(id=5)), _qa_sql(_rows("5"))
         status, detail = _run(m.sale_out_lines_qa, client, sql)
         self.assertEqual(status, "FAIL", detail)
+        self.assertIn("sale_out", [fields["type"] for route, fields in client.calls if route.endswith("/delete")])
         self.assertTrue(any("bQANeedCheck = 0" in query for query in sql.seen))
 
 

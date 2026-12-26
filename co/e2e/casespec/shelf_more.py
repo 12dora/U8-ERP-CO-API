@@ -92,8 +92,10 @@ def opening(run: _Run, made: Made) -> tuple[str, str]:
     add = {"op": "add", **line, "cwhcode": base.wh, "cbatch": LOT2, "dmadedate": made2, "dvdate": valid2}
     run.ok(UPDATE, {"type": _OPENING, "id": doc, "lines": [add]}, "期初结存单新增行")
     _opening_rows(run, doc, item.inv)
+    # 库存选项「审核时改现存量」打开的账套，审核之后才有现存量。
+    verify(run, _OPENING, doc)
     stock = run.cells(stock_rows_sql(item.inv))
     if len(stock) != 2 or any(row.split("|")[4:6] != [str(SHELF_DAYS["imassdate"]), "3"] for row in stock):
         raise _Fail(f"现存量应有两个批号、保质期取存货档案 {stock}"[:240])
-    run.settle(1)
+    run.settle(2)
     return "PASS", f"自建存货 {item.inv}：期初结存单 {doc} 新增和加行都按存货档案写保质期"

@@ -32,6 +32,7 @@ from co.e2e.casespec.arc_gl import glarc_cases
 from co.e2e.casespec.qm_write import qmi_cases
 from co.e2e.casespec.sale_red_invoice import rs_cases
 from co.e2e.casespec.sale_red_out import ro_cases
+from co.e2e.casespec.sale_red_refuse import sale_red_refuse_cases
 from co.e2e.casespec.so_lock import lock_cases
 from co.e2e.casespec.pu_red_chain import redpur_cases
 from co.e2e.casespec.stock_other_docs import sm_cases
@@ -107,6 +108,7 @@ from co.e2e.casespec.ia_sa_fa import ia_sa_fa_cases
 from co.e2e.casespec.made_inv import made_cases
 from co.e2e.casespec.stock_serials import serials_cases
 from co.e2e.casespec.stock_serial_list import serial_list_cases
+from co.e2e.casespec.stock_serials_bins import serials_bins_cases
 from co.e2e.casespec.stock_serials_gen import serials_gen_cases
 from co.e2e.casespec.stock_serials_update import serials_update_cases
 from co.e2e.casespec.mo_alloc import mo_alloc_cases
@@ -196,6 +198,8 @@ from co.e2e.casespec.col_auth_list import list_key_cases
 from co.e2e.casespec.compat_drift import compat_drift_cases
 from co.e2e.casespec.perm_write import perm_write_cases
 from co.e2e.casespec.perm_write_gate import perm_write_gate_cases
+from co.e2e.casespec.perm_write_gen import perm_write_gen_cases
+from co.e2e.casespec.perm_write_granted import perm_write_granted_cases
 from co.e2e.casespec.compose_chains import compose_chain_cases
 from co.e2e.casespec.compose_sale_out import compose_sale_out_cases
 from co.e2e.casespec.compose_sale_out_code import compose_sale_out_code_cases
@@ -270,7 +274,7 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     # 不良品处理单参照检验单生单、审核弃审、删除；不良品处理单修改；生产订单修改替换替代料
     # （都自建自删，失败时尽力补偿）
     later += qm_reject_cases() + qm_reject_update_cases() + purchase_in_qm_reject_cases() + mo_subs_replace_cases()
-    later += mon_cases() + mo_progress_cases() + mo_comps_cases() + rs_cases() + ro_cases()  # 生产订单子件增删改；红字销售发票、红字销售出库参照退货单
+    later += mon_cases() + mo_progress_cases() + mo_comps_cases() + rs_cases() + ro_cases() + sale_red_refuse_cases()  # 生产订单子件增删改；红字销售发票、红字销售出库参照退货单
     # 红字采购链路；检验单、不良品处理单走一轮审批（自建自删，失败时尽力撤销提交并删除）。合一条语句（PLR0915）。
     later += redpur_cases() + qm_wf_cycle_cases()
     later += lock_cases()  # 销售订单 / 采购订单锁定、解锁
@@ -322,7 +326,7 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     # 并在同一句里，build_cases 语句数有上限。
     later += read_columns_cases() + qm_merged_cases() + mfg_source_cases() + limit_issue_gen_cases() + limit_issue_rows_cases() + stock_limit_cases() + mfg_stock_more_cases() + qm_merge_cases() + qm_merge_reject_cases() + qm_chain_cases() + unit_source_cases() + qm_over_cases() + qm_other_cases() + qm_other_write_cases() + pu_settle_cases() + pu_settle_write_cases() + ia_sa_fa_cases() + return_apply_cases() + mgmt_gl_cases() + mgmt_sa_cases() + sale_quote_cases()
     # 自建保质期存货的无来源采购入库（自建存货，本步删单删存货）；序列号入出库（账套没准备时 N/A，自建自删）。
-    later += made_cases() + serials_cases() + serial_list_cases() + serials_gen_cases() + serials_update_cases()
+    later += made_cases() + serials_cases() + serial_list_cases() + serials_gen_cases() + serials_update_cases() + serials_bins_cases()
     # 生产订单子件固定用量、损耗率、辅计量（自建母件、物料清单和单位，本步删除）；ATO 生产订单参照销售订单生成
     # （带 ato 固定数据的账套，生成后删除；拒绝路径），并在同一句里，build_cases 语句数有上限。
     # 替代 BOM、带自由项的清单、辅计量和分段损耗行的修改（自建母件，本步删除）。
@@ -358,7 +362,7 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     # 排在写入策略之前，与它合一条语句（PLR0915）。
     # 字段权限遮蔽（col_auth_cases）：临时给测试操作员加字段权限行，核对置空与 masked_fields，结束删行（独占）。
     # 存货核算制单（ia_voucher_cases）：记账、制单、取消制单、恢复记账一整轮，同样独占、排在最后。
-    later += chain_sale_cases() + chain_purchase_cases() + perm_cases() + perm_module_dep_cases() + col_auth_cases() + list_key_cases() + perm_write_cases() + perm_write_gate_cases() + readonly_exception_cases() + write_policy_cases() + compat_drift_cases() + ia_u8_engine_cases() + live_close_cases() + ia_voucher_cases()
+    later += chain_sale_cases() + chain_purchase_cases() + perm_cases() + perm_module_dep_cases() + col_auth_cases() + list_key_cases() + perm_write_cases() + perm_write_gate_cases() + perm_write_gen_cases() + perm_write_granted_cases() + readonly_exception_cases() + write_policy_cases() + compat_drift_cases() + ia_u8_engine_cases() + live_close_cases() + ia_voucher_cases()
     return first + arap_gen_cases() + fin_cases() + arc_cases() + later
 
 

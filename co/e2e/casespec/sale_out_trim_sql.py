@@ -22,6 +22,13 @@ def _plain_stock(wh: str) -> str:
     return _avail(f"c.cWhCode = {wh} AND c.cInvCode = i.cInvCode AND ISNULL(c.cBatch, N'') = N''")
 
 
+def _bit(value: str) -> str:
+    """标记列的写入字面量：1、0，空串为 NULL。"""
+    if value not in ("", "0", "1"):
+        raise ValueError("标记值只能是 1、0 或空")
+    return value or "NULL"
+
+
 def multi_pick_sql() -> str:
     # 跨仓库多张出库单：同一存货（不管批次 / 保质期 / 序列号、无自由项）在两个不管货位的仓库里，仓库 1 可用量 >= 3
     # （发货行 A 2 + 行 B 1），仓库 2 可用量 >= 1（发货行 C 1）。客户|销售类型|部门|业务员|存货|仓库 1|仓库 2。

@@ -107,6 +107,9 @@ class _StepSite:
     def fresh(self, count: int) -> list[str]:
         return ["SN"] * count
 
+    def stock_rows(self) -> list[tuple[list[str], dict]]:
+        return [(self.stock, {})]
+
     def states(self, *_args: object) -> None:
         pass
 

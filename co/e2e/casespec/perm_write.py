@@ -29,7 +29,15 @@ from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.perm_cache import NOT_OFF, is_off
 from co.e2e.casespec.perm_check_io import call_as
 from co.e2e.casespec.perm_write_gate import enforced
-from co.e2e.casespec.perm_write_sql import OBJECTS, bus_set_sql, grant_sql, option_set_sql, revoke_sql, state_sql
+from co.e2e.casespec.perm_write_sql import (
+    OPTIONS,
+    STOCK_OBJECTS,
+    bus_set_sql,
+    grant_sql,
+    option_set_sql,
+    revoke_sql,
+    state_sql,
+)
 from co.e2e.casespec.stock_plus import _SALE_TAGS, _Fail, _guard, _NotApplicable, _Run
 from co.e2e.casespec.stock_plus_sql import safe_lot
 from co.e2e.casespec.stock_project import _NONE, _head, _lines, _projects, _styles, _want_project
@@ -51,9 +59,8 @@ def _expect(ok: bool, message: str) -> None:
         raise _Fail(message)
 
 
-def _actor(run: _Run) -> Operator:
-    if not is_off(run.env):
-        raise _NotApplicable(NOT_OFF)
+def _restricted(run: _Run) -> tuple[Operator, dict]:
+    """配置的非主管受限操作员和他的权限快照。"""
     op = perm_operator(run.env)
     if op is None:
         raise _NotApplicable(NO_PERM_OP)
@@ -61,7 +68,13 @@ def _actor(run: _Run) -> Operator:
     _expect(status == 200, f"受限操作员 perm/snapshot 得 {status} {snap.get('code')}")
     if snap.get("supervisor") is True:
         raise _NotApplicable("受限操作员是账套主管，权限控制不生效")
-    return op
+    return op, snap
+
+
+def _actor(run: _Run) -> Operator:
+    if not is_off(run.env):
+        raise _NotApplicable(NOT_OFF)
+    return _restricted(run)[0]
 
 
 def _reaching(run: _Run) -> Operator:
@@ -102,26 +115,30 @@ def _restore(run: _Run, query: str, want: str, what: str) -> str:
     return "" if got == [want] else f"{what}应得 {want}，实际 {got}"
 
 
-# ---- 仓库、货位数据权限 ----
+# ---- 记录级数据权限 ----
 
 
-def _position_state(run: _Run, op: Operator) -> list[str]:
-    state = row(run.env, run.spec, state_sql(op.code))
-    if len(state) != 6 or "-" in state[:4]:
-        raise _NotApplicable("账套缺仓库、货位的数据权限对象行或库存选项行")
-    if state[4] != "0" or state[5] != "0":
-        raise _NotApplicable("受限操作员已有仓库、货位的数据权限行或是数据权限管理员，不改动，请人工核对")
-    if any(value not in ("True", "False") for value in state[2:4]):
-        raise _NotApplicable(f"库存选项值不是 True / False：{state[2:4]}")
+def _auth_state(run: _Run, op: Operator, names: tuple[str, ...]) -> list[str]:
+    """names 各对象的开关、模块选项原值；本人在这些对象上已有权限行时记 N/A。"""
+    count = len(names)
+    state = row(run.env, run.spec, state_sql(op.code, names))
+    if len(state) != 2 * count + 2 or "-" in state[:2 * count]:
+        raise _NotApplicable(f"账套缺 {'、'.join(names)} 的数据权限对象行或模块选项行")
+    if state[-2:] != ["0", "0"]:
+        raise _NotApplicable(f"受限操作员已有 {'、'.join(names)} 的数据权限行或是数据权限管理员，不改动，请人工核对")
+    if any(value not in ("True", "False") for value in state[count:2 * count]):
+        raise _NotApplicable(f"模块选项值不是 True / False：{state[count:2 * count]}")
     return state
 
 
-def _position_restore(run: _Run, op: Operator, state: list[str]) -> tuple[tuple[str, Callable[[], str]], ...]:
+def _auth_restore(run: _Run, op: Operator, names: tuple[str, ...],
+                  state: list[str]) -> tuple[tuple[str, Callable[[], str]], ...]:
     undos: list[tuple[str, Callable[[], str]]] = []
-    for index, name in enumerate(OBJECTS):
+    for index, name in enumerate(names):
         undos.append(("删除数据权限行", lambda n=name: _restore(run, revoke_sql(op.code, n), "0", "删除数据权限行")))
         undos.append(("恢复对象开关", lambda n=name, v=state[index]: _restore(run, bus_set_sql(n, int(v)), "1", "恢复对象开关")))
-        undos.append(("恢复库存选项", lambda n=name, v=state[index + 2]: _restore(run, option_set_sql(n, v), "1", "恢复库存选项")))
+        undos.append(("恢复模块选项",
+                      lambda n=name, v=state[index + len(names)]: _restore(run, option_set_sql(n, v), "1", "恢复模块选项")))
     return tuple(undos)
 
 
@@ -141,16 +158,27 @@ def _position_bodies(run: _Run) -> tuple[str, str, dict, dict]:
     return wh, pos, body, change
 
 
-def _position_steps(run: _Run, op: Operator, at: tuple[str, str], calls: tuple) -> str:
+def _other_position(run: _Run, op: Operator, other: str, calls: tuple) -> None:
+    """已有仓库权限、只授了另一个货位时仍拒绝。"""
+    _sql_ok(run, grant_sql(op.code, "position", other), "授予另一个货位的权限")
+    for route, body, what in calls:
+        _denied(run, op, (route, body), _DENIED_ROW, f"只有另一个货位权限的{what}")
+    _expect(row(run.env, run.spec, revoke_sql(op.code, "position")) == ["0"], "撤销货位权限后仍有行")
+
+
+def _position_steps(run: _Run, op: Operator, at: tuple[str, str], calls: tuple, other: str = "") -> str:
+    """other 给了同仓另一个货位时，加查只授它仍 403。"""
     wh, pos = at
-    for name, option in OBJECTS.items():
+    for name in STOCK_OBJECTS:
         _sql_ok(run, bus_set_sql(name, 1), f"打开 {name} 对象开关")
-        _sql_ok(run, option_set_sql(name, "True"), f"打开库存选项 {option}")
+        _sql_ok(run, option_set_sql(name, "True"), f"打开库存选项 {OPTIONS[name][1]}")
     for route, body, what in calls:
         _denied(run, op, (route, body), _DENIED_ROW, f"没有仓库、货位权限的{what}")
     _sql_ok(run, grant_sql(op.code, "warehouse", wh), "授予仓库权限")
     for route, body, what in calls:
         _denied(run, op, (route, body), _DENIED_ROW, f"只有仓库权限的{what}")
+    if other:
+        _other_position(run, op, other, calls)
     _sql_ok(run, option_set_sql("position", "False"), "关闭库存选项 bPostionCheck")
     _passed(run, op, calls[0][:2], _DENIED_ROW, "货位选项关闭时的新增")
     _sql_ok(run, option_set_sql("position", "True"), "打开库存选项 bPostionCheck")
@@ -164,7 +192,7 @@ def _position_steps(run: _Run, op: Operator, at: tuple[str, str], calls: tuple) 
 
 def _positions_body(run: _Run) -> tuple[str, str]:
     op = _reaching(run)
-    state = _position_state(run, op)
+    state = _auth_state(run, op, STOCK_OBJECTS)
     wh, pos, create, change = _position_bodies(run)
     calls = ((_CREATE, create, "新增"), (_UPDATE, change, "修改"))
 
@@ -172,7 +200,7 @@ def _positions_body(run: _Run) -> tuple[str, str]:
         got = _position_steps(run, op, (wh, pos), calls)
         return "PASS", "缺仓库或货位权限时新增、修改 403，货位选项关闭时不核对货位，授权后越过核对：" + got
 
-    return with_restore(body, _position_restore(run, op, state))
+    return with_restore(body, _auth_restore(run, op, STOCK_OBJECTS, state))
 
 
 # ---- 项目字段权限 ----
@@ -292,14 +320,23 @@ def _function(run: _Run, op: Operator, need: tuple[str, str], ask: tuple[str, di
     return f"缺 {code}：403「{text}」"
 
 
-def _function_body(run: _Run) -> tuple[str, str]:
-    op = _actor(run)
+def _archive_asks(run: _Run) -> tuple[dict, dict] | None:
+    """（新增发运方式, 改批次档案）两个请求正文；账套没有可用数据时返回 None。"""
     code, column = _batch_pick(run.env, run.spec)
     free = run.cell(arc_contrast_pick_sql("shipping_choice"))
     if not code or not free:
-        return "N/A", "账套没有可改的批次档案或空闲的发运方式编码"
+        return None
     shipping = {"archive": "shipping_choice", "code": free, "fields": {"name": "U8CO 权限核对"}}
     batch = {"archive": "batch_property", "code": code, "fields": {column: "U8CO"}}
+    return shipping, batch
+
+
+def _function_body(run: _Run) -> tuple[str, str]:
+    op = _actor(run)
+    asks = _archive_asks(run)
+    if asks is None:
+        return "N/A", "账套没有可改的批次档案或空闲的发运方式编码"
+    shipping, batch = asks
     notes = [_function(run, op, ("AS006", "发运方式新增"), (_ARC_CREATE, shipping)),
              _function(run, op, ("AS703E", "批次档案修改"), (_ARC_UPDATE, batch))]
     return "PASS", "；".join(notes)

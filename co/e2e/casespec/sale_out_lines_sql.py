@@ -1,6 +1,7 @@
 """销售出库按行生单（sale_out_lines）的挑单、回读和造数 SQL。
 
-造数只有两处：excess_set_sql 改挑中存货的出库超额上限（用例结束前还原），qa_flag_sql 改用例自建发货行的「需要发货检验」标记。
+造数只有三处：excess_set_sql 改挑中存货的出库超额上限（用例结束前还原），qa_flag_sql 改用例自建发货行的「需要发货检验」标记，
+freeze_sql 冻结挑中的第二个仓库（挑单只取未冻结的，用例结束前按原值写回）。
 编码只接受 [0-9A-Za-z._-]（safe_lot），id 只接受正整数（safe_id）。挑单返回一行 ROW:a|b|…，挑不到返回空。
 """
 
@@ -8,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from co.e2e.casespec.sale_out_trim_sql import _one, _plain_stock, _qty
+from co.e2e.casespec.sale_out_trim_sql import _bit, _one, _plain_stock, _qty
 from co.e2e.casespec.stock_misc_sql import safe_id
 from co.e2e.casespec.stock_plus_sql import _SAFE, _sale_inv, _so_template, _template_cols, safe_lot
 
@@ -90,6 +91,20 @@ SELECT N'ROW:' + CONVERT(varchar(12), @@ROWCOUNT) AS v;
 """
 
 
+def frozen_sql(wh: str) -> str:
+    """仓库冻结标记的原值：1|<bFreeze>，NULL 时后一段为空。"""
+    expr = "N'1|' + ISNULL(CONVERT(varchar(1), w.bFreeze), N'')"
+    return _one(expr, f"FROM dbo.Warehouse AS w WHERE w.cWhCode = N'{safe_lot(wh)}'")
+
+
+def freeze_sql(wh: str, value: str) -> str:
+    """写仓库的冻结标记（1、0，空串为 NULL）；一行：<改动行数>。"""
+    return f"""SET NOCOUNT ON;
+UPDATE dbo.Warehouse SET bFreeze = {_bit(value)} WHERE cWhCode = N'{safe_lot(wh)}';
+SELECT N'ROW:' + CONVERT(varchar(12), @@ROWCOUNT) AS v;
+"""
+
+
 def sale_out_lines_samples() -> list[tuple[str, str]]:
     return [
         ("sol-option", option_sql("bCanModifySaleoutWh")),
@@ -100,4 +115,6 @@ def sale_out_lines_samples() -> list[tuple[str, str]]:
         ("sol-excess", excess_sql("I0001")),
         ("sol-excess-set", excess_set_sql("I0001", "0.5")),
         ("sol-qa-flag", qa_flag_sql("100", "101", True)),
+        ("sol-frozen", frozen_sql("W01")),
+        ("sol-freeze", freeze_sql("W01", "1")),
     ]

@@ -146,6 +146,80 @@ def _writes(step: Step) -> bool:
     return step.kind == "create" or step.route.endswith("/generate")
 
 
+# 独占用例，按目录顺序。
+EXCLUSIVE = [
+    "bridge-concurrency",
+    "ia-post-dry",
+    "ia-period-end-dry",
+    "openings-arap-live-cycle",
+    "openings-arap-live-cycle-ap",
+    "stock-opening-live-cycle",
+    "openings-ia-post-live",
+    # 不合格品记录单：临时打开 ST.bScrapCheck。
+    "scrap-record-verify-check-on",
+    # 补料：临时打开 ST.bComplementMustApply。
+    "limit-issue-over",
+    # 限额领料单连带写入：临时换桥的写入策略文件。
+    "limit-issue-implied",
+    "material-out-supplement-apply",
+    # 销售出库按行生单：临时改 ST.bCanModifySaleoutWh / bSaleOutCheck / bOverDispOut。
+    "sale-out-lines-warehouse",
+    "sale-out-lines-short-other",
+    "sale-out-over-dispatch",
+    # 超订单到货的舍入口径核对：临时关闭 PU.bOverPO。
+    "purchase-po-cap-rounding",
+    # 来源库存销售出库单换仓库选项翻转：临时改 SA.dSaleStartDate / ST.bSAcreat / ST.bCanModifySaleoutWh。
+    "sale-out-nosrc-wh-flip",
+    # 请购单按销售订单行需求跟踪：临时改存货档案；生成采购订单取价：临时打开 PU 取价选项。
+    "purchase-requisition-currency-link",
+    "purchase-order-from-requisition-price",
+    "archive-exchange-rate-floating",
+    "report-customer-credit-flip",
+    # 销售发票字段权限：临时改测试操作员本人的 07/cDefine10、07/iNatSum。
+    "sale-invoice-advance-cycle",
+    "col-auth-mask-sale-invoice-taxno",
+    "col-auth-mask-sale-invoice-amount",
+    # 记录级数据权限：临时打开账套部门开关和模块选项，期间整个账套的数据权限都变了。
+    "perm-module-dep",
+    # 字段权限：临时改测试操作员本人的字段权限，期间同一操作员的读取都会被遮蔽。
+    "col-auth-mask-sale-out",
+    "col-auth-mask-purchase-in",
+    "col-auth-mgmt-cogs",
+    "col-auth-mask-list-keys",
+    "col-auth-mask-list-filters",
+    # 写路由权限：临时打开账套仓库、货位数据权限开关和库存选项，临时加测试操作员的权限行。
+    "perm-write-positions",
+    "perm-write-project-field",
+    "perm-write-mixed-preview",
+    "perm-write-functions",
+    # 按行生单带货位、生单读来源单据的权限：临时打开账套数据权限开关和模块选项。
+    "perm-write-cposition",
+    "perm-gen-source-read",
+    # 写入策略：临时换整个桥的策略文件，期间别的写入也会被拒。
+    "wp-health",
+    "wp-deny-unlisted-type",
+    "wp-freeze-account",
+    "wp-window",
+    "wp-operator-deny",
+    "wp-max-lines",
+    "wp-invalid-keeps-last",
+    "wp-same-month",
+    "wp-tier2-still-test-only",
+    "wp-quota-minute",
+    # 兼容性自检演练：临时改通道账套库的结构。
+    "compat-drift",
+    # 非五项核算设置存货核算 U8 组件：临时改仓库计价方式并操作整月存货核算状态。
+    "ia-post-u8-engine-moving",
+    "ia-post-u8-engine-fifo",
+    "ia-close-u8-engine",
+    "ia-undo-non5-refused",
+    "ia-post-period-end-live",
+    "periods-unclose-reclose",
+    # 存货核算制单一整轮：记账、制单、取消制单、恢复记账，改整月存货核算状态。
+    "ia-voucher-post-cycle",
+]
+
+
 class CatalogTagTest(unittest.TestCase):
     def test_every_case_has_tags(self) -> None:
         empty = [spec.name for spec in build_cases({}) if not auto_tags(spec)]
@@ -177,78 +251,7 @@ class CatalogTagTest(unittest.TestCase):
         cases = _catalog()
         # 存货核算预演整月锁单据行、占全局写闸门，也独占；期初完整流程临时改结账标志，也独占；
         # 临时改账套汇率方式、信用余额表选项的两条也独占。
-        exclusive = [name for name, spec in cases.items() if spec.exclusive]
-        self.assertEqual(
-            exclusive,
-            [
-                "bridge-concurrency",
-                "ia-post-dry",
-                "ia-period-end-dry",
-                "openings-arap-live-cycle",
-                "openings-arap-live-cycle-ap",
-                "stock-opening-live-cycle",
-                "openings-ia-post-live",
-                # 不合格品记录单：临时打开 ST.bScrapCheck。
-                "scrap-record-verify-check-on",
-                # 补料：临时打开 ST.bComplementMustApply。
-                "limit-issue-over",
-                # 限额领料单连带写入：临时换桥的写入策略文件。
-                "limit-issue-implied",
-                "material-out-supplement-apply",
-                # 销售出库按行生单：临时改 ST.bCanModifySaleoutWh / bSaleOutCheck / bOverDispOut。
-                "sale-out-lines-warehouse",
-                "sale-out-lines-short-other",
-                "sale-out-over-dispatch",
-                # 超订单到货的舍入口径核对：临时关闭 PU.bOverPO。
-                "purchase-po-cap-rounding",
-                # 来源库存销售出库单换仓库选项翻转：临时改 SA.dSaleStartDate / ST.bSAcreat / ST.bCanModifySaleoutWh。
-                "sale-out-nosrc-wh-flip",
-                # 请购单按销售订单行需求跟踪：临时改存货档案；生成采购订单取价：临时打开 PU 取价选项。
-                "purchase-requisition-currency-link",
-                "purchase-order-from-requisition-price",
-                "archive-exchange-rate-floating",
-                "report-customer-credit-flip",
-                # 销售发票字段权限：临时改测试操作员本人的 07/cDefine10、07/iNatSum。
-                "sale-invoice-advance-cycle",
-                "col-auth-mask-sale-invoice-taxno",
-                "col-auth-mask-sale-invoice-amount",
-                # 记录级数据权限：临时打开账套部门开关和模块选项，期间整个账套的数据权限都变了。
-                "perm-module-dep",
-                # 字段权限：临时改测试操作员本人的字段权限，期间同一操作员的读取都会被遮蔽。
-                "col-auth-mask-sale-out",
-                "col-auth-mask-purchase-in",
-                "col-auth-mgmt-cogs",
-                "col-auth-mask-list-keys",
-                "col-auth-mask-list-filters",
-                # 写路由权限：临时打开账套仓库、货位数据权限开关和库存选项，临时加测试操作员的权限行。
-                "perm-write-positions",
-                "perm-write-project-field",
-                "perm-write-mixed-preview",
-                "perm-write-functions",
-                # 写入策略：临时换整个桥的策略文件，期间别的写入也会被拒。
-                "wp-health",
-                "wp-deny-unlisted-type",
-                "wp-freeze-account",
-                "wp-window",
-                "wp-operator-deny",
-                "wp-max-lines",
-                "wp-invalid-keeps-last",
-                "wp-same-month",
-                "wp-tier2-still-test-only",
-                "wp-quota-minute",
-                # 兼容性自检演练：临时改通道账套库的结构。
-                "compat-drift",
-                # 非五项核算设置存货核算 U8 组件：临时改仓库计价方式并操作整月存货核算状态。
-                "ia-post-u8-engine-moving",
-                "ia-post-u8-engine-fifo",
-                "ia-close-u8-engine",
-                "ia-undo-non5-refused",
-                "ia-post-period-end-live",
-                "periods-unclose-reclose",
-                # 存货核算制单一整轮：记账、制单、取消制单、恢复记账，改整月存货核算状态。
-                "ia-voucher-post-cycle",
-            ],
-        )
+        self.assertEqual([name for name, spec in cases.items() if spec.exclusive], EXCLUSIVE)
 
     def test_creators_carry_new_tag(self) -> None:
         # 期望成功的新建、生单一定带 new:<类型>（新构造器没登记类型时这里先挂）。probe 用例在自定义步骤里断言被拒。

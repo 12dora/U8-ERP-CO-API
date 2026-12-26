@@ -1,6 +1,8 @@
-"""保质期存货出库用例（shelf_out）的只读 SQL。编码只接受 safe_lot 允许的字符，id 只接受正整数。"""
+"""保质期存货出库用例（shelf_out）的回读 SQL，以及给自建到货单写批次日期的一条。编码只接受 safe_lot 允许的字符，id 只接受正整数。"""
 
 from __future__ import annotations
+
+from datetime import date
 
 from co.e2e.casespec.mo_close_sql import safe_id
 from co.e2e.casespec.stock_plus_sql import safe_lot
@@ -86,4 +88,13 @@ def shelf_out_samples() -> list[tuple[str, str]]:
         ("shelf-line-id", line_id_sql("other_out", 1)),
         ("shelf-codes", codes_sql()),
         ("shelf-other-wh", other_wh_sql("01")),
+        ("shelf-arrival-dates", arrival_dates_sql(1, "2026-01-01", "2026-01-31", 30)),
     ]
+
+
+def arrival_dates_sql(line: int, made: str, valid: str, days: int) -> str:
+    """给自建到货单的一行写生产日期、失效日期和保质期（日），同 U8 客户端录入；接口生成到货单不收这几列。返回改动行数。
+    不写批号：保存之后再补批号，删单后这个批号的现存量会留下负的待入数量。"""
+    return (f"SET NOCOUNT ON;\nUPDATE dbo.PU_ArrivalVouchs SET dPDate = '{date.fromisoformat(made)}',"
+            f" dVDate = '{date.fromisoformat(valid)}', imassdate = {int(days)}, cmassunit = 3 WHERE Autoid = {safe_id(str(line))};\n"
+            "SELECT N'ROW:' + CONVERT(varchar(10), @@ROWCOUNT) AS v;\n")

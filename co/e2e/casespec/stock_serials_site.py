@@ -56,6 +56,10 @@ class _Site:
         self.count += count
         return [f"{self.prefix}-{n:03d}" for n in range(self.count - count + 1, self.count + 1)]
 
+    def stock_rows(self) -> list[tuple[list[str], dict]]:
+        """备货单的各行：序列号和行上的其他字段。"""
+        return [(self.stock, {})]
+
     def twin(self, flags: dict[str, int]) -> _Site:
         """另一个序列号存货的同一套准备，备货为空。"""
         other = copy(self)
@@ -63,9 +67,13 @@ class _Site:
         other.prefix = "E2ESG-" + secrets.token_hex(4).upper()
         return other
 
+    def serial_states(self) -> str:
+        """本用例全部序列号的状态，原样文本。"""
+        return self.run.cell(sn_states_sql(self.inv, self.prefix))
+
     def states(self, serials: list[str], allowed: str, what: str) -> None:
         """allowed 为空表示应没有状态行，否则每个序列号的状态是其中一个。"""
-        cell = self.run.cell(sn_states_sql(self.inv, self.prefix))
+        cell = self.serial_states()
         have = dict(part.rsplit(":", 1) for part in cell.split(",") if part)
         got = [have.get(sn, "") for sn in serials]
         if any((one not in allowed or not one) if allowed else one for one in got):
@@ -160,7 +168,7 @@ def run_steps(site: _Site, steps: Steps) -> tuple[str, str]:
     """备货 3 件后逐步执行，每步之后清掉该步的单据并核对备货仍在库。说明先写略过了哪些步骤。"""
     run = site.run
     site.stock = site.fresh(3)
-    stock_in(site, site.wh, [(site.stock, {})])
+    stock_in(site, site.wh, site.stock_rows())
     base = len(run.undo)
     done, skipped = [], []
     for label, step in steps:

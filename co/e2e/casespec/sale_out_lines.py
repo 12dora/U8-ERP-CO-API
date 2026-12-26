@@ -3,7 +3,7 @@
 每条用例自建销售订单、发货单，自建自删（stock_plus._guard），挑不到数据记 N/A。改库存选项的用例独占运行，结束前还原。
 
 sale-out-lines-warehouse：发货单 1 行 2 个在仓库 1。选项 bCanModifySaleoutWh 关闭：换到仓库 2 409，写原仓库照常（预演）；
-  打开：仓库不存在 400、两个仓库指定单号 409、同一发货行分到两个仓库各 1 个 200 → 两张出库单，待出库各 1 →
+  打开：仓库不存在 400、仓库 2 冻结时换到它 409、两个仓库指定单号 409、同一发货行分到两个仓库各 1 个 200 → 两张出库单，待出库各 1 →
   审核、弃审仓库 2 的那张（现存量减 1、回来）→ 删除后累计出库、现存量、待出库回到原值。
 sale-out-lines-short-other：发货单两行，第 2 行的仓库没有现存量；选项 bSaleOutCheck 关闭（保存时就核对现存量）：整单 409，
   只出第 1 行 200。
@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from decimal import Decimal
+from functools import partial
 
 from co.e2e.casespec import flip_util as fu
 from co.e2e.casespec.env import Env
@@ -30,13 +31,15 @@ from co.e2e.casespec.sale_out_lines_sql import (
     doc_code_sql,
     excess_set_sql,
     excess_sql,
+    freeze_sql,
+    frozen_sql,
     option_sql,
     plain_pick_sql,
     qa_flag_sql,
     short_pick_sql,
     stock_state_sql,
 )
-from co.e2e.casespec.sale_out_trim import _brief, _dispatch_n, _order_n, _out_qty, _track
+from co.e2e.casespec.sale_out_trim import _brief, _dispatch_n, _flag_on, _order_n, _out_qty, _track
 from co.e2e.casespec.sale_out_trim_sql import doc_rows_sql, multi_pick_sql
 from co.e2e.casespec.stock_free_edit_sql import acc_opt_set_sql
 from co.e2e.casespec.stock_plus import _SALE_ROUTES, _SALE_TAGS, _dec, _Fail, _guard, _Run
@@ -62,10 +65,11 @@ def _gen(run: _Run, dl: int, lines: Lines | None, **more: object) -> tuple[int, 
     body: dict = {"type": "sale_out", "id": dl, **more}
     if lines is not None:
         body["lines"] = lines
-    status, payload = run.send(_GEN, body)
-    if status == 200 and "dry_run" not in more:
-        _track(run, dl, {extra["id"] for _route, extra, _what in run.undo if extra["type"] == "sale_out"})
-    return status, payload
+    try:
+        return run.send(_GEN, body)
+    finally:  # 真实请求不论应答如何（含拒绝、504）都可能已经建单：查到的都记下删除。
+        if "dry_run" not in more:
+            _track(run, dl, {extra["id"] for _route, extra, _what in run.undo if extra["type"] == "sale_out"})
 
 
 def _refused(run: _Run, dl: int, lines: Lines | None, want: tuple[int, str], text: str, **more: object) -> dict:
@@ -132,11 +136,18 @@ def _wh_off(run: _Run, dl: int, line: int, whs: tuple[str, str]) -> None:
         raise _Fail(f"选项关闭时写发货行自己的仓库应 200，实际 {_brief(status, payload)}")
 
 
+def _wh_frozen(run: _Run, dl: int, line: int, wh: str) -> None:
+    with _flag_on(run, frozen_sql(wh), partial(freeze_sql, wh), "仓库冻结标记"):
+        moved = [{"source_line_id": line, "quantity": 1, "cwhcode": wh}]
+        _refused(run, dl, moved, _CONFLICT, "目标仓库已冻结", dry_run=True)
+
+
 def _wh_on(run: _Run, dl: int, line: int, whs: tuple[str, str]) -> list[int]:
     _flip(run, _OPT_WH, True)
     bad = _refused(run, dl, [{"source_line_id": line, "quantity": 1, "cwhcode": _NO_WH}], _BAD, "仓库不存在")
     if bad.get("field") != "lines.0.cwhcode":
         raise _Fail(f"仓库不存在的 field 应为 lines.0.cwhcode，实际 {bad.get('field')}")
+    _wh_frozen(run, dl, line, whs[1])
     split = [{"source_line_id": line, "quantity": 1}, {"source_line_id": line, "quantity": 1, "cwhcode": whs[1]}]
     _refused(run, dl, split, _CONFLICT, "不能指定单号", head={"ccode": "E2E0000001"})
     docs = _made(run, dl, split, 2, "同一发货行分到两个仓库")[0]
@@ -371,7 +382,7 @@ def _case(name: str, title: str, exclusive: bool) -> CaseSpec:
 def sale_out_lines_cases() -> list[CaseSpec]:
     return [
         _case("sale-out-lines-warehouse",
-              "销售出库按行指定仓库：选项 bCanModifySaleoutWh 关闭 409；打开后同一发货行分到两个仓库，审核、弃审、删除后回到原值", True),
+              "销售出库按行指定仓库：选项 bCanModifySaleoutWh 关闭 409；打开后冻结仓库 409，同一发货行分到两个仓库，审核、弃审、删除后回到原值", True),
         _case("sale-out-lines-short-other",
               "销售出库按行生单不受其他行缺货影响：整单 409，只出有货的行 200", True),
         _case("sale-out-lines-oracle",
