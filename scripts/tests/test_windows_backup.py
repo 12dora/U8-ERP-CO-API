@@ -155,16 +155,20 @@ class BackupTest(unittest.TestCase):
             body = (
                 f". '{ROOT / 'api/windows/RestoreWidening.ps1'}'\n$script:BridgeRoot = '{folder}'\n$script:RuntimeRoot = '{folder}'\n"
                 "function Get-RuntimePath($Name) { '/r/config/api.env' }\nfunction Write-Warn { $script:Warned++ }\n"
+                "function Test-ApiInstalled { $true }\nfunction Test-EventsInstalled { $false }\n"
                 "$script:Warned = 0\n$bytes = { param($t) , [System.Text.Encoding]::UTF8.GetBytes($t) }\n"
-                "$plan = [pscustomobject]@{ Bridge = $false; Settings = [ordered]@{}; Writes = @(\n"
+                "$plan = [pscustomobject]@{ Bridge = $false; Api = $true; Settings = [ordered]@{}; Writes = @(\n"
                 "  [pscustomobject]@{ Path = '/r/config/bridge-secret.hex'; Bytes = $null },\n"
                 "  [pscustomobject]@{ Path = '/r/config/api.env'; Bytes = (& $bytes 'U8CO_BRIDGE_SECRET_FILE=/r/keys/s.hex') },\n"
                 "  [pscustomobject]@{ Path = '/r/keys/s.hex'; Bytes = (& $bytes ('a' * 64)) }) }\n"
                 "Test-SecretMatch $plan; $script:Warned\n"
                 "$plan.Writes[2].Bytes = & $bytes ('b' * 64); Test-SecretMatch $plan; $script:Warned\n"
-                "$plan.Writes = @($plan.Writes[0], $plan.Writes[1]); Test-SecretMatch $plan; $script:Warned"
+                "$plan.Writes = @($plan.Writes[0], $plan.Writes[1]); Test-SecretMatch $plan; $script:Warned\n"
+                "$plan.Writes[1].Bytes = & $bytes 'U8CO_BRIDGE_SECRET_FILE='\n"
+                "$script:BridgeRoot = ''; try { Test-SecretMatch $plan } catch { $_.Exception.Message -like '*U8CO_BRIDGE_SECRET_FILE*' }\n"
+                "$plan.Api = $false; Test-SecretMatch $plan; 'ok'"
             )
-            self.assertEqual(run_ps(_LOAD + _RESTORE + body), [0, 1, 1])
+            self.assertEqual(run_ps(_LOAD + _RESTORE + body), [0, 1, 1, True, "ok"])
 
     def test_restore_plan_covers_both_parts_and_removes_extras(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

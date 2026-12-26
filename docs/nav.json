@@ -427,6 +427,10 @@
    "title": "集成",
    "pages": [
     {
+     "path": "guide/agents.md",
+     "title": "用编码代理对接"
+    },
+    {
      "path": "mcp.md",
      "title": "MCP 服务"
     },
@@ -500,6 +504,10 @@
     {
      "path": "limitations.md",
      "title": "已知限制"
+    },
+    {
+     "path": "compatibility.md",
+     "title": "版本兼容性"
     },
     {
      "path": "u8-notes.md",

@@ -169,7 +169,7 @@ jobs:
         run: ./scripts/ci/build-cs.ps1 -OutDir "$env:RUNNER_TEMP/u8co-build"
 
   api-windows-service:
-    name: API 服务离线包与 Windows 宿主程序 (${{ matrix.os }})
+    name: 服务离线包与 Windows 宿主程序 (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -186,6 +186,10 @@ jobs:
       - name: scripts/ci/test-api-service.ps1
         shell: powershell
         run: ./scripts/ci/test-api-service.ps1
+      # 对端是模拟桥和本机的推送接收端；登记一个临时的 Windows 服务，测完删除。
+      - name: scripts/ci/test-events-service.ps1
+        shell: powershell
+        run: ./scripts/ci/test-events-service.ps1
 
   windows-installer:
     name: Windows 安装程序构建与冒烟 (${{ matrix.os }})
@@ -241,10 +245,24 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $probe "comprobe.exe.config") -Destination $dir -Force
           Write-Host "已生成 $out"
 
+  skill:
+    name: 编码代理技能（链接、请求例子与示例代码）
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      # 带 api 的依赖，请求例子按请求模型校验。
+      - name: unittest scripts/tests/test_skill*.py
+        run: uv run --frozen --project api python -m unittest discover -s scripts/tests -p "test_skill*.py" -v
+      # 用托管机自带的 .NET SDK。
+      - name: 编译 C# 示例
+        run: dotnet build skills/u8co-api/references/csharp/U8CoExample.csproj -c Release -warnaserror
+
   # 分支规则只要求这一项（名称见发布步骤）。新增任务时加进 needs。
   ci-ok:
     name: ci-ok
-    needs: [quality, api-tests, co-tests, co-e2e-probe, mcp-tests, events-tests, windows-python, leak-public, windows-build, api-windows-service, windows-installer, probe-build]
+    needs: [quality, api-tests, co-tests, co-e2e-probe, mcp-tests, events-tests, windows-python, leak-public, windows-build, api-windows-service, windows-installer, probe-build, skill]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -24,6 +24,7 @@
 - [Windows 安装与运维](docs/windows.md): 安装程序、无人值守安装、服务与目录、监控、更新、卸载、故障排查
 - [用脚本安装](docs/manual-install.md): 编译和安装桥、签名自检、运行 API 服务、按账套分流、升级与卸载
 - [Linux 部署](docs/linux.md): 连接文件、u8co-api setup 生成部署目录、检查与排错、事件服务、离线安装、systemd、升级与备份
+- [用编码代理对接](docs/guide/agents.md): 编码代理技能 skills/u8co-api 的安装、测试环境和结果检查
 - [MCP 服务](docs/mcp.md): 本地 MCP 服务的安装、配置，接入 Claude Code、Claude Desktop、Cursor，工具说明
 
 ## 接口
@@ -38,6 +39,7 @@
 - [错误码](docs/guide/errors.md): 错误体结构、全部错误码、重试规则
 - [单据通用规则](docs/guide/vouchers.md): 读取、列表、新增、修改、删除、审核、关闭、生单的通用规则
 - 支持总览：站点页面 `guide/matrix.html`（生成页，仓库里没有源文件）：每种单据、档案支持的操作，链接到接口卡片
+- [版本兼容性](docs/compatibility.md): 已验证的 U8 版本，生成和发送兼容报告
 - [已知限制](docs/limitations.md): 功能范围、写入分级与风险、一致性、预演、安全，与 U8 官方接口的覆盖对照
 - [单据事件](docs/events.md): 单据、票据、应收应付处理、总账凭证和基础档案的变化写入 Redis Streams 或以 HTTP 推送
 

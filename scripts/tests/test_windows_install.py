@@ -157,16 +157,16 @@ class FunctionsTest(unittest.TestCase):
     def test_failure_names_what_was_not_put_back(self) -> None:
         body = (
             "Initialize-ScriptResult 'x' 'x'\n"
-            "function Stop-ServicePair { throw '停不了' }\nfunction Start-PairBridge { throw '桥' }\nfunction Start-PairApi { $script:Api = 1 }\n"
+            "function Stop-PairEvents { throw '停不了' }\nfunction Stop-PairBridge { $script:Stopped = 1 }\nfunction Start-PairBridge { throw '桥' }\nfunction Start-PairApi { $script:Api = 1 }\n"
             "Undo-PairChange 'p' { throw '文件' } { $script:Net = 1 } 6>$null\n"
-            "$script:Net; $script:Api; $script:Unrecovered.Count\n"
+            "$script:Net; $script:Api; $script:Stopped; $script:Unrecovered.Count\n"
             "try { Stop-Script 'failed' '原因' } catch { Complete-Failure $_ $true }"
         )
         *steps, text = run_ps(body)
-        self.assertEqual(steps, [1, 1, 3])
+        self.assertEqual(steps, [1, 1, 1, 3])
         message = json.loads(text)["error"]["message"]
         self.assertTrue(message.startswith("原因"))
-        for part in ("放回文件：文件", "停止服务：停不了", "启动桥：桥"):
+        for part in ("放回文件：文件", "停止事件推送服务：停不了", "启动桥：桥"):
             self.assertIn(part, message)
 
     def test_accounts_and_bridge_addresses(self) -> None:
@@ -254,6 +254,30 @@ class FunctionsTest(unittest.TestCase):
             self.assertEqual(sorted(path.name for path in target.iterdir()), copied)
             self.assertEqual(run_ps(f"Find-UcrtDir '{target}'; try {{ Copy-Ucrt '{kits}' '{target}' }} catch {{ 'no' }}"), ["", "no"])
 
+    def test_requirements_merged(self) -> None:
+        first = "# uv export\ncffi==2.1 ; python_version >= '3.12' \\\n    --hash=sha256:aa \\\n    --hash=sha256:bb\n    # via x\nTzdata==1\n    --hash=sha256:cc\n"
+        same = "tzdata==1\n    --hash=sha256:cc\nredis==8.1.0\n    --hash=sha256:dd\n"
+        with tempfile.TemporaryDirectory() as folder:
+            texts = {"a": first, "b": same, "c": "cffi==2.2\nredis==9\nTZDATA==1\n", "d": "-e ./x\n"}
+            for name, text in texts.items():
+                Path(folder, name).write_text(text, encoding="utf-8")
+            read = "function Read-Case($n) { [System.IO.File]::ReadAllText((Join-Path '%s' $n)) }\n" % folder
+            [merged] = run_ps(read + "Merge-Requirements @((Read-Case 'a'), (Read-Case 'b'))")
+            self.assertEqual([line.split("==")[0] for line in merged.splitlines() if "==" in line], ["cffi", "Tzdata", "redis"])
+            self.assertEqual(merged.count("--hash="), 4)
+            body = "foreach ($n in 'c', 'd') { try { Merge-Requirements @((Read-Case 'a'), (Read-Case 'b'), (Read-Case $n)) } catch { $_.Exception.Message } }"
+            conflict, unknown = run_ps(read + body)
+        self.assertIn("cffi 2.1 / 2.2，redis 8.1.0 / 9", conflict)
+        self.assertNotIn("tzdata", conflict)
+        self.assertIn("-e ./x", unknown)
+
+    def test_client_modules_copied(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            run_ps(f"Copy-ClientModules '{ROOT}' '{folder}'")
+            names = {path.relative_to(folder).as_posix() for path in Path(folder).rglob("*") if path.is_file()}
+        want = {f"co/client/{path.name}" for path in (ROOT / "co/client").glob("*.py")} | {"co/__init__.py"}
+        self.assertEqual(names, want)
+
     def test_metadata(self) -> None:
         body = (
             "$m = Read-WheelMetadata \"Name: a`nVersion: 1`nLicense: long text`nLicense-Expression: MIT`n`nName: b\"; $m.Name; $m.License\n"
@@ -294,6 +318,34 @@ class JointsTest(unittest.TestCase):
         body = "Read-PasswordLine '-'; Read-PasswordLine '-'"
         self.assertEqual(run_ps(body, stdin="口令一 é\n第二行\n"), ["口令一 é", "第二行"])
 
+    def test_login_check_before_install(self) -> None:
+        load = LOAD_FUNCTIONS.format(
+            path=ROOT / "installer/check-logins.ps1", names="'Read-Accounts', 'Get-LoginPeriod', 'Test-Login', 'Test-Logins'"
+        )
+        accounts = [
+            {"acc": "801", "operator": "op001", "password": "口令 1"},
+            {"acc": "802", "operator": "op002", "password": "x", "year": 2020},
+            {"acc": "803", "operator": "op002", "password": "x"},
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            settings = Path(folder, "push.json")
+            settings.write_text(json.dumps({"accounts": accounts}), encoding="utf-8")
+            body = load + (
+                "Initialize-ScriptResult 'check-logins' ''\n"
+                f"$SettingsFile = '{settings}'; $BridgeRoot = '/b'; $script:Calls = @()\n"
+                "function Invoke-Captured($Exe, $Arguments, $InputText) {\n"
+                "  $script:Calls += (($Arguments -join ' ') + '|' + $InputText)\n"
+                "  $out = switch ($Arguments[4]) { '801' { '{\"ok\":true}' } '802' { '{\"ok\":false,\"message\":\"口令不正确\"}' } default { '' } }\n"
+                "  [pscustomobject]@{ Code = 3; Out = $out; Err = '' } }\n"
+                "Test-Logins\n"
+                "$script:Result['failed'] | ForEach-Object { $_.acc + $_.message }\n"
+                "$script:Calls[0].EndsWith('|口令 1' + \"`n\"); $script:Calls[0].Contains('口令 1') -and -not $script:Calls[0].Split('|')[0].Contains('口令')\n"
+                "$script:Calls[1].Split('|')[0]"
+            )
+            got = run_ps(body)
+        self.assertEqual(got[:4], ["802口令不正确", "803没有返回结果，退出码 3", True, True])
+        self.assertEqual(got[4], "--login-check --root /b --acc 802 --year 2020 --operator op002 --date 2020-12-31 --json")
+
     def test_connection_file(self) -> None:
         load = LOAD_FUNCTIONS.format(
             path=ROOT / "installer/read-connection.ps1", names="'Assert-CodeList', 'Read-Document', 'Read-Password', 'Assert-Connection', 'Read-Connection'"
@@ -320,7 +372,7 @@ class JointsTest(unittest.TestCase):
             self.assertEqual(run_ps(body), ["ok", *["no"] * 8, "ok", "http://192.0.2.10:18089/u8co"])
 
     def test_kept_settings_are_checked_on_an_upgrade(self) -> None:
-        load = LOAD_FUNCTIONS.format(path=ROOT / "api/windows/install-api.ps1", names="'Assert-KeptSettings', 'Test-InstallParams', 'Read-BridgeSecret', 'Test-TlsGiven'")
+        load = LOAD_FUNCTIONS.format(path=ROOT / "api/windows/install-api.ps1", names="'Assert-KeptSettings', 'Get-InstallSecretPath', 'Test-InstallParams', 'Read-BridgeSecret', 'Test-TlsGiven'")
         with tempfile.TemporaryDirectory() as folder:
             body = load + (
                 f"function Get-RuntimePath($Name) {{ Join-Path '{folder}' $Name }}\n"
@@ -328,6 +380,8 @@ class JointsTest(unittest.TestCase):
                 "function Test-PayloadPresent { }\nfunction Assert-ApiTree { }\nfunction Find-OwnRule { }\n"
                 "function Invoke-ApiHost($App, $Arguments) { $script:Asked = $Arguments -join ' '; [pscustomobject]@{ Code = $script:Code; Err = 'port' } }\n"
                 "function Get-Outcome { try { Test-InstallParams; 'ok' } catch { $_.Exception.Message } }\n"
+                "[void][System.IO.Directory]::CreateDirectory((Get-RuntimePath 'config')); [System.IO.File]::WriteAllText((Get-RuntimePath 'other.hex'), 's')\n"
+                f"[System.IO.File]::WriteAllText((Get-RuntimePath 'config\\api.env'), 'U8CO_BRIDGE_SECRET_FILE={folder}/other.hex')\n"
                 "$ServiceName = 'x'; $TlsCertFile = ''; $TlsPfx = ''; $BridgeSecretFile = ''; $BridgeUrl = 'u'; $BridgeLater = $false; $script:Code = 1\n"
                 "Get-Outcome\nforeach ($n in 'app/runtime', 'logs', 'config', 'keys') { [void][System.IO.Directory]::CreateDirectory((Get-RuntimePath $n)) }\n"
                 "foreach ($n in 'app\\u8co-api-service.exe', 'app\\runtime\\python.exe') { [System.IO.File]::WriteAllText((Get-RuntimePath $n), '') }\n"
@@ -340,6 +394,27 @@ class JointsTest(unittest.TestCase):
             asked = "--check-config --service-name x"
             broken, missing = "现有配置检查失败：port", "密钥文件不存在：/none"
             self.assertEqual(run_ps(body), ["ok", "ok", broken, asked, broken, asked + " --skip-tls", "ok", missing, True, "ok"])
+
+    def test_update_uses_the_configured_secret_file(self) -> None:
+        load = LOAD_FUNCTIONS.format(path=ROOT / "api/windows/install-api.ps1", names="'Install-Api', 'Get-InstallSecretPath'")
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "config").mkdir()
+            (Path(folder) / "config/api.env").write_text(f"U8CO_BRIDGE_SECRET_FILE={folder}/config/other.hex\n", encoding="utf-8")
+            body = load + (
+                f"$script:RuntimeRoot = '{folder}'\nfunction Get-RuntimePath($Name) {{ (Join-Path '{folder}' $Name).Replace('\\', '/') }}\n"
+                "function Assert-UnderRoot($Root, $Path) { if (-not $Path.StartsWith($Root)) { throw 'outside' }; $Path.Replace('\\', '/') }\n"
+                "function Assert-ApiService { $true }\nfunction Assert-InstallParams { }\nfunction Write-Rollback { }\nfunction Assert-ApiTree { }\nfunction Find-OwnRule { }\n"
+                "function Get-PayloadDir { 'p' }\nfunction Read-PayloadVersion { '1' }\nfunction Assert-KeptSettings { }\nfunction Clear-OldApp { }\nfunction Write-Host { }\n"
+                "function Read-BridgeSecret { $script:Secret }\nfunction Stop-ApiService { $script:Steps += 'stop,'; $true }\nfunction Write-InstallResult { }\n"
+                "function Update-Api($Source, $New, $Secret) { Copy-BridgeSecret $script:SecretPath $Secret ' API ' }\n"
+                "function Get-Outcome { $script:Steps = ''; try { Install-Api; $script:Steps + 'ok' } catch { $script:Steps + $_.Exception.Message } }\n"
+                "$ServiceName = 'x'; $TlsPfxPasswordFile = ''; $script:Secret = ''\n(Get-Outcome) -like '没有保存过桥的共享密钥*other.hex*'\n"
+                "$script:Secret = 'b' * 64; Get-Outcome; @($script:SavedFiles | ForEach-Object { $_.Path })[-1]\n$script:Secret = ''; Get-Outcome\n"
+                "[System.IO.File]::WriteAllText((Get-RuntimePath 'config\\api.env'), 'U8CO_BRIDGE_SECRET_FILE=/elsewhere/none.hex'); $script:Secret = 'b' * 64; Get-Outcome\n"
+                "[System.IO.File]::WriteAllText((Get-RuntimePath 'config\\api.env'), 'U8CO_BRIDGE_SECRET_FILE='); (Get-Outcome) -like 'api.env 没有写*'"
+            )
+            self.assertEqual(run_ps(body), [True, "stop,ok", f"{folder}/config/other.hex", "stop,ok", "outside", True])
+            self.assertEqual([path.name for path in sorted((Path(folder) / "config").iterdir())], ["api.env", "other.hex"])
 
     def test_side_not_installed(self) -> None:
         body = (

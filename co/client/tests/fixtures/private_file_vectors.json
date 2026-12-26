@@ -27,6 +27,18 @@
     {"name": "回调允许项照样算", "owner": "S-1-5-32-544", "process": "S-1-5-80-1-2-3-4-5", "aces": [[9, 1179785, "S-1-5-32-545"]], "secret": true, "no_foreign_write": false},
     {"name": "认不出的 ACE 按别的账户", "owner": "S-1-5-32-544", "process": "S-1-5-80-1-2-3-4-5", "aces": [[5, 1179785, ""]], "secret": true, "no_foreign_write": false},
     {"name": "所有者权限，所有者可信", "owner": "S-1-5-32-544", "process": "S-1-5-80-1-2-3-4-5", "aces": [[0, 2032127, "S-1-3-4"]], "secret": false, "no_foreign_write": false},
-    {"name": "所有者权限，所有者是别的账户", "owner": "S-1-5-21-1-2-3-1001", "process": "S-1-5-80-1-2-3-4-5", "aces": [[0, 2032127, "S-1-3-4"]], "secret": true, "no_foreign_write": true}
+    {"name": "所有者权限，所有者是别的账户", "owner": "S-1-5-21-1-2-3-1001", "process": "S-1-5-80-1-2-3-4-5", "aces": [[0, 2032127, "S-1-3-4"]], "secret": true, "no_foreign_write": true},
+    {"name": "离线检查时服务账户可读", "owner": "S-1-5-18", "process": "S-1-5-32-544", "service": "S-1-5-80-1-2-3-4-5", "aces": [[0, 1179785, "S-1-5-18"], [0, 1179785, "S-1-5-80-1-2-3-4-5"]], "secret": false, "no_foreign_write": false},
+    {"name": "没有给出服务账户", "owner": "S-1-5-18", "process": "S-1-5-32-544", "aces": [[0, 1179785, "S-1-5-18"], [0, 1179785, "S-1-5-80-1-2-3-4-5"]], "secret": true, "no_foreign_write": false},
+    {"name": "离线检查时别的服务账户可读", "owner": "S-1-5-18", "process": "S-1-5-32-544", "service": "S-1-5-80-1-2-3-4-5", "aces": [[0, 1179785, "S-1-5-80-1-2-3-4-5"], [0, 1179785, "S-1-5-80-1-2-3-4-6"]], "secret": true, "no_foreign_write": false}
+  ],
+  "service_sid": [
+    {"value": "S-1-5-80-1-2-3-4-5", "accepted": true},
+    {"value": "", "accepted": false},
+    {"value": "S-1-1-0", "accepted": false},
+    {"value": "S-1-5-80-0", "accepted": false},
+    {"value": "S-1-5-32-545", "accepted": false},
+    {"value": "S-1-5-80-1-2-3-4-5;S-1-5-80-1-2-3-4-6", "accepted": false},
+    {"value": "S-1-5-80-1-2-3-4-5\n", "accepted": false}
   ]
 }

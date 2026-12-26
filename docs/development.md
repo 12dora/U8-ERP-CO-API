@@ -77,6 +77,25 @@ powershell -ExecutionPolicy Bypass -File .\dev.ps1 run
 
 API 的单元测试使用进程内的假桥；`api/tests/test_simbridge.py` 是 API 经 HTTP 调模拟桥的端到端测试。
 
+## 修改 Windows 宿主程序和离线包 {#windows-host}
+
+API 服务和事件推送服务在 Windows 上各由一个宿主程序运行（`u8co-api-service.exe`、`u8co-events-service.exe`），源码都在 `api/windows/src/`：
+
+- `ServiceSpec.cs` 说明每个服务的模块名、启动参数、健康检查和配置核对命令、停机时限；进程看护、日志、失败恢复和命令行是共用代码。两个程序用同一批源文件编译，只有入口类（`ApiSpec`、`EventsSpec`）不同。
+- 用 .NET Framework 自带的 C# 5 编译器编译，约束同[桥](../CONTRIBUTING.md#5-c-约束)。
+
+`api/windows/build-payload.ps1` 生成两个服务共用的离线包：一份 Python、两边的依赖、`u8co_api`、`u8co_events`、`co/client` 和两个宿主程序。`api/uv.lock` 与 `events/uv.lock` 中同一个包的版本不同时停止；升级两边都用的依赖时两份锁文件一起改。
+
+在 Windows 上生成离线包后测试宿主程序（第二个脚本需要管理员，会登记一个临时服务，测完删除）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\api\windows\build-payload.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\ci\test-api-service.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\ci\test-events-service.ps1
+```
+
+事件服务的测试连接模拟桥和本机的推送接收端，不需要 U8。没有 Windows 时推送到自己的 fork，由 CI 执行同样的脚本。
+
 ## 修改桥 {#bridge}
 
 桥用 Windows 自带的 .NET Framework 编译器（`csc.exe`，C# 5）编译，不需要 Visual Studio 或 .NET SDK；Windows PowerShell 5.1 即可。

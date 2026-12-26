@@ -18,7 +18,7 @@
 
 ![管理工具的概览页：U8 连接服务和 API 服务的状态、访问地址和最近的错误](docs/images/manager-overview.png)
 
-> **适用范围**：只在用友 U8+ V18.0 上开发和验证。其他版本使用前，先运行[签名自检](docs/manual-install.md#签名自检)，并在[测试账套上回归](docs/testing.md#3-在你自己的-u8-测试账套上验证)。
+> **适用范围**：只在用友 U8+ V18.0 上开发和验证。其他版本的使用方法和反馈见[版本兼容性](docs/compatibility.md)。
 >
 > **本项目会修改 U8 中的业务数据。** 先在测试账套上验证，再按 [配置参考](docs/configuration.md) 逐步开放正式账套。
 
@@ -78,8 +78,8 @@ curl -H "Authorization: Bearer <调用方密钥>" http://127.0.0.1:18090/v1/co/h
 | 部署与运维 | [部署](docs/getting-started.md) · [Windows 安装与运维](docs/windows.md) · [Linux 部署](docs/linux.md) · [用脚本安装](docs/manual-install.md) · [管理工具](docs/guide/manager.md) |
 | 配置与安全 | [配置参考](docs/configuration.md) · [调用方认证](docs/authentication.md) · [U8 权限](docs/guide/permissions.md) · [安全](SECURITY.md) |
 | 调用接口 | [快速开始](docs/guide/quickstart.md) · [请求约定](docs/guide/conventions.md) · [写入](docs/guide/writes.md) · [错误码](docs/guide/errors.md) · [业务流程](docs/guide/flows.md) · [接口目录](docs/ref/) |
-| 集成 | [Python 客户端](docs/client.md) · [MCP 服务](docs/mcp.md) · [单据事件](docs/events.md) |
-| 说明 | [CO 接口与集成方式](docs/overview.md) · [已知限制](docs/limitations.md) · [U8 行为说明](docs/u8-notes.md) · [架构](docs/architecture.md) · [大量查询与只读副本](docs/heavy-reads.md) · [常见问题](docs/faq.md) |
+| 集成 | [用编码代理对接](docs/guide/agents.md) · [Python 客户端](docs/client.md) · [MCP 服务](docs/mcp.md) · [单据事件](docs/events.md) |
+| 说明 | [CO 接口与集成方式](docs/overview.md) · [版本兼容性](docs/compatibility.md) · [已知限制](docs/limitations.md) · [U8 行为说明](docs/u8-notes.md) · [架构](docs/architecture.md) · [大量查询与只读副本](docs/heavy-reads.md) · [常见问题](docs/faq.md) |
 | 参与开发 | [开发](docs/development.md) · [测试](docs/testing.md) · [贡献指南](CONTRIBUTING.md) · [变更日志](CHANGELOG.md) |
 
 ## English
