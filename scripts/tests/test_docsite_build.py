@@ -94,6 +94,19 @@ class DeterminismTest(SiteCase):
                       (out / "guide/writes.html").read_text(encoding="utf-8"))
         self.assertIn("Sitemap: https://docs.example.com/u8co/sitemap.xml", (out / "robots.txt").read_text(encoding="utf-8"))
 
+    def test_titles_carry_the_product_name(self):
+        out = self.build("t", PlainRenderer())
+        expected = {
+            "index.html": "用友 U8+ REST API 接口文档（非官方）",
+            "ref/sales/sale-order.html": "销售订单接口 · 用友 U8+ API",
+            "guide/matrix.html": "支持总览 · 用友 U8+ API",
+        }
+        for path, title in expected.items():
+            with self.subTest(path=path):
+                text = (out / path).read_text(encoding="utf-8")
+                self.assertIn(f"<title>{title}</title>", text)
+                self.assertIn(f'<meta property="og:title" content="{title}">', text)
+
     def test_unknown_route_fails(self):
         page = self.docs / "ref/sales/sale-order.md"
         page.write_text(page.read_text(encoding="utf-8") + "\n```op\nPOST vouchers/nope\n```\n", encoding="utf-8")

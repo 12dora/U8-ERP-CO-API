@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from docsite.pages import Nav, Page
 
 SITE_NAME = "U8 CO API"
+SEARCH_NAME = "用友 U8+ API"
+HOME_TITLE = "用友 U8+ REST API 接口文档（非官方）"
 TAGLINE = "用友 U8+ 业务组件 HTTP API"
 DISCLAIMER = (
     "非官方项目，与用友网络科技股份有限公司没有关联，也未获其认可或赞助。"
@@ -53,8 +55,16 @@ def _root(path: str) -> str:
     return "../" * path.count("/")
 
 
+def doc_title(frame: Frame) -> str:
+    """<title> 和 og:title：带产品全称，供搜索结果和浏览器标签使用。正文标题和导航仍用页面自己的标题。"""
+    if frame.path == "index.html":
+        return HOME_TITLE
+    is_interface = frame.path.startswith("ref/") and not frame.path.endswith("/overview.html")
+    return f"{frame.title}{'接口' if is_interface else ''} · {SEARCH_NAME}"
+
+
 def _meta(frame: Frame, info: SiteInfo) -> str:
-    title, desc = _e(frame.title), _e(frame.description)
+    title, desc = _e(doc_title(frame)), _e(frame.description)
     lines = [
         f'<meta name="description" content="{desc}">',
         '<meta property="og:type" content="article">',
@@ -122,7 +132,7 @@ def render_frame(frame: Frame, info: SiteInfo) -> str:
     )
     toc = toc_html(frame.toc)
     slots = {
-        "title": _e(frame.title if frame.path == "index.html" else f"{frame.title} · {SITE_NAME}"),
+        "title": _e(doc_title(frame)),
         "meta": _meta(frame, info),
         "root": _e(root),
         "site_name": SITE_NAME,
