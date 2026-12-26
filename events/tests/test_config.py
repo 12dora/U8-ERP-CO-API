@@ -295,3 +295,82 @@ def test_timezone_optional() -> None:
 def test_bad_timezone(value: object) -> None:
     with pytest.raises(ConfigError, match="timezone"):
         from_dict(_with(timezone=value), env={})
+
+
+def _http(**push: object) -> dict:
+    conf = {"url": "https://example.com/u8co-events", "secret_file": "/run/secrets/push"}
+    conf.update(push)
+    return _with(publisher={"kind": "http"}, push=conf)
+
+
+def test_http_publisher_defaults() -> None:
+    cfg = from_dict(_http(), env={})
+    assert cfg.publisher.kind == "http"
+    assert cfg.publisher.batch == 1
+    assert cfg.push.url == "https://example.com/u8co-events"
+    assert cfg.push.ca_file == ""
+    assert cfg.push.timeout_seconds == 10
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://192.0.2.10/hooks",
+        "https://example.com",
+        "https://example.com:8443/a/b?token=t&x=1",
+        "http://[2001:db8::10]:8080/hooks",
+    ],
+)
+def test_push_url_accepted(url: str) -> None:
+    assert from_dict(_http(url=url), env={}).push.url == url
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "",
+        "ftp://example.com/hooks",
+        "https:///hooks",
+        "https://user:pw@example.com/hooks",
+        "https://user@example.com/hooks",
+        "https://example.com/hooks#part",
+        "https://example.com/hooks#",
+        "https://example.com:0/hooks",
+        "https://example.com:70000/hooks",
+        "https://example.com/a b",
+        "https://example.com/a\nb",
+        "https://example.com/中文",
+    ],
+)
+def test_push_url_rejected_without_echoing_it(url: str) -> None:
+    with pytest.raises(ConfigError, match="push.url") as caught:
+        from_dict(_http(url=url), env={})
+    assert "example.com" not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("changes", "key"),
+    [
+        ({"publisher": {"kind": "http"}}, "push.url"),
+        ({"publisher": {"kind": "http"}, "push": {"url": "https://example.com/h"}}, "push.secret_file"),
+        ({"publisher": {"kind": "http", "batch": 1}}, "publisher.batch"),
+        ({"publisher": {"kind": "http", "batch": None}}, "publisher.batch"),
+        ({"publisher": {"kind": "webhook"}}, "publisher.kind"),
+        ({"push": {"target": "x"}}, "target"),
+    ],
+)
+def test_push_config_errors(changes: dict, key: str) -> None:
+    with pytest.raises(ConfigError, match=key):
+        from_dict(_with(**changes), env={})
+
+
+@pytest.mark.parametrize("value", [0, 61, "10", True])
+def test_push_timeout_bounds(value: object) -> None:
+    with pytest.raises(ConfigError, match="push.timeout_seconds"):
+        from_dict(_http(timeout_seconds=value), env={})
+
+
+def test_push_section_is_ignored_for_other_kinds() -> None:
+    cfg = from_dict(_with(push={"url": ""}), env={})
+    assert cfg.publisher.kind == "redis" and cfg.publisher.batch == 100
+    assert cfg.push is None

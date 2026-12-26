@@ -1,6 +1,6 @@
-"""命令行入口：u8co-events run | check | status | healthcheck。
+"""命令行入口：u8co-events run | check | status | healthcheck | push-test。
 
-run：一个轮询线程（写出箱）+ 一个发布线程（读出箱发 Redis）+ 可选的健康检查 HTTP。
+run：一个轮询线程（写出箱）+ 一个发布线程（读出箱发 Redis 或 HTTP 推送）+ 可选的健康检查 HTTP。
 每个线程各开一个 Store（SQLite 连接不跨线程）。任一线程异常退出就整体停下、非 0 退出，交给容器重启；
 出箱和水位都在 SQLite 里，重启后接着发、接着轮询，不丢事件。
 
@@ -19,14 +19,23 @@ import sys
 import threading
 from collections.abc import Callable, Sequence
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from u8co_events import bridge, config, health
 from u8co_events.config import Config, ConfigError
+from u8co_events.http_push import ping_row
 from u8co_events.outbox import OutboxLoop
 from u8co_events.poller import Poller
-from u8co_events.publisher import Publisher, RedisStreamsPublisher, RedisUnavailable, build_publisher, describe
+from u8co_events.publisher import (
+    Publisher,
+    PublishError,
+    RedisStreamsPublisher,
+    RedisUnavailable,
+    build_publisher,
+    describe,
+)
 from u8co_events.readonly import ReadOnlyState
 from u8co_events.source import SOURCE_MODULES, default_factory
 from u8co_events.state import Store
@@ -92,9 +101,11 @@ class Runner:
         while not self.stop.wait(1.0):
             if any(not th.is_alive() for th in self.threads.values()):
                 self.stop.set()
+        # 线程可能正卡在一次桥调用或 HTTP 推送里，最多等两个时限中较长的一个再多 10 秒。
+        push = self.cfg.push
+        limit = max(self.cfg.bridge.timeout_seconds, push.timeout_seconds if push else 0) + 10
         for th in self.threads.values():
-            # 轮询线程可能正卡在一次桥调用里，最多等桥超时再多 10 秒。
-            th.join(self.cfg.bridge.timeout_seconds + 10)
+            th.join(limit)
         self.publisher.close()
         return EXIT_FAIL if self.failed else EXIT_OK
 
@@ -119,7 +130,7 @@ def guard_reseed(cfg: Config, publisher: Publisher, init: bool) -> None:
 
 
 def _prepare(cfg: Config, init: bool) -> tuple[Any, Publisher]:
-    """启动前检查：状态库可写、数据源模块、密钥和操作员文件、Redis 持久化、状态卷是否丢失。"""
+    """启动前检查：状态库可写、数据源模块、密钥和操作员文件、发布目标（Redis 持久化和状态卷是否丢失）。"""
     with closing(Store(cfg.state_path)):
         pass
     # 配置里开了、但还没有实现模块的数据源：启动前就报配置错误。
@@ -151,7 +162,7 @@ def cmd_run(cfg: Config, args: argparse.Namespace) -> int:
     runner.start()
     server = None
     if cfg.health.listen:
-        server = health.start_server(cfg.health.listen, runner.monitor(), cfg.state_path)
+        server = health.start_server(cfg.health.listen, runner.monitor(), cfg.state_path, lambda: runner.loop)
     log.info("u8co-events 已启动：%d 个账套，发布到 %s", len(cfg.accounts), cfg.publisher.kind)
     try:
         return runner.wait()
@@ -186,11 +197,29 @@ def cmd_healthcheck(cfg: Config, _args: argparse.Namespace) -> int:
     return health.probe(cfg.health.listen)
 
 
+def cmd_push_test(cfg: Config, _args: argparse.Namespace) -> int:
+    """发一个测试事件。不打开状态库，服务运行中也能执行。"""
+    if cfg.publisher.kind != "http":
+        raise ConfigError("push-test 只用于 publisher.kind=http")
+    publisher = build_publisher(cfg)
+    row = ping_row(cfg.accounts[0].acc, datetime.now(UTC))
+    try:
+        publisher.publish([row])
+    except PublishError as exc:
+        print(f"测试事件 {row.event_id} 未送达：{exc}", file=sys.stderr)
+        return EXIT_FAIL
+    finally:
+        publisher.close()
+    print(f"测试事件 {row.event_id} 已送达（接收方应答 2xx）")
+    return EXIT_OK
+
+
 COMMANDS: dict[str, Callable[[Config, argparse.Namespace], int]] = {
     "run": cmd_run,
     "check": cmd_check,
     "status": cmd_status,
     "healthcheck": cmd_healthcheck,
+    "push-test": cmd_push_test,
 }
 
 
@@ -205,9 +234,10 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         action="store_true",
         help="状态库为空而 Redis 里已有 stream 时仍然启动（重新回填，之前没发出的事件会丢）",
     )
-    sub.add_parser("check", help="检查配置、密钥文件、状态库、Redis 持久化和状态卷是否丢失，不轮询")
+    sub.add_parser("check", help="检查配置、密钥文件、状态库和发布目标（Redis 持久化和状态卷是否丢失），不轮询、不推送")
     sub.add_parser("status", help="打印每种单据的水位、延迟、删除扫描和出箱积压（JSON，只读）")
     sub.add_parser("healthcheck", help="请求本机 /healthz，健康时退出码 0（给容器 HEALTHCHECK 用）")
+    sub.add_parser("push-test", help="向 push.url 发一个签名的测试事件（publisher.kind=http），送达时退出码 0")
     return parser.parse_args(argv)
 
 

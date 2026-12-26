@@ -18,12 +18,17 @@ from co.client.u8co_client import is_http_url
 from co.client.u8co_kinds import KIND_NAMES, NOTE_KINDS
 
 from u8co_events import private_file
+from u8co_events.conf_fields import ConfigError, file_path, flag, integer, known, number, section, text
+from u8co_events.publish_config import (
+    PublisherConf,
+    PushConf,
+    RedisConf,
+    publisher_conf,
+    push_conf,
+    redis_conf,
+)
 from u8co_events.winhost import default_path
 from u8co_events.zone import zone_of
-
-
-class ConfigError(RuntimeError):
-    pass
 
 
 DEFAULT_CONFIG = default_path("/etc/u8co-events/config.json", "events", "config.json")
@@ -41,6 +46,7 @@ _TOP_KEYS = frozenset(
         "outbox_high_water",
         "redis",
         "publisher",
+        "push",
         "health",
         "allow_reseed",
         "empty_scan_confirm_max",
@@ -51,20 +57,15 @@ _TOP_KEYS = frozenset(
 )
 _BRIDGE_KEYS = frozenset(("base_url", "secret_file", "timeout_seconds"))
 _ACCOUNT_KEYS = frozenset(("acc", "operator_file", "types", "sources", "archives", "restored_by_tests"))
-_REDIS_KEYS = frozenset(("url", "password_file", "stream_prefix", "maxlen", "allow_nondurable_redis"))
-_PUBLISHER_KEYS = frozenset(("kind", "batch", "idle_seconds"))
 _HEALTH_KEYS = frozenset(("listen",))
 
 _ACC = re.compile(r"^\d{3}\Z")
-_REDIS_URL = re.compile(r"^(?:redis|rediss|unix)://\S{1,500}\Z")
 _LISTEN = re.compile(r"^[A-Za-z0-9.:-]{1,253}:\d{1,5}\Z")
-_PREFIX = re.compile(r"^[A-Za-z0-9:_.-]{1,100}\Z")
 
 # 环境变量只覆盖路径，不覆盖行为开关。
 ENV_CONFIG = "U8CO_EVENTS_CONFIG"
 ENV_STATE = "U8CO_EVENTS_STATE"
 ENV_SECRET = "U8CO_EVENTS_SECRET_FILE"
-ENV_REDIS_PASSWORD = "U8CO_EVENTS_REDIS_PASSWORD_FILE"
 
 # 数据源。vouchers（单据，类型见 types）和 notes（应收应付票据）走单据轮询；其余各有自己的模块（见 source.py）。
 SOURCE_NAMES = ("vouchers", "arap_process", "archives", "gl", "notes", "stock")
@@ -144,22 +145,6 @@ class AccountConf:
 
 
 @dataclass(frozen=True)
-class RedisConf:
-    url: str
-    password_file: str
-    stream_prefix: str
-    maxlen: int
-    allow_nondurable_redis: bool
-
-
-@dataclass(frozen=True)
-class PublisherConf:
-    kind: str
-    batch: int
-    idle_seconds: float
-
-
-@dataclass(frozen=True)
 class HealthConf:
     listen: str
 
@@ -188,72 +173,12 @@ class Config:
     gl_closed_periods: int = 1
     # 登录日期和缺省年度按哪个时区取今天；None 为本机时区。
     timezone: tzinfo | None = None
+    # 只在 publisher.kind=http 时有值。
+    push: PushConf | None = None
 
     def pairs(self) -> frozenset[tuple[str, str]]:
         """配置里的全部（账套, 类型）。状态和健康检查只看这些，去掉的类型留下的旧行不算。"""
         return frozenset((account.acc, type_) for account in self.accounts for type_ in account.all_types())
-
-
-def _known(sec: Mapping, keys: frozenset[str], where: str) -> None:
-    extra = sorted(key for key in sec if key not in keys)
-    if extra:
-        raise ConfigError(f"{where} 里有不认识的键 {extra[0]!r}；可用的键：{', '.join(sorted(keys))}")
-
-
-def _section(data: Mapping, name: str, keys: frozenset[str]) -> Mapping:
-    value = data.get(name)
-    if value is None:
-        return {}
-    if not isinstance(value, dict):
-        raise ConfigError(f"配置项 {name} 必须是对象")
-    _known(value, keys, "配置项 " + name)
-    return value
-
-
-def _text(sec: Mapping, key: str, default: str, where: str) -> str:
-    value = sec.get(key)
-    if value is None:
-        return default
-    if not isinstance(value, str):
-        raise ConfigError(f"配置项 {where} 必须是字符串")
-    return value.strip()
-
-
-def _flag(sec: Mapping, key: str, default: bool, where: str) -> bool:
-    value = sec.get(key)
-    if value is None:
-        return default
-    if not isinstance(value, bool):
-        raise ConfigError(f"配置项 {where} 必须是 true 或 false")
-    return value
-
-
-def _number(sec: Mapping, key: str, default: float, bounds: tuple[float, float], where: str) -> float:
-    value = sec.get(key)
-    if value is None:
-        return default
-    # bool 是 int 的子类，要单独挡掉。
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ConfigError(f"配置项 {where} 必须是数字")
-    low, high = bounds
-    if not low <= value <= high:
-        raise ConfigError(f"配置项 {where} 必须在 {low:g} 到 {high:g} 之间")
-    return float(value)
-
-
-def _integer(sec: Mapping, key: str, default: int, bounds: tuple[int, int], where: str) -> int:
-    value = sec.get(key)
-    if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
-        raise ConfigError(f"配置项 {where} 必须是整数")
-    return int(_number(sec, key, default, bounds, where))
-
-
-def _path(value: str, where: str) -> str:
-    if not value:
-        raise ConfigError(f"缺少配置项 {where}")
-    if "\0" in value:
-        raise ConfigError(f"配置项 {where} 不是合法路径")
-    return value
 
 
 def _base_url_ok(value: str) -> bool:
@@ -272,15 +197,15 @@ def _base_url_ok(value: str) -> bool:
 
 
 def _bridge(data: Mapping, env: Mapping[str, str]) -> BridgeConf:
-    sec = _section(data, "bridge", _BRIDGE_KEYS)
-    base_url = _text(sec, "base_url", "", "bridge.base_url")
+    sec = section(data, "bridge", _BRIDGE_KEYS)
+    base_url = text(sec, "base_url", "", "bridge.base_url")
     if not _base_url_ok(base_url):
         raise ConfigError("配置项 bridge.base_url 必须形如 http(s)://主机[:端口]/u8co")
-    secret = env.get(ENV_SECRET, "").strip() or _text(sec, "secret_file", "", "bridge.secret_file")
+    secret = env.get(ENV_SECRET, "").strip() or text(sec, "secret_file", "", "bridge.secret_file")
     return BridgeConf(
         base_url=base_url.rstrip("/"),
-        secret_file=_path(secret, "bridge.secret_file"),
-        timeout_seconds=_number(sec, "timeout_seconds", 60, (5, 600), "bridge.timeout_seconds"),
+        secret_file=file_path(secret, "bridge.secret_file"),
+        timeout_seconds=number(sec, "timeout_seconds", 60, (5, 600), "bridge.timeout_seconds"),
     )
 
 
@@ -337,13 +262,13 @@ def _account(item: object, index: int) -> AccountConf:
     where = f"accounts[{index}]"
     if not isinstance(item, dict):
         raise ConfigError(f"配置项 {where} 必须是对象")
-    _known(item, _ACCOUNT_KEYS, "配置项 " + where)
-    acc = _text(item, "acc", "", where + ".acc")
+    known(item, _ACCOUNT_KEYS, "配置项 " + where)
+    acc = text(item, "acc", "", where + ".acc")
     if _ACC.fullmatch(acc) is None:
         raise ConfigError(f"配置项 {where}.acc 必须是 3 位数字账套号")
-    operator = _path(_text(item, "operator_file", "", where + ".operator_file"), where + ".operator_file")
+    operator = file_path(text(item, "operator_file", "", where + ".operator_file"), where + ".operator_file")
     sources, types, archives = _sources(item, where)
-    restored = _flag(item, "restored_by_tests", False, where + ".restored_by_tests")
+    restored = flag(item, "restored_by_tests", False, where + ".restored_by_tests")
     return AccountConf(
         acc=acc, operator_file=operator, types=types, sources=sources, archives=archives, restored_by_tests=restored
     )
@@ -360,53 +285,9 @@ def _accounts(data: Mapping) -> tuple[AccountConf, ...]:
     return accounts
 
 
-def _redis_url(sec: Mapping) -> str:
-    url = _text(sec, "url", "redis://redis:6379/0", "redis.url")
-    if _REDIS_URL.fullmatch(url) is None:
-        raise ConfigError("配置项 redis.url 必须以 redis://、rediss:// 或 unix:// 开头")
-    # 口令只能放 0600 的 redis.password_file，不能写在地址里（配置文件不要求 0600）。
-    try:
-        parts = urllib.parse.urlsplit(url)
-        inline = parts.password is not None
-    except ValueError:
-        raise ConfigError("配置项 redis.url 不是合法地址") from None
-    query = {key.lower() for key in urllib.parse.parse_qs(parts.query, keep_blank_values=True)}
-    if inline or "password" in query:
-        raise ConfigError("配置项 redis.url 不能带口令；口令写进权限 600 的文件，用 redis.password_file 指定")
-    return url
-
-
-def _redis(data: Mapping, env: Mapping[str, str]) -> RedisConf:
-    sec = _section(data, "redis", _REDIS_KEYS)
-    url = _redis_url(sec)
-    prefix = _text(sec, "stream_prefix", "u8co:events:", "redis.stream_prefix")
-    if _PREFIX.fullmatch(prefix) is None:
-        raise ConfigError("配置项 redis.stream_prefix 只能用字母、数字和 : _ . -")
-    password = env.get(ENV_REDIS_PASSWORD, "").strip() or _text(sec, "password_file", "", "redis.password_file")
-    return RedisConf(
-        url=url,
-        password_file=password,
-        stream_prefix=prefix,
-        maxlen=_integer(sec, "maxlen", 1_000_000, (1000, 100_000_000), "redis.maxlen"),
-        allow_nondurable_redis=_flag(sec, "allow_nondurable_redis", False, "redis.allow_nondurable_redis"),
-    )
-
-
-def _publisher(data: Mapping) -> PublisherConf:
-    sec = _section(data, "publisher", _PUBLISHER_KEYS)
-    kind = _text(sec, "kind", "redis", "publisher.kind")
-    if kind not in ("redis", "stdout"):
-        raise ConfigError("配置项 publisher.kind 只能是 redis 或 stdout")
-    return PublisherConf(
-        kind=kind,
-        batch=_integer(sec, "batch", 100, (1, 1000), "publisher.batch"),
-        idle_seconds=_number(sec, "idle_seconds", 1.0, (0.1, 60), "publisher.idle_seconds"),
-    )
-
-
 def _health(data: Mapping) -> HealthConf:
-    sec = _section(data, "health", _HEALTH_KEYS)
-    listen = _text(sec, "listen", "127.0.0.1:8090", "health.listen")
+    sec = section(data, "health", _HEALTH_KEYS)
+    listen = text(sec, "listen", "127.0.0.1:8090", "health.listen")
     if listen and _LISTEN.fullmatch(listen) is None:
         raise ConfigError("配置项 health.listen 必须形如 127.0.0.1:8090，或者留空表示不开")
     return HealthConf(listen=listen)
@@ -416,7 +297,7 @@ def _timezone(data: Mapping) -> tzinfo | None:
     if data.get("timezone") is None:
         return None
     try:
-        return zone_of(_text(data, "timezone", "", "timezone"))
+        return zone_of(text(data, "timezone", "", "timezone"))
     except ValueError as exc:
         raise ConfigError(f"配置项 timezone {exc}") from None
 
@@ -424,25 +305,27 @@ def _timezone(data: Mapping) -> tzinfo | None:
 def from_dict(data: object, env: Mapping[str, str] | None = None) -> Config:
     if not isinstance(data, dict):
         raise ConfigError("配置文件必须是 JSON 对象")
-    _known(data, _TOP_KEYS, "配置文件")
+    known(data, _TOP_KEYS, "配置文件")
     env = os.environ if env is None else env
-    state = env.get(ENV_STATE, "").strip() or _text(data, "state_path", DEFAULT_STATE, "state_path")
+    state = env.get(ENV_STATE, "").strip() or text(data, "state_path", DEFAULT_STATE, "state_path")
+    publisher = publisher_conf(data)
     return Config(
-        state_path=_path(state, "state_path"),
+        state_path=file_path(state, "state_path"),
         bridge=_bridge(data, env),
         accounts=_accounts(data),
-        poll_interval_seconds=_number(data, "poll_interval_seconds", 30, (5, 3600), "poll_interval_seconds"),
-        page_limit=_integer(data, "page_limit", 500, (1, 500), "page_limit"),
-        delete_scan_minutes=_number(data, "delete_scan_minutes", 30, (0, 10080), "delete_scan_minutes"),
-        backfill_events=_flag(data, "backfill_events", False, "backfill_events"),
-        outbox_high_water=_integer(data, "outbox_high_water", 100_000, (1000, 10_000_000), "outbox_high_water"),
-        redis=_redis(data, env),
-        publisher=_publisher(data),
+        poll_interval_seconds=number(data, "poll_interval_seconds", 30, (5, 3600), "poll_interval_seconds"),
+        page_limit=integer(data, "page_limit", 500, (1, 500), "page_limit"),
+        delete_scan_minutes=number(data, "delete_scan_minutes", 30, (0, 10080), "delete_scan_minutes"),
+        backfill_events=flag(data, "backfill_events", False, "backfill_events"),
+        outbox_high_water=integer(data, "outbox_high_water", 100_000, (1000, 10_000_000), "outbox_high_water"),
+        redis=redis_conf(data, env),
+        publisher=publisher,
+        push=push_conf(data, publisher.kind),
         health=_health(data),
-        allow_reseed=_flag(data, "allow_reseed", False, "allow_reseed"),
-        empty_scan_confirm_max=_integer(data, "empty_scan_confirm_max", 50, (0, 500), "empty_scan_confirm_max"),
-        auto_id_lag=_integer(data, "auto_id_lag", 500, (50, 1_000_000), "auto_id_lag"),
-        gl_closed_periods=_integer(data, "gl_closed_periods", 1, (0, 12), "gl_closed_periods"),
+        allow_reseed=flag(data, "allow_reseed", False, "allow_reseed"),
+        empty_scan_confirm_max=integer(data, "empty_scan_confirm_max", 50, (0, 500), "empty_scan_confirm_max"),
+        auto_id_lag=integer(data, "auto_id_lag", 500, (50, 1_000_000), "auto_id_lag"),
+        gl_closed_periods=integer(data, "gl_closed_periods", 1, (0, 12), "gl_closed_periods"),
         timezone=_timezone(data),
     )
 

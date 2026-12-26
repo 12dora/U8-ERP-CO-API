@@ -1,7 +1,7 @@
 [project]
 name = "u8co-events"
 version = "0.2.0"
-description = "用友 U8+ CO 桥的单据事件服务（轮询 vouchers/list，发到 Redis Streams）"
+description = "用友 U8+ CO 桥的单据事件服务（轮询 vouchers/list，发到 Redis Streams 或以 HTTP 推送）"
 license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [

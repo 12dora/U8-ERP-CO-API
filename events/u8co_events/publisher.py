@@ -3,6 +3,8 @@
 落盘证明必须和写入在同一条连接上：一批 XADD 和 WAITAOF 放在同一个 pipeline 里发出，
 客户端关闭自动重试（重连后单独发的 WAITAOF 在新连接上没有写入，会立即返回，证明不了什么）。
 重试只由出箱循环整批重发。
+
+HTTP 推送在 http_push.py。redis 库只在 publisher.kind=redis 时导入。
 """
 
 from __future__ import annotations
@@ -13,8 +15,6 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol, TextIO
-
-from redis import exceptions as redis_errors
 
 from u8co_events.config import Config, ConfigError, RedisConf, read_secret
 from u8co_events.state import OutboxRow
@@ -28,8 +28,13 @@ _WAITAOF_MIN = (7, 2)
 _WAITAOF_TIMEOUT_MS = 10000
 _SOCKET_TIMEOUT = 30.0
 _FSYNC_OK = ("always", "everysec")
-# 连不上、超时：这类错误启动时报「Redis 不可用」，不当成配置错误。
-_UNAVAILABLE = (redis_errors.ConnectionError, redis_errors.TimeoutError, OSError)
+
+
+def _unavailable() -> tuple[type[BaseException], ...]:
+    """连不上、超时：这类错误启动时报「Redis 不可用」，不当成配置错误。"""
+    from redis import exceptions as redis_errors
+
+    return (redis_errors.ConnectionError, redis_errors.TimeoutError, OSError)
 
 
 class PublishError(RuntimeError):
@@ -145,7 +150,7 @@ class RedisStreamsPublisher:
         names = [stream_name(self._prefix, acc) for acc in accounts]
         try:
             return [name for name in names if int(self._client.exists(name))]
-        except _UNAVAILABLE as exc:
+        except _unavailable() as exc:
             raise RedisUnavailable(f"连不上 Redis: {type(exc).__name__}: {exc}") from exc
 
     def close(self) -> None:
@@ -196,7 +201,7 @@ def read_durability(client: Any) -> Durability:
             policy=_config_value(client, "maxmemory-policy").lower(),
             rewrite_nofsync=_config_value(client, "no-appendfsync-on-rewrite").lower() == "yes",
         )
-    except _UNAVAILABLE as exc:
+    except _unavailable() as exc:
         raise RedisUnavailable(f"连不上 Redis: {type(exc).__name__}: {exc}") from exc
     except Exception as exc:
         raise DurabilityError(f"读不到 Redis 的持久化配置（CONFIG GET / INFO）: {type(exc).__name__}: {exc}") from exc
@@ -266,6 +271,11 @@ def build_publisher(cfg: Config, client: Any | None = None) -> Publisher:
     """按配置建发布器。kind=redis 时先做持久化检查；client 只给测试注入假 Redis。"""
     if cfg.publisher.kind == "stdout":
         return StdoutPublisher()
+    if cfg.publisher.kind == "http":
+        # http_push 用到本模块的 PublishError，在这里导入避免循环引用。
+        from u8co_events.http_push import HttpPushPublisher
+
+        return HttpPushPublisher(cfg.push)
     if client is None:
         client = redis_client(cfg.redis)
     durability = check_durability(client, cfg.redis.allow_nondurable_redis)

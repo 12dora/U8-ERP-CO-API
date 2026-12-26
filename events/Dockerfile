@@ -61,5 +61,5 @@ USER 10001
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
     CMD ["u8co-events", "healthcheck"]
 
-# 停机：SIGTERM 后等在途的桥调用结束（最长 bridge.timeout_seconds + 10 秒）。
+# 停机：SIGTERM 后等在途的桥调用或 HTTP 推送结束（最长为两个超时中较大的一个 + 10 秒）。
 CMD ["u8co-events", "run"]

@@ -4,6 +4,11 @@
 #   ./secrets/bridge.secret        一行 64 位小写十六进制，与桥的共享密钥相同
 #   ./secrets/operator-999.json    {"acc": "999", "operator": "...", "password": "..."}
 #   ./config/config.json           从 config.example.json 复制
+# 事件改用 HTTP 推送时（config.json 里 publisher.kind = "http"，见 docs/events.md）不需要 Redis。
+# 推送需要高于 0.2.0 的镜像：先改下面的镜像版本，再
+# 删掉下面的 depends_on、redis 服务和 redis-data 卷，取消两处 u8co_push_secret 的注释，并放好
+#   ./secrets/push.secret          一行 whsec_ 加 32 个随机字节的 base64，接收方用同一个值核对签名
+#                                  （config.json 的 push.secret_file 写 /run/secrets/u8co_push_secret）
 services:
   u8co-events:
     # 已发布的镜像，U8CO_IMAGE_OWNER 是发布仓库的 GitHub 所有者（小写），写在本目录的 .env 或环境变量里。
@@ -20,6 +25,7 @@ services:
     secrets:
       - u8co_bridge_secret
       - u8co_operator_999
+      # - u8co_push_secret
     volumes:
       - ./config/config.json:/etc/u8co-events/config.json:ro
       # 状态库（水位、快照、出箱）。删掉这个卷等于从头回填，并丢掉还没发出的事件。
@@ -83,3 +89,5 @@ secrets:
     file: ./secrets/bridge.secret
   u8co_operator_999:
     file: ./secrets/operator-999.json
+  # u8co_push_secret:
+  #   file: ./secrets/push.secret

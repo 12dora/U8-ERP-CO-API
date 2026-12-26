@@ -1,7 +1,7 @@
 """健康检查与状态：每种单据的延迟、删除扫描、出箱积压、线程是否活着。
 
-HTTP 只读、只绑配置里的地址（缺省 127.0.0.1:8090）：GET /healthz（健康 200，否则 503）、GET /status（总是 200）。
-正文都是同一份 JSON。状态库用只读连接打开（readonly.py），健康检查不写库。
+HTTP 只读、只绑配置里的地址（缺省 127.0.0.1:8090）：GET /healthz（健康 200，否则 503）、GET /status（总是 200）、
+GET /metrics（Prometheus 文本格式，见 metrics.py）。/healthz 和 /status 的正文是同一份 JSON。状态库用只读连接打开（readonly.py），健康检查不写库。
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any, Protocol
 
+from u8co_events import metrics
 from u8co_events.config import Config
 from u8co_events.readonly import ReadOnlyState
 from u8co_events.status import TypeStatus, parse_utc
@@ -32,6 +33,8 @@ _STALE_SCANS = 3
 _RESET_ALERT_SECONDS = 24 * 3600.0
 
 Probe = Callable[[], list[str]]
+# 取发布循环（它在发布线程里创建，创建之前为 None）。
+Publishing = Callable[[], metrics.Publishing | None]
 
 
 class StateView(Protocol):
@@ -113,9 +116,14 @@ class Monitor:
         minutes = self._cfg.delete_scan_minutes
         return 0.0 if minutes <= 0 else max(self.stale_after(), minutes * 60 * _STALE_SCANS)
 
+    def type_rows(self, state: StateView, now: datetime | None = None) -> list[dict[str, Any]]:
+        """配置里每个（账套, 类型）一行。"""
+        at = now or self._now()
+        return [type_row(st, at) for st in state.status(self._pairs)]
+
     def report(self, state: StateView) -> dict[str, Any]:
         now = self._now()
-        rows = [type_row(st, now) for st in state.status(self._pairs)]
+        rows = self.type_rows(state, now)
         size = state.outbox_size()
         problems = self._problems(rows, now)
         return {
@@ -173,29 +181,46 @@ class Monitor:
 class _Server(HTTPServer):
     monitor: Monitor
     state_path: str
+    publishing: Publishing
+
+
+# (状态码, Content-Type, 正文)
+_Reply = tuple[int, str, bytes]
+
+
+def _json_reply(code: int, body: dict[str, Any]) -> _Reply:
+    return code, "application/json; charset=utf-8", json.dumps(body, ensure_ascii=False).encode("utf-8")
 
 
 class _Handler(BaseHTTPRequestHandler):
     server: _Server
 
     def do_GET(self) -> None:  # noqa: N802  http.server 约定的方法名
-        if self.path not in ("/healthz", "/status"):
-            self._send(404, {"error": "not found"})
+        if self.path not in ("/healthz", "/status", "/metrics"):
+            self._send(_json_reply(404, {"error": "not found"}))
             return
+        build = self._metrics if self.path == "/metrics" else self._report
         try:
             # 每个请求开一个只读连接，用完就关（SQLite 连接不跨线程）。
             with closing(ReadOnlyState(self.server.state_path)) as state:
-                body = self.server.monitor.report(state)
+                reply = build(state)
         except Exception as exc:
-            self._send(503, {"ok": False, "problems": [f"读状态失败: {type(exc).__name__}"]})
-            return
-        code = 200 if body["ok"] or self.path == "/status" else 503
-        self._send(code, body)
+            reply = _json_reply(503, {"ok": False, "problems": [f"读状态失败: {type(exc).__name__}"]})
+        self._send(reply)
 
-    def _send(self, code: int, body: dict[str, Any]) -> None:
-        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+    def _report(self, state: ReadOnlyState) -> _Reply:
+        body = self.server.monitor.report(state)
+        return _json_reply(200 if body["ok"] or self.path == "/status" else 503, body)
+
+    def _metrics(self, state: ReadOnlyState) -> _Reply:
+        rows = self.server.monitor.type_rows(state)
+        text = metrics.render(rows, state.outbox_size(), self.server.publishing())
+        return 200, metrics.CONTENT_TYPE, text.encode("utf-8")
+
+    def _send(self, reply: _Reply) -> None:
+        code, content_type, data = reply
         self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -209,12 +234,13 @@ def split_listen(listen: str) -> tuple[str, int]:
     return host.strip("[]"), int(port)
 
 
-def start_server(listen: str, monitor: Monitor, state_path: str) -> _Server:
+def start_server(listen: str, monitor: Monitor, state_path: str, publishing: Publishing = lambda: None) -> _Server:
     """在后台线程起 HTTP 服务，返回 server（调用方 shutdown）。"""
     host, port = split_listen(listen)
     server = _Server((host, port), _Handler)
     server.monitor = monitor
     server.state_path = state_path
+    server.publishing = publishing
     thread = threading.Thread(target=server.serve_forever, name="health", daemon=True)
     thread.start()
     return server
