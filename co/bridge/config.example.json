@@ -9,6 +9,7 @@
   "readOnlyAccounts": [],
   "permEvaluateOperators": [],
   "permCheckOperations": false,
+  "writePermission": "enforce",
   "allowedClients": ["192.0.2.20"],
   "u8Home": "C:\\U8SOFT",
   "staWorkers": 4,

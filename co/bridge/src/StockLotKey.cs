@@ -11,8 +11,9 @@ namespace U8Co
     internal static class StockLotKey
     {
         const int FreeCount = 10;
+        const string TrackedCase = " case when cSRPolicy='LP' and isnull(bSpecialOrder,0)=1 then '1' else '0' end";
         const string InvSql = "select convert(varchar(5), isnull(bInvQuality,0)) as quality,"
-            + " case when cSRPolicy='LP' and isnull(bSpecialOrder,0)=1 then '1' else '0' end as tracked from Inventory where cInvCode=?";
+            + TrackedCase + " as tracked from Inventory where cInvCode=?";
 
         // 行上可能换掉结存记录的列；同一含义在不同单据上的列名各列一个。
         static readonly string[] KeyCols = BuildKeyCols();
@@ -35,6 +36,12 @@ namespace U8Co
                 keys.Add("cFree" + i.ToString(CultureInfo.InvariantCulture));
             }
             return keys.ToArray();
+        }
+
+        // 存货档案（别名 alias）是否按需求跟踪管理库存的 SQL 表达式，'1' / '0'。
+        internal static string TrackedExpr(string alias)
+        {
+            return TrackedCase.Replace("cSRPolicy", alias + ".cSRPolicy").Replace("bSpecialOrder", alias + ".bSpecialOrder");
         }
 
         // 存货的 quality、tracked 两个标志；存货为空或不存在时为 null。

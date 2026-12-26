@@ -58,6 +58,7 @@ namespace U8Co
                     throw new BridgeException(409, "u8_rejected", msg);
                 }
                 ManPlan plan = PuSettleManGate.Build(ctx.Conn, lines, date, true);
+                PuSettleManGate.RequireData(PermCheck.Of(ctx), plan);
                 int psvid = Write(ctx, kind, plan);
                 StockCall.AfterCheck(ctx, delegate(object conn) { Verify(conn, plan, psvid, before); },
                     "PSVID " + psvid.ToString(CultureInfo.InvariantCulture));
@@ -132,14 +133,14 @@ namespace U8Co
                 total += plan.Rows[i].Qty;
             }
             if (CoRows.Col(row, "n") != plan.Rows.Count.ToString(CultureInfo.InvariantCulture)
-                || !PuSettleManPlan.Same(PuInv.Num(CoRows.Col(row, "q")), total))
+                || !StockUnits.QtySame(PuInv.Num(CoRows.Col(row, "q")), total))
             {
                 throw Rejected("结算单的行数或数量与请求不符");
             }
             foreach (ManRdSum sum in PuSettleManPlan.RdSums(plan.Rows))
             {
                 decimal after = PuInv.Num(Rows.Scalar(conn, RdSql, new object[] { sum.Rd.Id }));
-                if (!PuSettleManPlan.Same(after, sum.Rd.SQty + sum.Qty))
+                if (!StockUnits.QtySame(after, sum.Rd.SQty + sum.Qty))
                 {
                     throw Rejected("入库行 " + sum.Rd.Id.ToString(CultureInfo.InvariantCulture) + " 的已结算数量没有按本单回写");
                 }
@@ -154,11 +155,11 @@ namespace U8Co
         {
             string[] parts = (Rows.Scalar(conn, BsSql, new object[] { bs.Id }) ?? "").Split('|');
             string id = bs.Id.ToString(CultureInfo.InvariantCulture);
-            if (parts.Length != 3 || !PuSettleManPlan.Same(PuInv.Num(parts[0]), bs.PriorQty + qty))
+            if (parts.Length != 3 || !StockUnits.QtySame(PuInv.Num(parts[0]), bs.PriorQty + qty))
             {
                 throw Rejected("发票行 " + id + " 的已结算数量与本单不符");
             }
-            bool full = PuSettleManPlan.Same(PuInv.Num(parts[0]), PuInv.Num(parts[2]));
+            bool full = StockUnits.QtySame(PuInv.Num(parts[0]), PuInv.Num(parts[2]));
             if (full ? parts[1] != date : parts[1].Length > 0)
             {
                 throw Rejected("发票行 " + id + " 的结算日期不对（" + (parts[1].Length > 0 ? parts[1] : "空") + "）");

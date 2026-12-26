@@ -7,7 +7,7 @@ namespace U8Co
     // 到货单 PU04200103（关闭与打开共用）；请购单 PU04100104 / PU04100122；
     // 发货单 SA03020105 / SA03020106；退货单 SA03020205 / SA03020206；
     // 销售报价单 SA03000104 / SA03000112；退货申请单 SA03250105 / SA03250106；采购退货单 PU04200203；
-    // 领料申请单 ST011903；调拨申请单 ST01130104（后三类在 UA_Auth 中无独立打开 id，关闭与打开共用）。
+    // 领料申请单 ST011903；调拨申请单 ST01130104；限额领料单 ST010709（后四类在 UA_Auth 中无独立打开 id，关闭与打开共用）。
     internal static partial class PermRegistry
     {
         static PermRule[] CloseRules()
@@ -35,7 +35,9 @@ namespace U8Co
                 CloseOne(PermModuleOptions.ST, MaterialApp.KindName, "close", "领料申请单关闭", "ST011903"),
                 CloseOne(PermModuleOptions.ST, MaterialApp.KindName, "open", "领料申请单打开", "ST011903"),
                 CloseOne(PermModuleOptions.ST, "transfer_request", "close", "调拨申请单关闭", "ST01130104"),
-                CloseOne(PermModuleOptions.ST, "transfer_request", "open", "调拨申请单打开", "ST01130104")
+                CloseOne(PermModuleOptions.ST, "transfer_request", "open", "调拨申请单打开", "ST01130104"),
+                CloseOne(PermModuleOptions.ST, StockLimit.KindName, "close", "限额领料单关闭", "ST010709"),
+                CloseOne(PermModuleOptions.ST, StockLimit.KindName, "open", "限额领料单打开", "ST010709")
             };
         }
 

@@ -199,10 +199,9 @@ namespace U8Co
                 return;
             }
             PutMissing(names, row, "itaxrate", inv.TaxRate);
-            if (inv.Quality && !red)
+            if (!red)
             {
-                PutMissing(names, row, "imassdate", inv.MassDate);
-                PutMissing(names, row, "cmassunit", inv.MassUnit);
+                ShelfDefaults(inv, delegate(string name, string value) { PutMissing(names, row, name, value); });
             }
         }
 
@@ -240,10 +239,16 @@ namespace U8Co
 
         static void ShelfDefaults(object dom, object row, StockPurIn.InvInfo inv, List<string> schema)
         {
+            ShelfDefaults(inv, delegate(string name, string value) { PurDomMissing(dom, row, name, value, schema); });
+        }
+
+        // 保质期和单位缺省取存货档案的唯一写法（DOM 行、待建单据行、期初导入标签共用）：fill 只补行上还没有的值。
+        internal static void ShelfDefaults(StockPurIn.InvInfo inv, Action<string, string> fill)
+        {
             if (inv != null && inv.Quality)
             {
-                PurDomMissing(dom, row, "iMassDate", inv.MassDate, schema);
-                PurDomMissing(dom, row, "cMassUnit", inv.MassUnit, schema);
+                fill("iMassDate", inv.MassDate);
+                fill("cMassUnit", inv.MassUnit);
             }
         }
 

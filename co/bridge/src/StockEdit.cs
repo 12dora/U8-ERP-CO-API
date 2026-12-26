@@ -19,6 +19,7 @@ namespace U8Co
             {
                 lines = new object[0];
             }
+            lines = AskLines(lines);
             bool eight = EightLike(kind);
             bool pur = StockDom.PurType(kind);
             Dictionary<string, object> before = StockCo.ReadHead(ctx.Conn, kind, id, eight || pur, eight || pur);

@@ -115,15 +115,59 @@ namespace U8Co
             Rules("man decimals", Lines(Line(11, 21, 1.005)), rds, bss, 400);
             rds[11].Row["cVenCode"] = "V2";
             Rules("man vendor", Lines(Line(11, 21, 1)), rds, bss, 409);
+            bss[21].Row["SrcRdsId"] = "11";
+            Rules("man vendor linked", Lines(Line(11, 21, 1)), rds, bss, 0);
+            bss[21].Row["SrcRdsId"] = "12";
+            Rules("man vendor other link", Lines(Line(11, 21, 1)), rds, bss, 409);
             rds[11].Row["cVenCode"] = "V1";
             bss[21].Row["cPBVVerifier"] = "op001";
             Rules("man ap verified", Lines(Line(11, 21, 1)), rds, bss, 409);
             bss[21].Row["cPBVVerifier"] = "";
-            bss[21].Row["Exch"] = "USD";
-            Rules("man currency", Lines(Line(11, 21, 1)), rds, bss, 409);
-            bss[21].Row["Exch"] = "人民币";
-            Rules("man rmb", Lines(Line(11, 21, 1)), rds, bss, 0);
             CheckMixing();
+            CheckTolerance();
+            CheckPermRows();
+        }
+
+        // 六位数量的账套：超出未结算数量 0.000001 就拒绝，与判断结清的口径相同；第 7 位的尾差不算超出。
+        static void CheckTolerance()
+        {
+            Dictionary<int, ManBs> bss = Bss(Bs(21, 1m, 10m, 10m, 0m, "A"), Bs(22, -1m, -10m, 10m, 0m, "A"));
+            Expect("man over by one", Status(6, Lines(Line(0, 21, 1.000001m), Line(0, 22, -1.000001m)), bss) == 409);
+            Expect("man full", Status(6, Lines(Line(0, 21, 1m), Line(0, 22, -1m)), bss) == 0);
+            bss[21].PriorQty = 0.0000001m;
+            Expect("man tail", Status(6, Lines(Line(0, 21, 1m), Line(0, 22, -1m)), bss) == 0);
+        }
+
+        static int Status(int quanDec, List<ManLine> lines, Dictionary<int, ManBs> bss)
+        {
+            ManPlan plan = new ManPlan();
+            plan.Date = "2026-09-30";
+            plan.QuanDec = quanDec;
+            plan.Lines = lines;
+            try
+            {
+                PuSettleManRules.Check(plan, new Dictionary<int, ManRd>(), bss);
+            }
+            catch (BridgeException ex)
+            {
+                return ex.Status;
+            }
+            return 0;
+        }
+
+        // 入库供应商与表头不同的行另加一行权限（预算和锁内重算同一个函数）；只有发票行时不另加。
+        static void CheckPermRows()
+        {
+            ManRow paired = new ManRow();
+            paired.Rd = Rd(11, 1m, 0m, 9m, 9m, "A");
+            paired.Rd.Row["cVenCode"] = "V2";
+            ManRow alone = new ManRow();
+            alone.Bs = Bs(21, 1m, 10m, 10m, 0m, "B");
+            List<Dictionary<string, object>> rows = PuSettleManGate.PermRows(Plan(new List<ManRow> { paired, alone }));
+            Expect("man perm rows", All(rows.Count == 3, (string)rows[0]["cVenCode"] == "V1", (string)rows[1]["cVenCode"] == "V2",
+                (string)rows[1]["cInvCode"] == "A", (string)rows[2]["cInvCode"] == "B", (string)rows[2]["cVenCode"] == "V1"));
+            paired.Rd.Row["cVenCode"] = "v1";
+            Expect("man perm same", PuSettleManGate.PermRows(Plan(new List<ManRow> { paired })).Count == 1);
         }
 
         // 同一发票行混用红蓝发票对冲与配对：本单内 400，与已有结算 409。
@@ -187,7 +231,6 @@ namespace U8Co
         {
             ManPlan plan = new ManPlan();
             plan.Date = "2026-09-30";
-            plan.Home = "人民币";
             plan.QuanDec = 2;
             plan.CostDec = 6;
             plan.Lines = lines;

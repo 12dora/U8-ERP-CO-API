@@ -218,15 +218,10 @@ namespace U8Co
                 body["state"] = CoRows.StateOf(row);
                 return ApiResult.Ok(body);
             }
-            catch (BridgeException)
-            {
-                throw;
-            }
             catch (Exception ex)
             {
                 // 订单已经提交；回读失败时结果未知，不能报成普通错误让调用方重试。
-                CoRows.Note(ctx.Item, "Created " + ex.Message);
-                throw new BridgeException(504, "outcome_unknown", Unknown(code));
+                throw EditMsg.Lost(ctx, ex, Unknown(code));
             }
             finally
             {
@@ -266,6 +261,11 @@ namespace U8Co
                 body["id"] = id;
                 body["deleted"] = true;
                 return ApiResult.Ok(body);
+            }
+            catch (Exception ex)
+            {
+                // 删除已经提交。
+                throw EditMsg.Lost(ctx, ex, "已删除单据 " + id.ToString(CultureInfo.InvariantCulture) + "，但回读失败；请先读取单据核对，不要直接重发");
             }
             finally
             {

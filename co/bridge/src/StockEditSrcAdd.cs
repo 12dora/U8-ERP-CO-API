@@ -72,8 +72,7 @@ namespace U8Co
             {
                 throw BridgeException.BadField("lines.iquantity", "数量必须大于 0");
             }
-            StockUnits.RequireSix(qty, "lines.iquantity", "iquantity");
-            MfgReq.RequireEditQty(run.Req.Kind, qty, "lines.iquantity");
+            qty = EditQty(run.Req.Kind, Values.Text(Raw(line, "iquantity")).Trim());
             string wh = DomRows.Get(run.HeadRow, "cWhCode").Trim();
             bool pos = wh.Length > 0 && StockPurInPos.WhPos(run.Conn, wh);
             StockPurInPos.CheckLine(run.Conn, wh, pos, line, true);

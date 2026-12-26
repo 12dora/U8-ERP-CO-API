@@ -24,85 +24,78 @@ namespace U8Co
             public Dictionary<int, Dictionary<string, object>> DlCache = new Dictionary<int, Dictionary<string, object>>();
         }
 
-        static void SettleOutLineExtras(OutPart job, List<int> kept)
+        // 保存后按出库行逐列核对，DOM 上没有写进去的补写，并记下放不进目标列而跳过的列。
+        static void SettleOutLineExtras(OutPart job)
+        {
+            OutExtraState st = BuildExtraState(job);
+            if (st == null || (st.Common.Count == 0 && !HasExplicitExtras(job.Ask)))
+            {
+                return;
+            }
+            foreach (OutPair pair in job.Pairs)
+            {
+                int autoId = CoRows.AsId(pair.Row.Auto);
+                int line = CoRows.AsId(pair.Row.Line);
+                Dictionary<string, string> skipped = new Dictionary<string, string>();
+                ApplyAndVerifyOutRowExtras(st, autoId, WantedExtras(st, pair.Spec, line, skipped));
+                foreach (KeyValuePair<string, string> kv in skipped)
+                {
+                    RecordSkippedExtra(job, line, autoId, kv.Key, kv.Value);
+                }
+            }
+        }
+
+        // 没有出库行扩展表时返回 null。MakeOutVouch 的红字单据由 U8 带扩展自定义项，不核对。
+        static OutExtraState BuildExtraState(OutPart job)
         {
             object conn = job.Ctx.Conn;
             if (!SaleExtraRead.Exists(conn, "rdrecords32_extradefine"))
             {
-                return;
+                return null;
             }
-            OutExtraState st = BuildExtraState(job, conn);
-            if (st.Common.Count == 0 && !HasExplicitExtras(job.Ask))
-            {
-                return;
-            }
-            for (int i = 0; i < kept.Count; i++)
-            {
-                SettleOneOutExtras(st, kept[i]);
-            }
-        }
-
-        static OutExtraState BuildExtraState(OutPart job, object conn)
-        {
             OutExtraState st = new OutExtraState();
             st.Job = job;
             st.RdCols = ExtraCatalog(conn, "rdrecords32_extradefine", "cbdefine");
-            st.DlCols = job.Sign > 0 && SaleExtraRead.Exists(conn, "DispatchLists_extradefine")
+            st.DlCols = (job.Sign > 0 || job.ByRow) && SaleExtraRead.Exists(conn, "DispatchLists_extradefine")
                 ? ExtraCatalog(conn, "DispatchLists_extradefine", "cbdefine")
                 : new Dictionary<string, SaleCol>(StringComparer.OrdinalIgnoreCase);
             st.Common = CommonExtras(st.DlCols, st.RdCols);
             return st;
         }
 
-        static void SettleOneOutExtras(OutExtraState st, int outId)
-        {
-            object conn = st.Job.Ctx.Conn;
-            List<OutRow> rows = ReadOutRows(conn, outId, st.Job.Sign);
-            for (int i = 0; i < rows.Count; i++)
-            {
-                int autoId = CoRows.AsId(rows[i].Auto);
-                int dlLine = CoRows.AsId(rows[i].Line);
-                Dictionary<string, string> want = BuildWantedExtras(st, rows[i], autoId, dlLine);
-                ApplyAndVerifyOutRowExtras(st, autoId, want);
-            }
-        }
-
-        static Dictionary<string, string> BuildWantedExtras(OutExtraState st, OutRow rdRow, int autoId, int dlLine)
+        // 一条出库行应有的扩展自定义项：请求行给的优先，其余取来源行的；放不进目标列的记进 skipped（列 → 原因）。
+        static Dictionary<string, string> WantedExtras(OutExtraState st, OutSpec spec, int line, Dictionary<string, string> skipped)
         {
             Dictionary<string, string> want = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            OverlayExplicitExtras(st, rdRow, dlLine, want);
-            CopyDispExtras(st, autoId, dlLine, want);
+            OverlayExplicitExtras(st, spec, want);
+            Dictionary<string, object> source = ReadDispExtra(st, line);
+            if (source != null)
+            {
+                CopyExtras(source, st.DlCols, st.RdCols, want, skipped);
+            }
             return want;
         }
 
-        static void CopyDispExtras(OutExtraState st, int autoId, int dlLine, Dictionary<string, string> want)
+        // 来源、目标同名的扩展自定义项列，want 里已有的不覆盖。表头（chdefineN）、表体（cbdefineN）共用。
+        static void CopyExtras(Dictionary<string, object> source, Dictionary<string, SaleCol> from, Dictionary<string, SaleCol> to,
+            Dictionary<string, string> want, Dictionary<string, string> skipped)
         {
-            Dictionary<string, object> dlRow = ReadDispExtra(st, dlLine);
-            if (dlRow == null)
+            foreach (string col in CommonExtras(from, to))
             {
-                return;
-            }
-            for (int i = 0; i < st.Common.Count; i++)
-            {
-                string col = st.Common[i];
-                if (want.ContainsKey(col))
-                {
-                    continue;
-                }
-                string raw = ExtraRawValue(dlRow, col);
+                string raw = want.ContainsKey(col) ? "" : ExtraRawValue(source, col);
                 if (raw.Length == 0)
                 {
                     continue;
                 }
                 string fitted;
                 string reason;
-                if (TryFitExtra(col, st.DlCols[col], st.RdCols[col], raw, out fitted, out reason))
+                if (TryFitExtra(col, from[col], to[col], raw, out fitted, out reason))
                 {
                     want[col] = fitted;
                 }
                 else
                 {
-                    RecordSkippedExtra(st.Job, dlLine, autoId, col, reason);
+                    skipped[col] = reason;
                 }
             }
         }
@@ -166,9 +159,8 @@ namespace U8Co
             job.SkippedExtras.Add(item);
         }
 
-        static void OverlayExplicitExtras(OutExtraState st, OutRow rdRow, int dlLine, Dictionary<string, string> want)
+        static void OverlayExplicitExtras(OutExtraState st, OutSpec matched, Dictionary<string, string> want)
         {
-            OutSpec matched = MatchOutSpec(st.Job.Ask, dlLine, rdRow);
             if (matched == null || matched.Extra == null)
             {
                 return;
@@ -215,7 +207,7 @@ namespace U8Co
             {
                 if (CoTrans.Count(conn) == "0")
                 {
-                    IdemMark.SelfCommitted(conn);
+                    IdemMark.ClaimLost(conn);
                     throw new BridgeException(504, "outcome_unknown", "U8 已自行提交，销售出库表体扩展自定义项未能核对");
                 }
                 GlSql.Exec(conn, SalePins.WriteSql(pin), SalePins.WriteArgs(pin));
@@ -325,48 +317,9 @@ namespace U8Co
                 : Convert.ToString(value, CultureInfo.InvariantCulture).Trim();
         }
 
-        // 一个发货行拆成多行时，出库行按数量、批号、货位、日期对应请求行（RowFits）；对不上唯一一行而请求带了扩展自定义项时 409。
-        static OutSpec MatchOutSpec(OutAsk ask, int dlLine, OutRow row)
-        {
-            List<OutSpec> specs;
-            if (ask == null || !ask.ByLine.TryGetValue(dlLine, out specs) || specs.Count == 0)
-            {
-                return null;
-            }
-            if (specs.Count == 1)
-            {
-                return specs[0];
-            }
-            List<OutSpec> fits = specs.FindAll(delegate(OutSpec one) { return RowFits(row, one); });
-            if (fits.Count == 1)
-            {
-                return fits[0];
-            }
-            if (!specs.Exists(delegate(OutSpec one) { return one.Extra != null; }))
-            {
-                return null;
-            }
-            throw new BridgeException(409, "u8_rejected", "发货行 " + dlLine.ToString(CultureInfo.InvariantCulture)
-                + " 拆出的出库行与请求行不能一一对应，不能分别写扩展自定义项，已回滚");
-        }
-
         static bool HasExplicitExtras(OutAsk ask)
         {
-            if (ask == null)
-            {
-                return false;
-            }
-            foreach (List<OutSpec> list in ask.ByLine.Values)
-            {
-                for (int i = 0; i < list.Count; i++)
-                {
-                    if (list[i].Extra != null && list[i].Extra.Count > 0)
-                    {
-                        return true;
-                    }
-                }
-            }
-            return false;
+            return ask != null && ask.All.Exists(delegate(OutSpec spec) { return spec.Extra != null && spec.Extra.Count > 0; });
         }
     }
 }

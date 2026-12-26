@@ -37,6 +37,7 @@ namespace U8Co
             Check("product_in", "产品检验单", "imergecheckautoid", "合并检验来源累计入库数量 FSUMQUANTITY", Read("QMMergeCheckDetail", "FSUMQUANTITY", "AUTOID"), false),
             Check("product_in", "生产订单", "iMPoIds", "生产订单行合格入库数量 QualifiedInQty", Read("mom_orderdetail", "QualifiedInQty", "MoDId"), false),
             Check("material_out", "生产订单", "iMPoIds", "生产订单子件已领数量 IssQty", Read("mom_moallocate", "IssQty", "AllocateId"), false),
+            Check("material_out", StockLimit.Source, "iTrIds", "限额领料单行累计已出库数量 iSumActiQuantity", Read("MatchVouchs", "iSumActiQuantity", "AutoID"), false),
             Check("material_out", SupplementChecks, "iMPoIds", "生产订单子件补料数量 ReplenishQty", Read("mom_moallocate", "ReplenishQty", "AllocateId"), false)
         };
         // ===== 核对表结束 =====

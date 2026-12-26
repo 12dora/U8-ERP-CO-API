@@ -52,9 +52,13 @@ namespace U8Co
             return StockSnReq.Meta(k, spec);  // 库存单据明细行另收 serials（序列号数组）
         }
 
-        // 一个来源类型的生单字段：另加 serials、positions。
+        // 一个来源类型的生单字段：另加 serials、positions；参照限额领料单不收这两个（LimitIssueReq）。
         internal static Dictionary<string, object> Generate(VoucherKind k, string source)
         {
+            if (LimitIssueReq.Is(k, source))
+            {
+                return MetaGenerate.Of(k.Name, source);
+            }
             return StockPosReq.Meta(k.Name, StockSnReq.Meta(k, MetaGenerate.Of(k.Name, source)), false);
         }
 

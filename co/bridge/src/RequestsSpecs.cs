@@ -471,6 +471,7 @@ namespace U8Co
         {
             // 领料申请单新增、修改：日期格式在登录前校验（MaterialApp.CheckRequest）。
             MaterialApp.CheckRequest(item, path);
+            StockLimit.CheckRequest(item, path);
             // 退货申请单：新增、修改的表头表体在登录前校验（ReturnsApplyReq）。
             if (ReturnsApplyReq.Check(item, path))
             {
@@ -508,6 +509,10 @@ namespace U8Co
         {
             CheckSaleReturn(item, kind);
             string source = item.Source == null ? "" : item.Source.Name ?? "";
+            if (LimitIssueReq.Check(item, kind, source))
+            {
+                return;
+            }
             if (kind.Name == "material_out" || kind.Name == "product_in")
             {
                 MfgReq.CheckSources(kind, item.Head, GenSources.Of(item, item.Id, item.Lines), item.GenSources != null, source);

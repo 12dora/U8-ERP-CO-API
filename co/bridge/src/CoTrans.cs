@@ -25,6 +25,13 @@ namespace U8Co
             return AdoXml.QueryInt(conn, "SELECT @@TRANCOUNT").ToString();
         }
 
+        // 开事务之后、第一次写库之前的 @@TRANCOUNT。ADO 的 BeginTrans 到第一条读写表的语句才真正开事务，所以这里从系统视图读一行，
+        // 之后读到 0 就说明事务已被结束。
+        internal static string Started(object conn)
+        {
+            return AdoXml.QueryInt(conn, "SELECT TOP (1) @@TRANCOUNT FROM sys.objects WITH (NOLOCK)").ToString();
+        }
+
         public static void LockWait(object conn)
         {
             if (Compose.IsSharedConn(conn))

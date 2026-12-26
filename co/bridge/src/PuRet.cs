@@ -42,8 +42,7 @@ namespace U8Co
             + " m.cBusType, m.cexch_name, convert(varchar(40), convert(decimal(28,10), isnull(m.nflat,1))) as nflat,"
             + " convert(varchar(40), isnull(m.iTaxRate,0)) as iTaxRate, m.cPOID as PoCode"
             + " from PO_Pomain m where m.POID=?";
-        static readonly string ArrLineSql = "select s.cInvCode, convert(varchar(40), " + ArrLeftExpr + ") as SrcLeft,"
-            + " convert(varchar(40), " + RejLeftExpr + ") as RejLeft,"
+        static readonly string ArrLineSql = "select s.cInvCode,"
             + " s.cbcloser as LineCloser, s.cWhCode as SrcWh, convert(varchar(5), isnull(s.bTaxCost,0)) as bTaxCost,"
             + " convert(varchar(40), s.iOriTaxCost) as iTaxPrice, convert(varchar(40), s.iOriCost) as iUnitPrice,"
             + " convert(varchar(40), s.iTaxRate) as iPerTaxRate, s.cUnitID, convert(varchar(40), s.iinvexchrate) as ChangRate,"
@@ -55,7 +54,7 @@ namespace U8Co
             + " from PU_ArrivalVouchs s inner join PU_ArrivalVouch a on a.ID=s.ID left join Inventory i on i.cInvCode=s.cInvCode"
             + " left join PO_Podetails d on d.ID=s.iPOsID left join PO_Pomain m on m.POID=d.POID"
             + " where s.Autoid=? and s.ID=?";
-        static readonly string PoLineSql = "select d.cInvCode, convert(varchar(40), " + PoLeftExpr + ") as SrcLeft,"
+        static readonly string PoLineSql = "select d.cInvCode,"
             + " d.cbCloser as LineCloser, i.cDefWareHouse as SrcWh, convert(varchar(5), isnull(d.bTaxCost,0)) as bTaxCost,"
             + " convert(varchar(40), d.iTaxPrice) as iTaxPrice, convert(varchar(40), d.iUnitPrice) as iUnitPrice,"
             + " convert(varchar(40), d.iPerTaxRate) as iPerTaxRate, d.cUnitID, convert(varchar(40), c.iChangRate) as ChangRate,"
@@ -243,8 +242,6 @@ namespace U8Co
                 throw new BridgeException(409, "state_mismatch", "单据已关闭");
             }
             line.PoLine = CoRows.AsId(CoRows.Col(line.Src, "PoLine"));
-            line.Left = PuInv.Num(CoRows.Col(line.Src, job.Reject ? "RejLeft" : "SrcLeft"));
-            RequireLeft(job, line);
             line.Aux = PuSrcUnit.OfSource(line.Src, line.Qty, raw);
             if (CoRows.Col(line.Src, CoRows.FlagOf(line.Src, "bTaxCost") ? "iTaxPrice" : "iUnitPrice").Length == 0)
             {
@@ -253,44 +250,6 @@ namespace U8Co
             // 负数量：金额随之为负，单价仍为正。
             line.Amt = StockGen.PoAmounts(line.Src, -line.Qty, fx, headRate);
             return line;
-        }
-
-        // 不允许超量退货：退货数量不超过来源行的可退数量（到货单：iQuantity − fRetQuantity；订单：PoLeftExpr）；
-        // 拒收数量不超过来源行的可拒收数量（RejLeftExpr）。
-        static void RequireLeft(RetJob job, RetLine line)
-        {
-            if (line.Qty > line.Left)
-            {
-                throw new BridgeException(409, "state_mismatch", job.Reject ? "超过可拒收数量" : "超过可退货数量");
-            }
-        }
-
-        // 来源行加锁后（PuMoves）重读可退数量再核一次：来源行按来源口径；有订单行时，同一订单行上本单退货合计
-        // 还不能超过订单行净到货（iArrQTY），挡住参照到货单与参照订单两条路对同一订单行超退。
-        static void ReadLeft(object conn, RetJob job)
-        {
-            Dictionary<int, decimal> perPo = new Dictionary<int, decimal>();
-            for (int i = 0; i < job.Lines.Count; i++)
-            {
-                RetLine line = job.Lines[i];
-                string sql = job.FromPo ? PoLeftSql : (job.Reject ? RejLeftSql : ArrLeftSql);
-                line.Left = PuInv.Num(Rows.Scalar(conn, sql, new object[] { line.SrcLine }));
-                RequireLeft(job, line);
-                if (line.PoLine > 0 && !job.Reject)
-                {
-                    decimal sum;
-                    perPo.TryGetValue(line.PoLine, out sum);
-                    perPo[line.PoLine] = sum + line.Qty;
-                }
-            }
-            foreach (KeyValuePair<int, decimal> kv in perPo)
-            {
-                decimal left = PuInv.Num(Rows.Scalar(conn, PoLeftSql, new object[] { kv.Key }));
-                if (kv.Value > left)
-                {
-                    throw new BridgeException(409, "state_mismatch", "超过采购订单行可退货数量");
-                }
-            }
         }
 
         static decimal Rate(string text)
@@ -326,7 +285,6 @@ namespace U8Co
             public int SrcLine;
             public int PoLine;
             public decimal Qty;
-            public decimal Left;
             public PuSrcUnit Aux;
             public Dictionary<string, object> Src;
             public Dictionary<string, string> Amt;

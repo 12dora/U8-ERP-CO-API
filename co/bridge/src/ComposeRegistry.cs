@@ -34,7 +34,7 @@ namespace U8Co
             "purchase_order", "arrival", "purchase_invoice", "purchase_return", "purchase_requisition", "vendor_price_adjust", "purchase_settle",
             "purchase_in", "other_in", "other_out", "sale_out", "material_out", "transfer",
             "shape_change", "assembly", "disassembly", "transfer_request", "material_app",
-            "stock_check", "scrap_record", "scrap_disposal", "position_adjust",
+            "stock_check", "scrap_record", "scrap_disposal", "limit_issue", "position_adjust",
             "ar_receipt", "ap_payment", "ar_bill", "ap_bill", "ap_refund", "ar_refund"
         };
 
@@ -43,7 +43,7 @@ namespace U8Co
             "sale_order", "dispatch", "sale_invoice", "sale_return", "sale_quote",
             "purchase_order", "arrival", "purchase_invoice", "purchase_return", "arrival_reject", "purchase_requisition", "vendor_price_adjust",
             "purchase_in", "other_in", "other_out", "product_in", "material_out", "sale_out", "transfer",
-            "shape_change", "assembly", "disassembly", "transfer_request", "material_app", "scrap_record", "scrap_disposal", "position_adjust",
+            "shape_change", "assembly", "disassembly", "transfer_request", "material_app", "scrap_record", "scrap_disposal", "limit_issue", "position_adjust",
             "ar_receipt", "ap_payment", "ar_bill", "ap_bill", "ap_refund", "ar_refund"
         };
 
@@ -53,7 +53,7 @@ namespace U8Co
             "purchase_order", "arrival", "purchase_invoice", "purchase_return", "arrival_reject",
             "purchase_requisition", "vendor_price_adjust", "purchase_settle",
             "purchase_in", "other_in", "other_out", "stock_opening", "product_in", "material_out", "sale_out", "transfer",
-            "shape_change", "assembly", "disassembly", "transfer_request", "material_app", "stock_check", "scrap_record", "scrap_disposal", "position_adjust",
+            "shape_change", "assembly", "disassembly", "transfer_request", "material_app", "stock_check", "scrap_record", "scrap_disposal", "limit_issue", "position_adjust",
             "ar_receipt", "ap_payment", "ar_bill", "ap_bill", "ap_refund", "ar_refund"
         };
 
@@ -62,7 +62,7 @@ namespace U8Co
             "sale_order", "dispatch", "sale_invoice", "sale_return", "sale_quote",
             "purchase_order", "arrival", "purchase_invoice", "purchase_return", "arrival_reject", "purchase_requisition", "vendor_price_adjust",
             "purchase_in", "other_in", "other_out", "stock_opening", "product_in", "material_out", "sale_out", "transfer",
-            "shape_change", "assembly", "disassembly", "transfer_request", "material_app", "stock_check", "scrap_record", "scrap_disposal", "position_adjust",
+            "shape_change", "assembly", "disassembly", "transfer_request", "material_app", "stock_check", "scrap_record", "scrap_disposal", "limit_issue", "position_adjust",
             "ar_receipt", "ap_payment", "ar_bill", "ap_bill", "ap_refund", "ar_refund"
         };
 
@@ -381,6 +381,7 @@ namespace U8Co
         }
 
         // 返回经 BillNo.Allocate（独立连接）取号的库存新增/生单卡片短码；不走独立连接取号返回 null。
+        // 参照生成销售出库单不限次数：MakeOutVouch 和 BillNo.Allocate 取号都立即提交，后一步不等前一步的事务（u8-notes §8）。
         public static string StBillNoCard(string route, string type)
         {
             string r = Short(route);

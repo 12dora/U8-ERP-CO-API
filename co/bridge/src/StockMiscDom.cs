@@ -67,6 +67,10 @@ namespace U8Co
             {
                 return MaterialApp.Allowed(head, low);
             }
+            if (StockLimit.Handles(kind))
+            {
+                return StockLimit.Allowed(head, low);
+            }
             if (MiscNamed(kind.StType, head, low))
             {
                 return true;
@@ -116,18 +120,20 @@ namespace U8Co
             all.AddRange(MaterialApp.HeadNames);
             all.AddRange(MaterialApp.BodyNames);
             all.AddRange(StockScrap.MetaNames());
+            all.AddRange(StockLimit.HeadNames);
+            all.AddRange(StockLimit.BodyNames);
             return all;
         }
 
         // 数量列：形态转换 iAVQuantity、调拨申请 iTVQuantity、货位调整 iQuantity、盘点的实盘 iCVCQuantity（账面 iCVQuantity 另填）。
         internal static string MiscQty(VoucherKind kind)
         {
-            return MiscCol(kind, "iAVQuantity", "iTVQuantity", "iQuantity", "iCVCQuantity");
+            return StockLimit.Handles(kind) ? StockLimit.QtyCol : MiscCol(kind, "iAVQuantity", "iTVQuantity", "iQuantity", "iCVCQuantity");
         }
 
         internal static string MiscNum(VoucherKind kind)
         {
-            return MiscCol(kind, "iAVNum", "iTVNum", "iNum", "iCVCNum");
+            return StockLimit.Handles(kind) ? StockLimit.NumCol : MiscCol(kind, "iAVNum", "iTVNum", "iNum", "iCVCNum");
         }
 
         // 列名按单据类型 15（组装 13、拆卸 14 同）、62、19、18 的顺序给；领料申请单（64）、不合格品单据与货位调整单同名（iQuantity / iNum）。
@@ -231,9 +237,9 @@ namespace U8Co
                 PutMissing(names, row, "dTVDate", billDate);
                 return;
             }
-            if (MaterialApp.Handles(kind) || StockScrap.Is(kind.StType))
+            if (MaterialApp.Handles(kind) || StockScrap.Is(kind.StType) || StockLimit.Handles(kind))
             {
-                PutMissing(names, row, "dDate", billDate);
+                PutMissing(names, row, MiscDate(kind.StType), billDate);
                 return;
             }
             PutMissing(names, row, "dCVDate", billDate);
@@ -266,6 +272,16 @@ namespace U8Co
                 throw new BridgeException(400, "bad_request", "单据日期必须是 yyyy-MM-dd");
             }
             StockScrap.RequireWh(kind.StType, CellOf(row, "cOutWhCode"));
+            if (StockLimit.Handles(kind))
+            {
+                StockLimit.RequireNew(CellOf(row, "cPSPCode"), CellOf(row, "Quantity"));
+            }
+            RequireMiscWh(kind, row);
+        }
+
+        // 调拨申请单的转出、转入仓库和盘点单的盘点仓库。
+        static void RequireMiscWh(VoucherKind kind, Dictionary<string, string> row)
+        {
             if (kind.StType == "62" && CellOf(row, "cOWhCode").Length == 0)
             {
                 throw new BridgeException(400, "bad_request", "必须指定转出仓库");
@@ -294,6 +310,8 @@ namespace U8Co
                 case StockScrap.RecordSt:
                 case StockScrap.DisposalSt:
                     return "dDate";
+                case StockLimit.St:
+                    return StockLimit.DateCol;
             }
             return "dCVDate";
         }
@@ -326,14 +344,9 @@ namespace U8Co
             }
         }
 
-        static Dictionary<string, string> MiscLine(object conn, List<string> names, VoucherKind kind,
-            object raw, int rowNo, string wh)
+        // 新行：行号和各类型的固定值。
+        static Dictionary<string, string> MiscRow(List<string> names, VoucherKind kind, int rowNo)
         {
-            Dictionary<string, object> line = raw as Dictionary<string, object>;
-            if (line == null)
-            {
-                throw new BridgeException(400, "bad_request", "表体行不是对象");
-            }
             Dictionary<string, string> row = RowMap();
             Put(names, row, "editprop", "A");
             Put(names, row, "irowno", rowNo.ToString(CultureInfo.InvariantCulture));
@@ -345,6 +358,18 @@ namespace U8Co
             {
                 Put(names, row, "igroupno", "1");
             }
+            return row;
+        }
+
+        static Dictionary<string, string> MiscLine(object conn, List<string> names, VoucherKind kind,
+            object raw, int rowNo, string wh)
+        {
+            Dictionary<string, object> line = raw as Dictionary<string, object>;
+            if (line == null)
+            {
+                throw new BridgeException(400, "bad_request", "表体行不是对象");
+            }
+            Dictionary<string, string> row = MiscRow(names, kind, rowNo);
             RefuseBoolQty(kind, line);
             Overlay(names, row, line, kind, "lines");
             Put(names, row, "editprop", "A");
@@ -360,14 +385,16 @@ namespace U8Co
                 }
                 FillBook(conn, names, row, wh);
             }
-            MiscQtyOk(CellOf(row, MiscQty(kind)), kind.StType == "18");
-            StockUnits.Apply(conn, names, row, MiscQty(kind), MiscNum(kind), true);
+            MiscLineQty(kind, CellOf(row, MiscQty(kind)));
+            // 限额领料单给了计划件数就照用（同修改）；其他类型一律按换算率算。
+            bool force = !StockLimit.Handles(kind) || CellOf(row, MiscNum(kind)).Length == 0;
+            StockUnits.Apply(conn, names, row, MiscQty(kind), MiscNum(kind), force);
             MiscSecondQty(conn, names, row, kind);
             if (StockScrap.Is(kind.StType))
             {
                 StockUnits.FixPrice(names, row);
             }
-            if (StockMisc.Assem(kind.StType) && CellOf(row, "cWhCode").Length == 0)
+            if (LineWh(kind) && CellOf(row, "cWhCode").Length == 0)
             {
                 throw new BridgeException(400, "bad_request", kind.Title + "每行都要有仓库 cwhcode");
             }
@@ -410,6 +437,23 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "核准数量不能大于申请数量");
             }
+        }
+
+        // 行上必须有仓库的类型。
+        internal static bool LineWh(VoucherKind kind)
+        {
+            return StockMisc.Assem(kind.StType) || StockLimit.Handles(kind);
+        }
+
+        // 行数量的校验：限额领料单的计划数量可空可 0，盘点可 0，其余必须大于 0。
+        internal static void MiscLineQty(VoucherKind kind, string text)
+        {
+            if (StockLimit.Handles(kind))
+            {
+                StockLimit.PlanOk(text);
+                return;
+            }
+            MiscQtyOk(text, kind.StType == "18");
         }
 
         // 数量是有限数、大于 0（盘点的数量可以是 0）、不超过 1000000000000、最多 6 位小数（API 层同一规则）。

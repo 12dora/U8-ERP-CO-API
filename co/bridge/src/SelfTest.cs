@@ -67,10 +67,14 @@ namespace U8Co
             CheckAuthorize();
             CheckRules();
             IdemSelfTest.Run();
+            // 健康检查的产品版本字段（ReleaseSelfTest）。
+            ReleaseSelfTest.Run();
             // 幂等台账：提交钩子、封存、status 判定表（假台账，不连库）。
             IdemMarkSelfTest.Run();
             PermSelfTest.Run();
             LicenseSelfTest.Run();
+            // 密钥文件访问掩码的判定（FileAclSelfTest）。
+            FileAclSelfTest.Run();
             AuditLogRetentionSelfTest.Run();
             AuditLogCompressionSelfTest.Run();
             // 兼容性自检：差异与状态规则、引用清单、配置、命令行、健康检查字段、状态 JSON、探测队列（CompatSelfTest）。
@@ -98,6 +102,7 @@ namespace U8Co
             StockDomPurInSelfTest.Run();
             // 红字销售出库参照退货单（StockGenSaleRedSelfTest）与事务内库存 DOM 装载（StockDomLoadSelfTest）。
             StockGen.SaleRedSelfTest();
+            StockGen.SaleRowSelfTest();  // 销售出库按来源行新增：上限、分单、组装（StockGenSaleRowSelfTest）
             StockDomLoadSelfTest.Run();
             ArcPartnerSelfTest.Run();
             // 原因码档案（ArcReasonSelfTest）。
@@ -179,6 +184,8 @@ namespace U8Co
         // 名称解析、搜索与读取、字段说明、总账记账、期初记账。
         static void RunReadsAndLedger()
         {
+            // 管理命令：探测判定、名单改写、脱敏、ZIP、错误行（AdminSelfTest）。
+            AdminSelfTest.Run();
             // 名称解析、幂等结果查询（ArcResolveSelfTest）。
             ArcResolveSelfTest.Run();
             // 单据搜索、批量读取（VoucherSearchSelfTest、LoadManySelfTest）。
@@ -315,6 +322,7 @@ namespace U8Co
             // 取消货位 vouchers/position_clear（StockPosClearSelfTest）。
             StockPosClearSelfTest.Run();
             StockPosLinesSelfTest.Run();
+            StockCallInSelfTest.Run();
             // 审批流闸门（WorkflowGateSelfTest）。
             WorkflowGateSelfTest.Run();
             // 第二级写入路由矩阵：每条路由经 Requests.ForPath 的开关、测试账套、只读账套顺序（TestAccountRouteSelfTest）。
@@ -323,6 +331,8 @@ namespace U8Co
             WritePolicySelfTest.Run();
             // 写入策略 sameMonth 跨月检查（WritePolicyMonthSelfTest）。
             WritePolicyMonthSelfTest.Run();
+            // 写入策略管理命令 --write-policy（WritePolicyCliSelfTest）。
+            WritePolicyCliSelfTest.Run();
             // 写入限额与许可保护（WriteQuotaSelfTest）。
             WriteQuotaSelfTest.Run();
             // 组合写入：环境钩子、非组合路径不变性、引用解析、配置上限、登记表不变量、请求校验、配额（ComposeSelfTest）。

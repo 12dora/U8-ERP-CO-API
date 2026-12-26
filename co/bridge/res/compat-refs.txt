@@ -260,6 +260,8 @@ KCScrapHead
 LockVouch
 mainbatch
 MatchVouch
+MatchVouchD
+MatchVouchM
 MatchVouchs
 materialappd
 materialappm

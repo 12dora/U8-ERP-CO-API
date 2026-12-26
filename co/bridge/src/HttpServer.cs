@@ -143,6 +143,7 @@ namespace U8Co
                 draft.Ip = Auth.ClientIp(ctx.Request);
                 draft.Path = ctx.Request.Url == null ? "" : ctx.Request.Url.AbsolutePath;
                 draft.Route = draft.Path;
+                draft.Client = Auth.ClientName(Header(ctx, "X-U8co-Client"));
                 Route(ctx, draft);
             }
             catch (Exception ex)
@@ -180,6 +181,7 @@ namespace U8Co
             }
             if (!Auth.IpAllowed(_cfg, draft.Ip))
             {
+                Note(ctx, draft, new AuthCheck(AuthCheck.Address, null));
                 throw new BridgeException(401, "unauthorized", "");
             }
             if (_stop)
@@ -280,19 +282,48 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "方法不允许");
             }
+            // 带了签名头的照常检查，结论放在 auth；没带的与以前相同。状态码不因此改变。
+            bool? auth = Signed(ctx) ? Check(ctx, draft, method, new byte[0]).Ok : (bool?)null;
             if (Watchdog.Unhealthy())
             {
-                Json.WriteRaw(ctx.Response, 503, AppInfo.SickJson);
+                Json.WriteRaw(ctx.Response, 503, WithAuth(AppInfo.SickJson, auth));
                 draft.Responded = true;
                 AuditLog.Write(_cfg, draft, "unhealthy", "", null);
                 return;
             }
-            Json.WriteRaw(ctx.Response, 200, StaWorker.HealthJson());
+            Json.WriteRaw(ctx.Response, 200, WithAuth(StaWorker.HealthJson(), auth));
             draft.Responded = true;
             AuditLog.Write(_cfg, draft, "ok", "", null);
         }
 
+        internal static string WithAuth(string json, bool? auth)
+        {
+            return auth == null ? json : json.Substring(0, json.Length - 1) + ",\"auth\":" + (auth.Value ? "true}" : "false}");
+        }
+
         void RequireAuth(HttpListenerContext ctx, AuditDraft draft, string method, byte[] body)
+        {
+            if (!Check(ctx, draft, method, body).Ok)
+            {
+                throw new BridgeException(401, "unauthorized", "");
+            }
+        }
+
+        static bool Signed(HttpListenerContext ctx)
+        {
+            return (Header(ctx, "X-U8co-Ts") + Header(ctx, "X-U8co-Nonce") + Header(ctx, "X-U8co-Sig")).Length > 0;
+        }
+
+        static void Note(HttpListenerContext ctx, AuditDraft draft, AuthCheck check)
+        {
+            if (Signed(ctx))
+            {
+                draft.Auth = check.Kind;
+                draft.Skew = check.Skew;
+            }
+        }
+
+        AuthCheck Check(HttpListenerContext ctx, AuditDraft draft, string method, byte[] body)
         {
             string ts = Header(ctx, "X-U8co-Ts");
             string nonce = Header(ctx, "X-U8co-Nonce");
@@ -306,13 +337,11 @@ namespace U8Co
             attempt.Body = body;
             attempt.Ip = draft.Ip;
             attempt.Now = Auth.UnixNow();
-            bool allowed = IsAccountOpsPath(method, draft.Path)
-                ? AllowAccountOps(attempt)
-                : Auth.Allow(_cfg, attempt);
-            if (!allowed)
-            {
-                throw new BridgeException(401, "unauthorized", "");
-            }
+            AuthCheck check = IsAccountOpsPath(method, draft.Path)
+                ? CheckAccountOps(attempt)
+                : Auth.Check(_cfg.MacKey, _cfg.AllowedClients, attempt);
+            Note(ctx, draft, check);
+            return check;
         }
 
         static bool IsAccountOpsPath(string method, string path)
@@ -321,17 +350,17 @@ namespace U8Co
                 || (method == "POST" && AccountOpsRoute.OwnsPost(path));
         }
 
-        bool AllowAccountOps(AuthAttempt attempt)
+        AuthCheck CheckAccountOps(AuthAttempt attempt)
         {
             AccountOpsConfig ops = _cfg.AccountOps;
             if (ops == null || !ops.Enabled || ops.MacKey == null)
             {
-                return false;
+                return new AuthCheck(null, null);
             }
             string[] clients = (ops.AllowedClients != null && ops.AllowedClients.Length > 0)
                 ? ops.AllowedClients
                 : _cfg.AllowedClients;
-            return Auth.AllowWith(ops.MacKey, clients, attempt);
+            return Auth.Check(ops.MacKey, clients, attempt);
         }
 
         static string Header(HttpListenerContext ctx, string name)

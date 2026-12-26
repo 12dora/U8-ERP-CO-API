@@ -258,7 +258,9 @@
     {"route": "vouchers/update", "body": {"type": "production_order", "head": {"remark": ""}, "lines": [{"op": "update", "allocations": []}]}, "ids": ["vouchers/update:production_order", "vouchers/update:production_order+allocations"]},
     {"route": "vouchers/update", "body": {"type": "production_order", "head": {"remark": null}, "lines": [{"op": "update", "line_id": 1, "inv_code": "I0001", "qty": null, "allocations": []}]}, "ids": ["vouchers/update:production_order+allocations"]},
     {"route": "vouchers/update", "body": {"type": "production_order", "lines": [{"op": "update", "line_id": 1, "allocations": []}, {"op": "delete", "line_id": 2}]}, "ids": ["vouchers/update:production_order", "vouchers/update:production_order+allocations"]},
-    {"route": "vouchers/update", "body": {"type": "production_order", "lines": [{"op": "update", "line_id": 1, "components": []}, {"OP": "delete", "line_id": 2}]}, "ids": ["vouchers/update:production_order", "vouchers/update:production_order+components"]}
+    {"route": "vouchers/update", "body": {"type": "production_order", "lines": [{"op": "update", "line_id": 1, "components": []}, {"OP": "delete", "line_id": 2}]}, "ids": ["vouchers/update:production_order", "vouchers/update:production_order+components"]},
+    {"route": "vouchers/generate", "body": {"type": "material_out", "source_type": "limit_issue"}, "ids": ["vouchers/generate:material_out<-limit_issue", "vouchers/verify#verify:limit_issue"]},
+    {"route": "vouchers/delete", "body": {"type": "limit_issue"}, "ids": ["vouchers/delete:limit_issue", "vouchers/delete:material_out"]}
   ],
   "legacy_rules": [
     {"rule": {"type": "archives", "op": "customer_person"}, "ids": ["archives/customer_person"]},

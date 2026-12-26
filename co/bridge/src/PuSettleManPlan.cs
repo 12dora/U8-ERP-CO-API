@@ -13,8 +13,6 @@ namespace U8Co
     // 红蓝发票对冲行（没有入库行）：iSVCost = 发票单价，iSVPrice = 结算金额，暂估、税额、价税合计 0。
     internal static class PuSettleManPlan
     {
-        internal const decimal Eps = 0.000001m;
-
         internal static List<ManRow> Compute(List<ManLine> lines, Dictionary<int, ManRd> rds, Dictionary<int, ManBs> bss,
             int costDec)
         {
@@ -57,8 +55,8 @@ namespace U8Co
         static void BillSide(ManRow row, decimal[] used, int costDec)
         {
             ManBs bs = row.Bs;
-            bool whole = Same(row.Qty, bs.Qty) && used[0] == 0m;
-            bool last = Same(used[0] + row.Qty, bs.Qty);
+            bool whole = StockUnits.QtySame(row.Qty, bs.Qty) && used[0] == 0m;
+            bool last = StockUnits.QtySame(used[0] + row.Qty, bs.Qty);
             decimal share = bs.Qty == 0m ? 0m : row.Qty / bs.Qty;
             row.Money = row.Line.HasAmount ? row.Line.Amount : last ? bs.Money - used[1] : Money(bs.Money * share);
             row.Cost = whole && !row.Line.HasAmount ? bs.Cost : Round(row.Money / row.Qty, costDec);
@@ -83,8 +81,8 @@ namespace U8Co
         static void RdSide(ManRow row, decimal[] used)
         {
             ManRd rd = row.Rd;
-            bool whole = Same(row.Qty, rd.Qty) && used[0] == 0m;
-            bool last = Same(used[0] + row.Qty, rd.Qty);
+            bool whole = StockUnits.QtySame(row.Qty, rd.Qty) && used[0] == 0m;
+            bool last = StockUnits.QtySame(used[0] + row.Qty, rd.Qty);
             if (!rd.HasACost)
             {
                 row.ACost = row.Bs != null ? row.Cost : rd.UCost;
@@ -102,11 +100,6 @@ namespace U8Co
             }
             used[0] += row.Qty;
             used[1] += row.APrice;
-        }
-
-        internal static bool Same(decimal a, decimal b)
-        {
-            return Math.Abs(a - b) < Eps;
         }
 
         internal static decimal Money(decimal value)

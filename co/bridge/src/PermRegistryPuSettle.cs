@@ -4,7 +4,7 @@ namespace U8Co
     // 手工结算（PuSettleManGate）：write:purchase_settle:create，功能 id「手工结算」PU040302。
     // 功能 id 按 U8 授权目录（UA_Auth）：「自动结算」PU040301、「删除结算单」PU040315；未在 U8 客户端逐个授权点验。
     // 数据权限按每行判断（MoDelete.CheckRows），对象同读取规则：供应商、存货必有，部门、业务员、采购类型、仓库可空；
-    // 行由桥拼（PuSettleGate.PermRows：表头的供应商、部门、业务员、采购类型 + 每行的存货、仓库）。
+    // 行由桥拼（PuSettleGate.PermRows：表头的供应商、部门、业务员、采购类型 + 每行的存货、仓库；入库供应商与表头不同时另加）。
     internal static partial class PermRegistry
     {
         static PermRule[] PuSettleWriteRules()

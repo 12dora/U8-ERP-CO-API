@@ -86,6 +86,7 @@ namespace U8Co
             cfg.PermEvaluateOperators = BridgeConfig.OptionalList(map, "permEvaluateOperators");
             CheckPermEvaluateOperators(cfg.PermEvaluateOperators);
             cfg.PermCheckOperations = OptionalBool(map, PermCheckOps.ConfigKey, false);
+            cfg.WritePermission = WritePermGate.ModeOf(map);
         }
 
         // 权限评估名单（PermEvaluate）：可以查询其他操作员权限的 U8 操作员编码。空数组表示一个都不放行。

@@ -11,7 +11,7 @@ namespace U8Co
         {
             "arrival_reject", PuSettleRead.KindName, "transfer", "transfer_request", MaterialApp.KindName,
             "other_in", "other_out", "shape_change", "assembly", "disassembly", "position_adjust", "stock_check",
-            StockScrap.RecordName, StockScrap.DisposalName
+            StockScrap.RecordName, StockScrap.DisposalName, StockLimit.KindName
         };
 
         // { 来源类型, 表头, 单号列, 库存单据短码 }：生成单据的来源条件按短码取 StockMisc.MadeFilter。
@@ -52,6 +52,11 @@ namespace U8Co
                 + " JOIN MaterialAppVouchs d ON d.iMPoIds=a.AllocateId", ""));
             all.Add(ReportsTraceMap.E(MaterialApp.KindName, "material_out", "u.ID", "d.ID",
                 "MaterialAppVouchs u JOIN rdrecords11 d ON d.iMaIDs=u.AutoID", ""));
+            all.Add(ReportsTraceMap.E("production_order", StockLimit.KindName, "u.MoId", "d.ID",
+                "mom_orderdetail u JOIN mom_moallocate a ON a.MoDId=u.MoDId"
+                + " JOIN MatchVouchs d ON d.iMPoIds=a.AllocateId", ""));
+            all.Add(ReportsTraceMap.E(StockLimit.KindName, "material_out", "u.ID", "d.ID",
+                "MatchVouch u JOIN rdrecord11 d ON d.cBusCode=u.cVouchCode AND d.cSource=N'" + StockLimit.Source + "'", ""));
             all.Add(ReportsTraceMap.E("purchase_in", PuSettleRead.KindName, "u.ID", "d.PSVID",
                 "rdrecords01 u JOIN PurSettleVouchs d ON d.iRdsID=u.AutoID", " AND " + PuSettleRead.ReceiptRef));
             all.Add(ReportsTraceMap.E("purchase_invoice", PuSettleRead.KindName, "u.PBVID", "d.PSVID",

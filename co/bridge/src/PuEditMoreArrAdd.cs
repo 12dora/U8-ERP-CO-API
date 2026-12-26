@@ -176,10 +176,10 @@ namespace U8Co
             Action<object, Dictionary<int, decimal>> caps)
         {
             PuMoves moves = PuMoves.Of(kind, saved, body);
-            Action<object> gate = null;
+            Action<object, List<PuMoves.Cell>> gate = null;
             if (caps != null)
             {
-                gate = delegate(object conn) { caps(conn, moves.NetQty(false)); };
+                gate = delegate(object conn, List<PuMoves.Cell> cells) { caps(conn, PuMoves.Net(cells, false)); };
             }
             const string read = "select convert(varchar(40), isnull(iArrMoney,0)) from PO_Podetails";
             return PuEditMore.Chain("采购订单行到货回写", null, moves.Check(ctx.Item, "", gate),

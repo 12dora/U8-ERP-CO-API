@@ -291,22 +291,39 @@ namespace U8Co
             return qty;
         }
 
-        // 数量的范围和小数位：生单、修改同一口径。
+        // 可为负数（退料）的行数量；范围和小数位按绝对值核对。
+        internal static decimal SignedQty(Dictionary<string, object> line)
+        {
+            decimal qty;
+            if (!TryQty(Raw(line, "quantity"), out qty) || qty == 0m)
+            {
+                throw BridgeException.BadField("lines.quantity", "quantity 必须是不等于 0 的数");
+            }
+            RequireQty(Math.Abs(qty), "lines.quantity", "quantity 的绝对值");
+            return qty;
+        }
+
+        // 生单数量的范围和小数位。
         static void RequireQty(decimal qty, string field, string label)
+        {
+            RequireRange(qty, field, label);
+            StockUnits.RequireSix(qty, field, label);
+        }
+
+        static void RequireRange(decimal qty, string field, string label)
         {
             if (qty <= 0m || qty > QtyMax)
             {
                 throw BridgeException.BadField(field, label + " 必须是大于 0 且不超过 1000000000000 的数");
             }
-            StockUnits.RequireSix(qty, field, label);
         }
 
-        // 修改材料出库、产成品入库的行数量（请求里的正数）；其他类型不核对。
+        // 修改材料出库、产成品入库的行数量（请求里的正数）只核对范围，小数位同其他出入库单；其他类型不核对。
         internal static void RequireEditQty(VoucherKind kind, decimal qty, string field)
         {
             if (kind.Name == "material_out" || kind.Name == "product_in")
             {
-                RequireQty(qty, field, "iquantity");
+                RequireRange(qty, field, "iquantity");
             }
         }
 

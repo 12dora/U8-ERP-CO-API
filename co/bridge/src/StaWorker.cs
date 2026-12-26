@@ -217,7 +217,7 @@ namespace U8Co
             return string.Format(
                 CultureInfo.InvariantCulture,
                 "{{\"ok\":true,\"version\":\"{0}\",\"workers\":{1},\"read_workers\":{2},"
-                + "\"queued\":{3},\"read_queued\":{4},\"running\":{5},\"signatures\":\"{6}\"{7}{8}{9}{10}{11}{12}{13}}}",
+                + "\"queued\":{3},\"read_queued\":{4},\"running\":{5},\"signatures\":\"{6}\"{7}{8}{9}{10}{11}{12}{13}{14}}}",
                 AppInfo.Version,
                 write == null ? 0 : write.Size,
                 read == null ? 0 : read.Size,
@@ -231,7 +231,8 @@ namespace U8Co
                 ReadOnlyGate.HealthFragment(),
                 TestAccountGate.HealthFragment(),
                 PinHealth(write),
-                WedgedLogin.HealthFragment());
+                WedgedLogin.HealthFragment(),
+                AppInfo.ReleaseFragment(AppInfo.Release));
         }
 
         // 操作员固定：pinning，以及每条写线程（按序号）排队中固定到它的任务数 worker_queued。

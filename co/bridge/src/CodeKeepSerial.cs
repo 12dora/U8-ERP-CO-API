@@ -24,6 +24,17 @@ namespace U8Co
 
         static void RefuseUnissued(object conn, CodeKeepAsk ask)
         {
+            if (Unissued(conn, ask))
+            {
+                throw new BridgeException(409, "code_unissued", ask.Spec[4] + "单号 " + ask.Code
+                    + " 的流水号还没有被编号规则用过，改成它以后可能与自动编号重号")
+                    .WithField(FieldPath.Join(FieldPath.Side(true), ask.Spec[1]));
+            }
+        }
+
+        // 单号符合编号规则的样子，而流水号大于编号历史里已取到的。
+        internal static bool Unissued(object conn, CodeKeepAsk ask)
+        {
             List<Dictionary<string, object>> rule = Rows.Query(conn, GlideSql, new object[] { ask.Card }, 1);
             Dictionary<string, object> card = rule != null && rule.Count > 0 ? rule[0] : null;
             string head;
@@ -31,16 +42,10 @@ namespace U8Co
             if (!SplitSerial(ask.Code, Int(card, "glide"), out head, out serial)
                 || (Int(card, "unfix") == 0 && !AutoLength(ask.Code, Int(card, "total"))))
             {
-                return;
+                return false;
             }
-            List<Dictionary<string, object>> rows = HistoryRows(conn, ask.Card);
             long issued;
-            if (!Issued(rows, head, out issued) || serial > issued)
-            {
-                throw new BridgeException(409, "code_unissued", ask.Spec[4] + "单号 " + ask.Code
-                    + " 的流水号还没有被编号规则用过，改成它以后可能与自动编号重号")
-                    .WithField(FieldPath.Join(FieldPath.Side(true), ask.Spec[1]));
-            }
+            return !Issued(HistoryRows(conn, ask.Card), head, out issued) || serial > issued;
         }
 
         static int Int(Dictionary<string, object> row, string name)

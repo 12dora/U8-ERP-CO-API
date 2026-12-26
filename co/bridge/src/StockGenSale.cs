@@ -8,11 +8,9 @@ namespace U8Co
     internal static partial class StockGen
     {
 
-        // 蓝字（sign 1）要蓝字发货单，红字（sign −1，source_type=sale_return）要退货单（同表 bReturnFlag=1）。
-        // 蓝字另查整单有没有剩余；红字的整单剩余按有效应出行判（PrepareOut），不在这里按合计判。
-        static void RefuseDispatch(object conn, int id, int sign)
+        // row 是锁住的表头（DispSql），没有时为 null。蓝字（sign 1）要蓝字发货单，红字（sign −1，source_type=sale_return）要退货单（同表 bReturnFlag=1）。
+        static void RefuseDispatch(Dictionary<string, object> row, int sign)
         {
-            Dictionary<string, object> row = Rows.One(conn, DispSql, new object[] { id });
             if (row == null)
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
@@ -31,16 +29,6 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "单据已关闭");
             }
-            if (sign < 0)
-            {
-                return;
-            }
-            decimal left;
-            string remain = Rows.Scalar(conn, RemainSql, new object[] { id });
-            if (!StockUnits.Dec(remain, out left) || left <= 0m)
-            {
-                throw new BridgeException(409, "state_mismatch", "没有可出库数量");
-            }
         }
 
         static int MaxOut(object conn, VoucherKind kind, int dlid)
@@ -54,7 +42,7 @@ namespace U8Co
         {
             string sql = "select " + kind.IdColumn + " from " + kind.HeadTable
                 + " where cDLCode=? and " + kind.IdColumn + ">? order by " + kind.IdColumn;
-            List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { key, floor }, 1000);
+            List<Dictionary<string, object>> rows = LineCap.QueryAll(conn, sql, new object[] { key, floor });
             List<int> ids = new List<int>();
             for (int i = 0; i < rows.Count; i++)
             {

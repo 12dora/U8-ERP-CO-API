@@ -104,6 +104,30 @@ namespace U8Co
             return titles;
         }
 
+        // 同上，用请求的 U8 连接（WritePermGate 拒绝时的说明）。
+        internal static Dictionary<string, string> Titles(WorkContext ctx, List<PermNeed> needs)
+        {
+            Dictionary<string, string> titles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            List<object> codes = new List<object>();
+            foreach (PermNeed need in needs)
+            {
+                codes.AddRange(need.Any);
+            }
+            string marks = string.Join(",", codes.ConvertAll(delegate(object code) { return "?"; }).ToArray());
+            try
+            {
+                foreach (Dictionary<string, object> row in Rows.Query(ctx.Conn, TitleSql + marks + ")", codes.ToArray(), codes.Count))
+                {
+                    titles[Values.Text(row["id"])] = Values.Text(row["title"]).Trim();
+                }
+            }
+            catch (Exception)
+            {
+                titles.Clear();
+            }
+            return titles;
+        }
+
         static string Scalar(SqlConnection conn, string sql, params object[] args)
         {
             using (SqlCommand cmd = Command(conn, sql, args))

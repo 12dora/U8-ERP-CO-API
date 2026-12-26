@@ -15,7 +15,8 @@ namespace U8Co
         static readonly string[] BeforeNames = new string[]
         {
             "cInvCode", "cAssUnit", "iInvExchRate", "iQuantity", "iNum", "iTVQuantity", "iTVNum", "iAVQuantity", "iAVNum",
-            "iCVCQuantity", "iCVCNum", "iCVQuantity", "iCVNum", "iTvChkQuantity", "iTVChkNum", "iNQuantity", "iNNum"
+            "iCVCQuantity", "iCVCNum", "iCVQuantity", "iCVNum", "iTvChkQuantity", "iTVChkNum", "iNQuantity", "iNNum",
+            "iPlanQuantity", "iPlanNum", "iActiQuantity", "iActiNum"
         };
 
         public static void FixPrice(List<string> names, Dictionary<string, string> row)

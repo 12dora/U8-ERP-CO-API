@@ -111,9 +111,14 @@ namespace U8Co
                 throw BridgeException.BadField("lines.line_id", "明细行重复");
             }
             Dictionary<string, object> fields = FieldsOf(line);
-            if (run.Req.QtyLocked && op == "update")
+            if (run.Req.QtyLock != null && op == "update")
             {
                 fields = DropSameQty(run.Req.Kind, DomRows.Get(row, "iQuantity"), fields);
+            }
+            // 限额领料单来源的行取消货位后也不能改数量、删行，先于货位限制拒绝。
+            if (run.Req.Source == StockLimit.Source && (op == "delete" || Sent(fields, "iquantity")))
+            {
+                RefuseLocked(run.Req);
             }
             StockPosGuard.RefuseBinnedEdit(run.Req.Kind, StockPosGuard.Binned(run.Req.Bins, row, LineCol), op, fields, run.Bins != null);
             if (op == "delete")
@@ -143,12 +148,23 @@ namespace U8Co
             return op;
         }
 
-        // 不良品处理单来源的入库单：产成品入库 U8 实测拒绝改数量（入库数量合计必须等于降级后数量），删行同样拒绝。
+        // 不能改数量、删行的来源和拒绝原因；null 为不限。实测：参照不良品处理单的产成品入库 U8 拒绝改数量（入库数量合计必须等于
+        // 降级后数量）；参照限额领料单的材料出库单 U8 接受，但不回写限额领料单的累计已出库数量。
+        internal static string QtyLockOf(string source)
+        {
+            if (source == RejSrc.Product.Title || source == RejSrc.Incoming.Title)
+            {
+                return "参照不良品处理单的入库单不能改数量";
+            }
+            return source == StockLimit.Source
+                ? "参照限额领料单的材料出库单不能改数量、删行。请删除后重新生成，或审核后用负数数量生成一轮退料" : null;
+        }
+
         static void RefuseLocked(EditReq req)
         {
-            if (req.QtyLocked)
+            if (req.QtyLock != null)
             {
-                throw BridgeException.BadField("lines.iquantity", "参照不良品处理单的入库单不能改数量");
+                throw BridgeException.BadField("lines.iquantity", req.QtyLock);
             }
         }
 
@@ -231,7 +247,7 @@ namespace U8Co
             return prev < 0m ? -next : next;
         }
 
-        // 请求的数量：材料出库、产成品入库按原数核对范围和小数位（超过 6 位小数 400），其他类型取整到 6 位小数。
+        // 请求的数量：取整到 6 位小数；材料出库、产成品入库另核对上限。
         internal static decimal EditQty(VoucherKind kind, string text)
         {
             decimal qty;

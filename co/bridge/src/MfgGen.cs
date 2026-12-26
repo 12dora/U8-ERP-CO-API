@@ -20,6 +20,11 @@ namespace U8Co
             {
                 return OutFromApp(ctx, sourceId, head, lines);
             }
+            // 参照限额领料单（LimitIssueOut，id 是限额领料单 ID）：由 U8 分单生成。
+            if (source == StockLimit.KindName)
+            {
+                return LimitIssueOut.Generate(ctx, sourceId, lines);
+            }
             MfgJob job = NewJob(ctx, NeedKind("material_out"), head, source, sourceId);
             TakeSources(job, lines);
             LoadAll(job, LoadMo);

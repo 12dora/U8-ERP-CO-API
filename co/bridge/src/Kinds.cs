@@ -268,9 +268,9 @@ namespace U8Co
                 StockMiscKind("stock_check", "盘点单", "18"),
                 // 领料申请单（MaterialApp*.cs）：同走 USERPCO.VoucherCO，单据类型短码 64（卡片 0413）。
                 MaterialApp.Kind(),
-                // 不合格品记录单、不合格品处理单（StockScrap.cs）。
+                // 不合格品记录单、不合格品处理单（StockScrap.cs）；限额领料单（StockLimit.cs）。
                 StockScrap.AllKinds()[0],
-                StockScrap.AllKinds()[1],
+                StockScrap.AllKinds()[1], StockLimit.Kind(),
                 // 货位调整单（PositionAdjust*.cs、StockDomAdjust.cs）。
                 PositionAdjustKind()
             };
@@ -483,8 +483,8 @@ namespace U8Co
                 kind.Updatable = true;
                 // 无来源新增（SrcLess，csource=库存；ST.ballowAddnewVouch「领料必有订单」为 true 时 409）。
                 kind.Creatable = true;
-                // 另可参照领料申请单（MaterialAppOut，id 是申请单 ID，source_line_id 是申请单行 AutoID）。
-                Source(kind, "production_order", MaterialApp.KindName);
+                // 另可参照领料申请单（MaterialAppOut）、限额领料单（LimitIssueOut）：id 是来源单据 ID，source_line_id 是行 AutoID。
+                Source(kind, "production_order", MaterialApp.KindName, StockLimit.KindName);
             }
             else if (kind.Name == "product_in")
             {

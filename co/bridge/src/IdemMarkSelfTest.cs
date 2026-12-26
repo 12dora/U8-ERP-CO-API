@@ -355,6 +355,13 @@ namespace U8Co
             Expect("aborted passes through LostOf", StockCall.LostOf(caught, true) == null);
             Expect("fenced stays fenced", fake.StateOf("so-gen-fenced") == IdemMark.Fenced);
             IdemMark.End();
+            // 事务已不在（连接读不出 @@TRANCOUNT）：结果未知，记 claimed，之后不放掉。
+            WorkItem item = Item("so-gen-lost", "sale_out", "generate");
+            IdemMarkState lost = IdemMark.Start(Conn, item);
+            BridgeException unknown = StockCall.Lost(Conn, item, new BridgeException(500, "internal", "x"));
+            Expect("lost is unknown", unknown != null && unknown.Code == "outcome_unknown" && fake.StateOf("so-gen-lost") == IdemMark.ClaimedState);
+            Expect("lost keeps claim", !IdemMark.Releasable(lost, 409, "u8_rejected"));
+            IdemMark.End();
         }
 
         // 自提交路由的多步写入（复制凭证、经服务的多期结账、存货核算多张凭证）：一步提交之后再报 4xx，claimed 也不放掉。

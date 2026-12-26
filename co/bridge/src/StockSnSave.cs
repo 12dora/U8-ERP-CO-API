@@ -292,7 +292,7 @@ namespace U8Co
         static void NoteLost(WorkContext ctx, object conn, Exception ex)
         {
             CoRows.Note(ctx.Item, "清掉序列号时或之后事务已不在：" + ex.Message);
-            IdemMark.SelfCommitted(conn);
+            IdemMark.ClaimLost(conn);
         }
 
         // 回读整张单据每行的序列号个数。

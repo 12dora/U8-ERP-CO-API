@@ -218,16 +218,19 @@ namespace U8Co
                 Need("st", StRoutes, StCo, "UnVerify", "callref 9 ref=2,3,4,5,6,7,8 tail=0"),
                 Need("st", StRoutes, StCo, "Delete", "callref 9 ref=2,3,4,5,6,7,8 tail=0"),
                 Need("st", V + "delete", StCo, "ClearPosition", "callref 4 ref=1,2,3 measured"),
-                // 领料申请单、调拨申请单关闭 / 打开（VoucherCloseRun）：整单 VouchClose / VouchOpen，领料申请按行 VouchLineClose / VouchLineOpen。
+                // 领料申请单、调拨申请单、限额领料单关闭 / 打开（VoucherCloseRun）：整单 VouchClose / VouchOpen，领料申请按行 VouchLineClose / VouchLineOpen。
                 Need("st", V + "close", StCo, "VouchClose", "callref 4 ref=2,3 measured"),
                 Need("st", V + "close", StCo, "VouchOpen", "callref 4 ref=2,3 measured"),
                 Need("st", V + "close", StCo, "VouchLineClose", "callref 5 ref=3,4 measured"),
                 Need("st", V + "close", StCo, "VouchLineOpen", "callref 5 ref=3,4 measured"),
+                // 限额领料单：审核（结束本轮）；分单生成材料出库单，第 10 个参数是 USERPVO 的分单字段集合，按引用。
+                Need("st", V + "verify", StCo, "VouchCheck", "callref 9 ref=2,3,4,5,6,7,8 tail=0 measured"),
+                Need("st", V + "generate", StCo, "Verify", "callref 12 ref=2,3,4,5,6,7,8,9,10,11 tail=0 measured"),
                 Need("st", StRoutes, StCo, "Insert", "callref 13 ref=4,5,6,7,8,9 tail=0"),
                 Need("st", StRoutes, StCo, "Update", "callref 12 ref=4,5,6,7,8 tail=0"),
                 Need("st", V + "verify", StCo, "Verify", "callref 12 ref=2,3,4,5,6,7,8,10,11 tail=0 measured"),
                 Need("st", V + "generate", StCo, "MakeOutVouch", "callref 6 ref=1,2,3,4,5 tail=1"),
-                Need("st", V + "generate", StCo, "ClearPosition", "callref 4 ref=1,2,3 measured"),
+                Need("st", V + "generate", StCo, "GetUnitCostSrv", "callref 4 ref=1,2,3 measured"),
                 // 取消货位（StockPosClear）：整单 ClearPosition。
                 Need("st", V + "position_clear", StCo, "IniLogin", "callref 2 ref=1 tail=0"),
                 Need("st", V + "position_clear", StCo, "ClearPosition", "callref 4 ref=1,2,3 measured"),
@@ -238,11 +241,11 @@ namespace U8Co
                 Need("st", StNumber, "UFBillComponent.clsBillComponent", "InitBill", "call 2"),
                 Need("st", StNumber, "UFBillComponent.clsBillComponent", "GetNumber", "call 2"),
                 Need("st", V + "verify", "Scripting.Dictionary", "", "create 0"),
-                // 序列号（StockSnSave、StockSnDom、StockSnDel、StockSnEdit，测试账套实测）：新增、生单、修改时 Init / Load / Save，修改、删除前和发货单带来序列号的销售出库生单 Save_Batch("del")。
+                // 序列号（StockSnSave、StockSnDom、StockSnDel、StockSnEdit，测试账套实测）：新增、生单、修改时 Init / Load / Save，修改、删除前 Save_Batch("del")。
                 Need("st", V + "create," + V + "generate," + V + "update," + V + "delete", StockSnSave.ProgId, "Init", "callref 3 ref=0,1,2 tail=0 measured"),
                 Need("st", V + "create," + V + "generate," + V + "update", StockSnSave.ProgId, "Load", "callref 8 ref=0,1,2,3,4,5,6,7 tail=1 measured"),
                 Need("st", V + "create," + V + "generate," + V + "update", StockSnSave.ProgId, "Save", "callref 8 ref=0,1,2,3,4,5,6,7 tail=0 measured"),
-                Need("st", V + "generate," + V + "update," + V + "delete", StockSnSave.ProgId, "Save_Batch", "callref 7 ref=0,1,2,3,4,5,6 tail=1 measured"),
+                Need("st", V + "update," + V + "delete", StockSnSave.ProgId, "Save_Batch", "callref 7 ref=0,1,2,3,4,5,6 tail=1 measured"),
             };
         }
 

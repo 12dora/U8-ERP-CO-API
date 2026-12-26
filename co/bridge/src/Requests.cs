@@ -26,7 +26,8 @@ namespace U8Co
             new string[] { "/u8co/v1/vouchers/delete", "type", "id" },
             new string[] { "/u8co/v1/vouchers/close", "type", "id", "action", "line_ids" },
             new string[] { "/u8co/v1/vouchers/generate", "type", "id", "source_type", "head", "lines", GenSources.Field,
-                QmMergeReq.Field, QmMergeRules.Field, StockGen.CodeToHeadField },
+                QmMergeReq.Field, QmMergeRules.Field, StockGen.CodeToHeadField, LimitIssueReq.SplitField,
+                StockGen.AllowOverField },
             // 历史发货单表头修正（VoucherHeadFix）。
             VoucherHeadFix.Spec,
             // 销售发票行税额拆分修正（VoucherTaxFix）。
@@ -171,6 +172,7 @@ namespace U8Co
             item.Password = password;
             item.Date = date;
             item.ClientIp = draft.Ip;
+            item.Signed = AuditSigned.Of(draft);
             item.Path = draft.Path;
             item.Route = draft.Path ?? "";
             item.Started = draft.Start;
@@ -340,6 +342,7 @@ namespace U8Co
             {
                 // arap_verify / arap_unverify 只给采购发票、销售发票（RequestsArap）。
                 item.Action = NeedVerifyAction(body, item);
+                StockLimit.CheckAction(item);
                 return;
             }
             if (path == "/u8co/v1/vouchers/close")
@@ -408,6 +411,7 @@ namespace U8Co
             // 销售出库单表头另收单号 ccode，由 StockGen.ParseOutCode 按来源判断。
             item.Head = IsKind(item, SalePins.SaleOut) ? Json.UpdateHead(body, item.Type) : Json.OptionalHead(body, invoice ? null : item.Type);
             item.Source = SourceFor(item.Type, body);
+            LimitIssueReq.RefuseSplit(item, item.Type, item.Source == null ? "" : item.Source.Name);
             StockGen.ParseOutCode(body, item);
             GenSources.CheckSource(item);
             if (QmMergeReq.Is(item) || body.ContainsKey(QmMergeRules.Field))
@@ -417,6 +421,7 @@ namespace U8Co
             }
             bool signed = GenSources.Signed(item);
             item.Lines = item.GenSources != null ? new object[0] : Json.GenerateLines(body, item.Type, WholeGenerate(body, item), signed);
+            StockGen.ParseOutOver(body, item);
             PuSettleReq.Apply(item); // 采购结算：不收 lines，表头只收 settle_date（替换本次的 U8 登录日期）
         }
 

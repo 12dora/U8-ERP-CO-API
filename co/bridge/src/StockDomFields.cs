@@ -185,7 +185,7 @@ namespace U8Co
             return Span(low, "cdefine", 22, 37);
         }
 
-        static bool Span(string low, string prefix, int from, int to)
+        internal static bool Span(string low, string prefix, int from, int to)
         {
             if (!low.StartsWith(prefix, StringComparison.Ordinal))
             {
@@ -290,6 +290,7 @@ namespace U8Co
             // 不合格品记录单、处理单：视图内按 cVouchType 45 / 46 过滤表头。
             { StockScrap.RecordSt, "KCScrapHead" },
             { StockScrap.DisposalSt, "KCScrapdealHead" },
+            { StockLimit.St, "MatchVouchM" },
             // 货位调整单（视图内连仓库、存货和两个货位档案）。
             { "19", "AdjustPM" },
             { "34", "KCQCHead" }
@@ -312,6 +313,7 @@ namespace U8Co
             { "18", "checkd" },
             { StockScrap.RecordSt, "KCScrapBody" },
             { StockScrap.DisposalSt, "KCScrapdealBody" },
+            { StockLimit.St, "MatchVouchD" },
             { "19", "AdjustPD" },
             { "34", "KCQCBody" }
         };

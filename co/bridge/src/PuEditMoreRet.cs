@@ -63,7 +63,7 @@ namespace U8Co
         {
             PuMoves moves = PuMoves.Of(kind, PuMoves.Saved(ctx.Conn, id), body);
             return moves.Check(ctx.Item, "修改" + kind.Title + " " + id.ToString(CultureInfo.InvariantCulture),
-                delegate(object conn) { CheckRetCaps(conn, kind, moves); });
+                delegate(object conn, List<PuMoves.Cell> cells) { CheckRetCaps(conn, kind, cells); });
         }
     }
 }

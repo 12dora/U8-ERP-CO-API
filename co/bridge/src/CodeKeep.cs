@@ -229,6 +229,28 @@ namespace U8Co
             ask.Snap = Snapshot(conn, ask);
         }
 
+        // 新单直接用给定单号保存（没有旧单号），保存前在事务里调用：编号规则、占用、流水号，并锁住该单号的范围。
+        internal static void ForNew(object conn, CodeKeepAsk ask)
+        {
+            if (ask == null)
+            {
+                return;
+            }
+            ask.Old = "";
+            ask.BarNow = "";
+            Gate(conn, ask);
+            Lock(conn, ask);
+        }
+
+        // 新单保存后：单号被占用时 U8 自己另取一个号，与给定的不同就是没保住。
+        internal static void RequireSaved(CodeKeepAsk ask, string saved)
+        {
+            if (ask != null && !string.Equals(saved, ask.Code, StringComparison.Ordinal))
+            {
+                throw Taken(ask, "单号没有保住，U8 保存成了 " + saved + "，要求的是 ");
+            }
+        }
+
         internal static bool Active(CodeKeepAsk ask)
         {
             return ask != null && !ask.Same;

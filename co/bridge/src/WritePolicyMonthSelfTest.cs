@@ -261,6 +261,7 @@ namespace U8Co
             WorkItem bom = Item("/u8co/v1/vouchers/verify", "verify", "bom", null);
             Expect("ask other type", DocMonthGate.AskOf(bom.WriteInfo, bom) == null);
             CheckDropImplied();
+            CheckLimitImplied();
         }
 
         static Dictionary<string, object> ParseJson(string json)
@@ -303,6 +304,31 @@ namespace U8Co
                 .DeserializeObject(Q("{'flag':'AR','type':'sale_invoice','pz_id':'AR0000000004727','with_arap_unverify':false}"));
             WorkItem item = Item(Requests.ArapVoucherDropPath, "voucher_delete", "arap", plain);
             Expect("drop plain no implied", WriteImplied.Of(item.WriteInfo, plain).Count == 0);
+        }
+
+        // 限额领料单的连带写入：删除带上材料出库单的删除（按限额领料单主键查库），生成带上审核（限额领料单没有跨月检查）。其他来源、其他类型没有。
+        static void CheckLimitImplied()
+        {
+            AssertLimitImplied("vouchers/delete", "delete", "limit_issue", "material_out", "delete");
+            AssertLimitImplied("vouchers/generate", "generate", "material_out", "limit_issue", "verify");
+            Dictionary<string, object> body = new Dictionary<string, object>();
+            body["id"] = 7;
+            body["source_type"] = "material_app";
+            Expect("other source no implied", WriteImplied.Of(Item("/u8co/v1/vouchers/generate", "generate", "material_out", body).WriteInfo, body).Count == 0);
+            Expect("other kind no implied", WriteImplied.Of(Item("/u8co/v1/vouchers/delete", "delete", "material_out", body).WriteInfo, body).Count == 0);
+        }
+
+        static void AssertLimitImplied(string route, string op, string type, string wantType, string wantOp)
+        {
+            Dictionary<string, object> body = new Dictionary<string, object>();
+            body["id"] = 7;
+            body["source_type"] = "limit_issue";
+            WorkItem item = Item("/u8co/v1/" + route, op, type, body);
+            List<KeyValuePair<WriteRequestInfo, Dictionary<string, object>>> imp = WriteImplied.Of(item.WriteInfo, body);
+            Expect("limit implied count " + route, imp.Count == 1 && imp[0].Key.Path == "/u8co/v1/vouchers/" + wantOp);
+            Expect("limit implied " + route, imp[0].Key.Type == wantType && imp[0].Key.Op == wantOp);
+            DocMonthAsk ask = DocMonthGate.ImpliedAsk(imp[0].Key, imp[0].Value);
+            Expect("limit month " + route, wantType == "material_out" ? ask.Ids.Count == 0 && ask.PzId == null : ask == null);
         }
 
         static void AssertDropImplied(string label, string json, string kind, string pzId)
@@ -395,6 +421,27 @@ namespace U8Co
             read.Item.WriteInfo = null;
             read.Item.Path = "/u8co/v1/vouchers/load";
             Expect("gate read", Gate(read) == null);
+            CheckLocked();
+        }
+
+        // 连带删除的单据按主键查日期：规则适用时才读库（自检没有连接，读库即抛出），没有单据、规则不适用时不读。
+        static void CheckLocked()
+        {
+            WorkContext ctx = Ctx("create", null);
+            List<int> none = new List<int>();
+            List<int> one = new List<int>(new int[] { 7 });
+            DocMonthGate.Locked(ctx, "dispatch", "create", none);
+            DocMonthGate.Locked(ctx, "dispatch", "delete", one);
+            bool read = false;
+            try
+            {
+                DocMonthGate.Locked(ctx, "dispatch", "create", one);
+            }
+            catch (Exception)
+            {
+                read = true;
+            }
+            Expect("locked reads documents", read && ctx.Item.Policy == null);
         }
 
         // 409 cross_month 是 4xx：幂等文件记录删掉（不占键），登录后台账占的 claimed 放掉。

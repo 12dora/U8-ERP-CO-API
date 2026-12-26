@@ -14,6 +14,7 @@ namespace U8Co
             Shared();
             Rejected();
             Untouched();
+            Capped();
         }
 
         // 到货单保存：每行先按账套小数位舍入再合计（数量 2 位、件数 4 位），累计数原有的零头随结果一起舍入。
@@ -72,11 +73,26 @@ namespace U8Co
             kept.Touched = false;
             PuMoves moves = new PuMoves("purchase_return", new List<PuMoveLine> { New(6, 3, -2m, 0m), kept, New(0, 0, -9m, 0m) }, false);
             Expect("kept", Moves(moves.Plan(2, 4), "fRetNum", 5, 0.300033m, 0.300033m));
-            Dictionary<int, decimal> net = moves.NetQty(true);
-            Expect("net", net.Count == 1 && net[6] == -2m && moves.NetQty(false)[3] == -2m);
+            List<PuMoves.Cell> cells = moves.Plan(2, 4);
+            Dictionary<int, decimal> net = PuMoves.Net(cells, true);
+            Expect("net", net.Count == 1 && net[6] == -2m && PuMoves.Net(cells, false)[3] == -2m);
             string arr = PuSrcLock.Arrival + ":";
             string po = PuSrcLock.Order + ":";
             Expect("locks", string.Join(",", moves.Locks().Plan().ToArray()) == arr + "5," + arr + "6," + po + "3," + po + "7");
+        }
+
+        // 上限按舍入后的回写核对：订单行现值 2，两行各由 1 改 1.005，账套 2 位小数时净增 0.02。
+        static void Capped()
+        {
+            List<PuMoves.Cell> cells = Plan("arrival", 2, 4, Line(1, 7, 1m, 1.005m, 0m, 0m), Line(2, 7, 1m, 1.005m, 0m, 0m));
+            Of(cells, "iArrQTY", 7).Before = 2m;
+            Expect("rounded net", PuMoves.Net(cells, false)[7] == 0.02m && PuMoves.Net(cells, true).Count == 0);
+            // 生单退货：两行各退 1.005（不同到货行、同一订单行），订单行现值 2.01；按回写的 2 位小数净减 2.02，超过可退。
+            cells = Plan("purchase_return", 2, 4, New(1, 7, -1.005m, 0m), New(2, 7, -1.005m, 0m));
+            Of(cells, "iArrQTY", 7).Before = 2.01m;
+            Of(cells, "fRetQuantity", 1).Before = 0m;
+            decimal net = PuMoves.Net(cells, false)[7];
+            Expect("generate net", net == -2.02m && StockUnits.QtyOver(-net, 2.01m) && PuMoves.Net(cells, true)[1] == -1.01m);
         }
 
         static List<PuMoves.Cell> Plan(string kind, int qtyDigits, int numDigits, params PuMoveLine[] lines)

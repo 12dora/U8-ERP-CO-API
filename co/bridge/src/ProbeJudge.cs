@@ -1,0 +1,192 @@
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+
+namespace U8Co
+{
+    // --probe-host 的判定：事实 → 检查项和输出。纯函数。
+    internal static class ProbeJudge
+    {
+        public static AdminResult Result(HostFacts facts)
+        {
+            List<object> checks = Checks(facts);
+            string state = Worst(checks);
+            AdminResult result = AdminResult.Done(Body(facts, checks, state), Text(checks));
+            result.Exit = state == "fail" ? AdminCli.Negative : AdminCli.Ok;
+            return result;
+        }
+
+        internal static bool ApiService(HostFacts facts)
+        {
+            return facts.Os64 && Supported(facts);
+        }
+
+        // 桥和 API 服务的最低系统相同：6.3（Server 2012 R2、Windows 8.1）。
+        static bool Supported(HostFacts facts)
+        {
+            return facts.Major > 6 || (facts.Major == 6 && facts.Minor >= 3);
+        }
+
+        internal static List<object> Checks(HostFacts facts)
+        {
+            List<object> list = new List<object>();
+            list.Add(Windows(facts));
+            list.Add(Check("os64", facts.Os64 ? "ok" : "fail", facts.Os64 ? "64 位系统" : "不支持 32 位系统"));
+            string dotnet = HostRequirements.DotNetProblem(facts.DotNetRelease);
+            list.Add(Check("dotnet", dotnet == null ? "ok" : "fail",
+                dotnet ?? ".NET Framework 4.8 或更高（Release=" + facts.DotNetRelease + "）"));
+            string shell = HostRequirements.PowerShellProblem(facts.PowerShell);
+            list.Add(Check("powershell", shell == null ? "ok" : "fail", shell ?? "Windows PowerShell " + facts.PowerShell));
+            AddU8(facts, list);
+            list.Add(Port(facts.Port));
+            list.Add(Existing(facts.Bridges));
+            return list;
+        }
+
+        static Dictionary<string, object> Windows(HostFacts facts)
+        {
+            if (!Supported(facts))
+            {
+                return Check("windows", "fail", "不支持的 Windows 版本 " + Version(facts)
+                    + "：需要 Windows Server 2012 R2、Windows 8.1 或更新的 64 位系统");
+            }
+            // 32 位系统另由 os64 一项拦下。
+            return Check("windows", "ok", "Windows " + Version(facts) + (facts.Os64 ? "：可安装桥和 API 服务" : ""));
+        }
+
+        static string Version(HostFacts facts)
+        {
+            return string.Format(CultureInfo.InvariantCulture, "{0}.{1}.{2}", facts.Major, facts.Minor, facts.Build);
+        }
+
+        static void AddU8(HostFacts facts, List<object> list)
+        {
+            if (facts.U8Home == null)
+            {
+                list.Add(Check("u8_home", "fail", "没有找到 U8 安装目录（目录下应有 EAI\\XML\\RsXml），可用 --u8-home 指定"));
+            }
+            else if (facts.OtherHome != null)
+            {
+                list.Add(Check("u8_home", "warn", "取 U8 组件登记的安装目录 " + facts.U8Home + "；" + facts.OtherHome + " 也像安装目录"));
+            }
+            else
+            {
+                list.Add(Check("u8_home", "ok", "U8 安装目录 " + facts.U8Home));
+            }
+            list.Add(facts.U8Server != null
+                ? Check("u8_server", "ok", "本机有 U8 应用服务器配置，u8Server 建议填 " + facts.U8Server)
+                : Check("u8_server", "warn", "本机没有 U8 应用服务器配置，请填应用服务器的计算机名或 IP"));
+            list.Add(facts.LicenseServer != null
+                ? Check("license_server", "ok", "加密服务器 " + facts.LicenseServer)
+                : Check("license_server", "warn", "应用服务器配置里没有读到加密服务器"));
+            list.Add(facts.Products.Count > 0
+                ? Check("u8_products", "ok", "U8 产品和补丁安装记录 " + facts.Products.Count + " 项")
+                : Check("u8_products", "warn", "没有找到 U8 产品或补丁的安装记录"));
+            string summary = Summary(facts);
+            list.Add(Check("signatures", summary == "ok" ? "ok" : "warn",
+                summary == "ok" ? "COM 签名自检通过" : "COM 签名自检结果 " + summary + "，部分功能可能不可用"));
+        }
+
+        static string Summary(HostFacts facts)
+        {
+            object value;
+            return facts.Signatures != null && facts.Signatures.TryGetValue("summary", out value) ? value as string : "unknown";
+        }
+
+        static Dictionary<string, object> Port(int port)
+        {
+            if (port == ProbeHost.DefaultPort)
+            {
+                return Check("port", "ok", "缺省端口 " + port + " 空闲");
+            }
+            if (port == 0)
+            {
+                return Check("port", "fail", "从 " + ProbeHost.DefaultPort + " 起的端口都被占用");
+            }
+            return Check("port", "warn", "缺省端口 " + ProbeHost.DefaultPort + " 已被监听，建议用 " + port);
+        }
+
+        static Dictionary<string, object> Existing(List<HostBridge> bridges)
+        {
+            if (bridges.Count == 0)
+            {
+                return Check("existing", "ok", "没有已安装的桥服务");
+            }
+            StringBuilder names = new StringBuilder();
+            foreach (HostBridge bridge in bridges)
+            {
+                names.Append(names.Length > 0 ? "；" : "").Append(bridge.Service).Append("（").Append(bridge.Root).Append("）");
+            }
+            return Check("existing", "warn", "已安装桥服务 " + names);
+        }
+
+        static Dictionary<string, object> Check(string id, string state, string text)
+        {
+            Dictionary<string, object> item = new Dictionary<string, object>();
+            item["id"] = id;
+            item["state"] = state;
+            item["text"] = text;
+            return item;
+        }
+
+        internal static string Worst(List<object> checks)
+        {
+            string worst = "ok";
+            foreach (Dictionary<string, object> check in checks)
+            {
+                string state = (string)check["state"];
+                if (state == "fail" || (state == "warn" && worst == "ok"))
+                {
+                    worst = state;
+                }
+            }
+            return worst;
+        }
+
+        static Dictionary<string, object> Body(HostFacts facts, List<object> checks, string state)
+        {
+            Dictionary<string, object> body = new Dictionary<string, object>();
+            body["ok"] = state != "fail";
+            body["state"] = state;
+            body["windows"] = Version(facts);
+            body["api_service"] = ApiService(facts);
+            body["dotnet_release"] = facts.DotNetRelease;
+            body["powershell"] = facts.PowerShell;
+            body["u8_home"] = facts.U8Home;
+            body["u8_server"] = facts.U8Server;
+            body["license_server"] = facts.LicenseServer;
+            body["port"] = facts.Port == 0 ? null : (object)facts.Port;
+            body["signatures"] = Summary(facts);
+            body["products"] = facts.Products;
+            body["installations"] = Installations(facts.Bridges);
+            body["checks"] = checks;
+            return body;
+        }
+
+        static List<object> Installations(List<HostBridge> bridges)
+        {
+            List<object> list = new List<object>();
+            foreach (HostBridge bridge in bridges)
+            {
+                Dictionary<string, object> item = new Dictionary<string, object>();
+                item["service"] = bridge.Service;
+                item["root"] = bridge.Root;
+                item["port"] = bridge.Port == 0 ? null : (object)bridge.Port;
+                item["status"] = bridge.Status;
+                list.Add(item);
+            }
+            return list;
+        }
+
+        static string Text(List<object> checks)
+        {
+            StringBuilder text = new StringBuilder();
+            foreach (Dictionary<string, object> check in checks)
+            {
+                text.Append(text.Length > 0 ? "\r\n" : "").Append('[').Append((string)check["state"]).Append("] ")
+                    .Append((string)check["text"]);
+            }
+            return text.ToString();
+        }
+    }
+}

@@ -5,7 +5,8 @@ using System.Web.Script.Serialization;
 
 namespace U8Co
 {
-    // 一组功能权限：组内任一即可。Source：bridge 由桥检查，u8 按 U8 的按钮权限表登记、由 U8 判断。
+    // 一组功能权限：组内任一即可。Source：bridge 由各处理函数检查；u8 按 U8 的按钮权限表登记，写入交给 U8 组件，
+    // 由 WritePermGate 按配置检查（组件里只有库存组件自己检查功能权限）。
     internal sealed class PermNeed
     {
         public const string Bridge = "bridge";
@@ -13,7 +14,7 @@ namespace U8Co
 
         public readonly string[] Any;
         public readonly string Source;
-        // 只对单据的一种子类型需要（如专用发票、普通发票）；null 表示都需要。
+        // 只对单据的一种子类型需要（如专用发票、普通发票）；null 表示不分子类型。
         public readonly string Subtype;
 
         public PermNeed(string[] any, string source, string subtype)
@@ -24,12 +25,13 @@ namespace U8Co
         }
     }
 
-    // 写入操作编号 → 所需功能权限的唯一登记（perm/check_operations 用，只供自检，不拦写入）。组之间是「且」。
+    // 写入操作编号 → 所需功能权限的唯一登记（WritePermGate 和 perm/check_operations 用）。组之间是「且」。
     // 数据在内嵌资源 res/write-perm-catalog.json，每行一个操作：
     // bridge：PermRegistry 规则键的组（功能 id 只写在 PermRegistry；含生单读来源单据的读取规则）；
     // u8：交给 U8 组件的写入，功能 id 取自 UFMeta..AA_FormButtonAuths，from 写窗体和按钮（按钮/菜单项）；
-    // 单据按子类型分开授权的（专用发票与普通发票，生产订单子件的未审核与已审核订单），各子类型的组写 subtype：编号不分子类型，全部都要有。
-    // 一组里写几个编码只用于能互相代替的权限。bridge 的组写成规则键数组，要写 subtype 时是 {"any": [规则键], "subtype": ...}。
+    // 单据按子类型分开授权的（专用发票与普通发票，生产订单子件的未审核与已审核订单），各子类型的组写 subtype：编号不分子类型，有一种齐全即可（Missing）。
+    // 一组里写几个编码只用于能互相代替的权限（到达同一操作的几个按钮；「审批中修改单据」不能代替录入权限，桥不改审批中的单据）。
+    // 参照生单的权限只在 U8 客户端的每个入口都要求时登记；有的入口只要目标单据的录入权限时不登记。bridge 的组写成规则键数组，要写 subtype 时是 {"any": [规则键], "subtype": ...}。
     // undeclared：查不到依据的原因。不在表里的编号同样是未登记，不当作通过。
     internal static class WritePermCatalog
     {
@@ -57,18 +59,17 @@ namespace U8Co
             return Current.Value.Keys;
         }
 
-        // 操作员缺的权限组。
+        // 操作员缺的权限组。不分子类型的组都要有；分子类型的，有一种子类型的组齐全就不算缺（编号里看不出是哪种），
+        // 一种都不齐时列出各子类型缺的组。写入前的检查（WritePermGate）和 perm/check_operations 都用它判断。
         internal static List<PermNeed> Missing(PermContext p, PermNeed[] needs)
         {
-            List<PermNeed> list = new List<PermNeed>();
-            for (int i = 0; i < needs.Length; i++)
+            PermNeed[] lacking = Array.FindAll(needs, delegate(PermNeed need) { return !p.HasAny(need.Any); });
+            bool complete = Array.Exists(needs, delegate(PermNeed one)
             {
-                if (!p.HasAny(needs[i].Any))
-                {
-                    list.Add(needs[i]);
-                }
-            }
-            return list;
+                return one.Subtype != null
+                    && !Array.Exists(lacking, delegate(PermNeed need) { return need.Subtype == one.Subtype; });
+            });
+            return new List<PermNeed>(Array.FindAll(lacking, delegate(PermNeed need) { return need.Subtype == null || !complete; }));
         }
 
         // 解析与校验（--selftest 直接测）。

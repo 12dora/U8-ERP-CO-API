@@ -41,6 +41,13 @@ namespace U8Co
                 Console.Error.WriteLine(problem);
                 return 1;
             }
+            Probe(accept, vendors);
+            return accept ? Accept(note) : Check(opts.Strict);
+        }
+
+        // 在本进程跑一轮服务器侧探测（不登录、不探测账套库）。--diagnose 也用。
+        internal static void Probe(bool accept, string[] vendors)
+        {
             CompatState.Load(false, !accept, vendors);
             CompatRound round = CompatServer.Round(vendors, CompatRun.ProbeLimitMs + 5000);
             if (round == null)
@@ -49,7 +56,6 @@ namespace U8Co
                 round.Error = "探测超时";
             }
             CompatState.RecordServer(round, DateTime.MaxValue);
-            return accept ? Accept(note) : Check(opts.Strict);
         }
 
         // 没给 --root 时不按缺省运行目录做，免得改错部署的基线。

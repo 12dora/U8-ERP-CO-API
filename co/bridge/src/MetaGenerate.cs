@@ -93,19 +93,20 @@ namespace U8Co
                 quote["required"] = MetaWritable.Required(new string[0], new string[0]);
                 return quote;
             }
+            return target == "sale_out" ? SaleOut(source) : null;
+        }
+
+        static Dictionary<string, object> SaleOut(string source)
+        {
             // 销售出库（StockGen.SaleOutLines）：表头收 ddate、cmemo、cdefine1–16、chdefine1–99（StockGenSaleHead），参照发货单另收 ccode（StockGenSaleCode）；
             // lines 可选（0..LineCap.MaxLines 行，收 source_line_id、quantity，另收 cbatch、cposition、dmadedate、dvdate 与表体扩展自定义项 cbdefine1–99，同一发货行可按批号 / 货位拆成多行），不带 lines 整张发货单生成。
-            if (target == "sale_out")
-            {
-                Dictionary<string, object> spec = MetaWritable.Spec(
-                    delegate(string low) { return StockGen.MetaSaleOutHead(low, source == SaleReturn.KindName); },
-                    delegate(string low) { return low == "cbatch" || low == "cposition" || low == "dmadedate" || low == "dvdate"
-                        || SalePins.LineEditExtra("sale_out", low); },
-                    0, LineCap.MaxLines, MetaWritable.Control());
-                spec["required"] = MetaWritable.Required(new string[0], new string[0]);
-                return spec;
-            }
-            return null;
+            Dictionary<string, object> spec = MetaWritable.Spec(
+                delegate(string low) { return StockGen.MetaSaleOutHead(low, source == SaleReturn.KindName); },
+                delegate(string low) { return low == "cwhcode" || low == "cbatch" || low == "cposition" || low == "dmadedate" || low == "dvdate"
+                    || SalePins.LineEditExtra("sale_out", low); },
+                0, LineCap.MaxLines, MetaWritable.Control());
+            spec["required"] = MetaWritable.Required(new string[0], new string[0]);
+            return spec;
         }
 
         // 采购入库（StockGen、StockGenQm）、采购发票（PuInvReq）、到货单（PuArr）、材料出库 / 产成品入库（MfgReq）。
@@ -141,6 +142,17 @@ namespace U8Co
             {
                 return Make(MetaFields.InList(MoGenReq.HeadNames()), MetaFields.InList(MoGenReq.LineNames()),
                     MoGenReq.LinesMax, MoGenReq.RequiredHead);
+            }
+            return Produce(target, source, posLine);
+        }
+
+        // 材料出库、产成品入库（MfgReq）。
+        static Dictionary<string, object> Produce(string target, string source, Func<string, bool> posLine)
+        {
+            // 材料出库参照限额领料单（LimitIssueReq）：不收表头。
+            if (target == "material_out" && source == StockLimit.KindName)
+            {
+                return Make(null, LimitIssueReq.LineKey, LineCap.MaxLines, None());
             }
             if (target == "material_out" || target == "product_in")
             {
@@ -195,12 +207,13 @@ namespace U8Co
             }
             if (source == StockGen.ArrSourceName)
             {
-                Dictionary<string, object> arr = MetaWritable.Spec(StockGen.MetaHeadKey, StockGen.MetaLineKey, 0, LineCap.MaxLines,
+                Dictionary<string, object> arr = MetaWritable.Spec(StockGen.MetaHeadKey, StockGen.MetaBlueLineKey, 0, LineCap.MaxLines,
                     MetaWritable.Control());
                 arr["required"] = MetaWritable.Required(None(), MetaWritable.Control());
                 return arr;
             }
-            return Make(StockGen.MetaHeadKey, StockGen.MetaLineKey, LineCap.MaxLines, Warehouse());
+            Func<string, bool> line = source == "purchase_return" ? new Func<string, bool>(StockGen.MetaLineKey) : StockGen.MetaBlueLineKey;
+            return Make(StockGen.MetaHeadKey, line, LineCap.MaxLines, Warehouse());
         }
 
         // 质量单据（QmReq）：报检单表体 1 到 200 行，检验单恰好 1 行（表头必输项看账套的单据模板，这里不列）；检验单表头 items 是数组

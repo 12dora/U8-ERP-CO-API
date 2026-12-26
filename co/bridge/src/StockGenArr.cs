@@ -321,6 +321,7 @@ namespace U8Co
                 try
                 {
                     StampArrLine(dom, row, schema, job.Lines[i]);
+                    StockLotDates.Received(conn, dom, row, schema, job.Lines[i].Raw);
                     Dictionary<string, object> priced = PuPriceOverride.Apply(job.Lines[i].Src, job.Lines[i].Raw, fx, true);
                     PutAmounts(dom, row, schema, Amounts(priced, job.Lines[i].Qty, fx,
                         CoRows.Col(job.Lines[i].Arr, "iTaxRate")));

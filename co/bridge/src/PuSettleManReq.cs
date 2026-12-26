@@ -7,7 +7,7 @@ namespace U8Co
 {
     // 采购手工结算（vouchers/create，type=purchase_settle）的请求规则，登录前在 Requests.FillCreate（本文件末尾）里调用。
     // 写法与 U8 采购「手工结算」界面执行的 SQL 一致（实测核对），没有官方组件。第一级写入；
-    // 桥不做的结算（委外、外币、费用分摊、同一发票行既对冲又配对等）由 PuSettleManRules / PuSettleManGate 拒绝。
+    // 桥不做的结算（委外、费用分摊、同一发票行既对冲又配对等）由 PuSettleManRules / PuSettleManGate 拒绝。
     // 表头只收 settle_date（可省，给了就替换本次的 U8 登录日期，同生单）；lines 最多 PU.iSettleLoadRowCount 行（缺省 400；登录前只拦 LineCap.Max，登录后按选项查），
     // 每行 in_line_id（采购入库行 rdrecords01.AutoID，0 或省略表示没有）、invoice_line_id（采购发票行 PurBillVouchs.ID，同上）、
     // quantity（带符号，红字为负）、amount（可省，结算金额 = 无税金额；缺省按发票行无税金额按数量比例）。

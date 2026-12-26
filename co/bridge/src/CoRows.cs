@@ -9,13 +9,19 @@ namespace U8Co
         public static Dictionary<string, object> HeadRow(object conn, VoucherKind kind, int id)
         {
             string sql = "select "
-                + Ident(kind.VerifierColumn) + " as verifier, "
-                + Ident(kind.VerifyDateColumn) + " as verify_date, "
+                + VerifierCols(kind)
                 + Ident(kind.CodeColumn) + " as code, "
                 + Extra(kind)
                 + " from " + Ident(kind.HeadTable)
                 + " where " + Ident(kind.IdColumn) + "=?";
             return Rows.One(conn, sql, new object[] { id });
+        }
+
+        // 审核人、审核日期；表头没有这两列的类型（限额领料单）回空串。
+        internal static string VerifierCols(VoucherKind kind)
+        {
+            return string.IsNullOrEmpty(kind.VerifierColumn) ? "N'' as verifier, N'' as verify_date, "
+                : Ident(kind.VerifierColumn) + " as verifier, " + Ident(kind.VerifyDateColumn) + " as verify_date, ";
         }
 
         static string Extra(VoucherKind kind)
@@ -72,6 +78,10 @@ namespace U8Co
             if (PuPriceReq.Is(kind))
             {
                 return "cAuditTime as verify_sys, iswfcontrolled as wf";
+            }
+            if (StockLimit.Handles(kind))
+            {
+                return "cCloser as closer";
             }
             // 形态转换单、调拨申请单、盘点单（StockMisc）、货位调整单：修改后的回读（EditMsg.Saved）。
             if (StockMisc.Handles(kind) || PositionAdjust.Handles(kind))

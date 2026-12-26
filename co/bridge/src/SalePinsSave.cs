@@ -20,9 +20,9 @@ namespace U8Co
             }
             if (!Alive(conn))
             {
-                CoRows.Note(item, "核对字段：U8 已自行提交，未补写");
-                IdemMark.SelfCommitted(conn);
-                throw new BridgeException(504, "outcome_unknown", "U8 已自行提交，请求字段未能核对，需要人工核对");
+                CoRows.Note(item, "核对字段：U8 已自行结束事务，未补写");
+                IdemMark.ClaimLost(conn);
+                throw new BridgeException(504, "outcome_unknown", "U8 已自行结束事务，请求字段未能核对，结果未知，需要人工核对");
             }
             pins.HeadId = HeadOf(pins, id, code ?? "");
             pins.AssignKeys(conn, item);

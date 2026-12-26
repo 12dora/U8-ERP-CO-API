@@ -35,6 +35,8 @@ namespace U8Co
             GenSourceTarget target = new GenSourceTarget();
             target.Kind = "material_out";
             target.Sources = new string[] { "production_order" };
+            // 参照限额领料单只有单张，负数是退料。
+            target.SignedSources = new string[] { "limit_issue" };
             return target;
         }
 

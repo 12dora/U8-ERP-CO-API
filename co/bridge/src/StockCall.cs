@@ -101,10 +101,16 @@ namespace U8Co
         // Update 12 个参数。pos 不在引用槽里；err/conn/msg 和两个 true 是引用。
         public static object[] UpdateArgs(VoucherKind kind, StockForms forms, out int[] refs)
         {
+            return UpdateArgs(kind, forms, "", out refs);
+        }
+
+        // state 是第 11 个参数 sState：限额领料单的「领料」传 StockLimit.StateOut，其余传空串。
+        public static object[] UpdateArgs(VoucherKind kind, StockForms forms, string state, out int[] refs)
+        {
             refs = new int[] { 4, 5, 6, 7, 8 };
             return new object[]
             {
-                kind.StType, forms.Head, forms.Body, forms.Pos, "", forms.Conn, forms.Msg, true, true, false, "", true
+                kind.StType, forms.Head, forms.Body, forms.Pos, "", forms.Conn, forms.Msg, true, true, false, state, true
             };
         }
 
@@ -149,10 +155,10 @@ namespace U8Co
                 {
                     throw;
                 }
-                CoRows.Note(item, "U8 已提交，回写核对失败 " + label + "：" + ex.Message);
-                IdemMark.SelfCommitted(conn);
+                CoRows.Note(item, "事务已不在，回写核对失败 " + label + "：" + ex.Message);
+                IdemMark.ClaimLost(conn);
                 throw new BridgeException(504, "outcome_unknown",
-                    "U8 已自行提交（已保存/已删除），回写核对失败，需要人工核对：" + label);
+                    "U8 已自行结束事务，回写核对失败，结果未知，需要人工核对：" + label);
             }
         }
 
@@ -197,7 +203,7 @@ namespace U8Co
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(conn);
                 BeforeCall(ctx, at, conn);
-                object ret = ComUtil.CallRef(co, method, args, refs);
+                object ret = CallWrite(ctx, co, method, args, refs);
                 ctx.Item.TranAfter = CoTrans.Count(conn);
                 bool ok = Values.Flag(ret);
                 string err = Values.Text(args[errAt]).Trim();
@@ -240,10 +246,17 @@ namespace U8Co
         {
             StockSnSave.Precheck(ctx, kind, body);
             StockPosCheck.Plan(ctx, CoRows.Col(head, "cwhcode"));
+            return TakeCode(ctx, co, kind, head);
+        }
+
+        // 只取号；请求的序列号、货位已由调用方核对。
+        internal static string TakeCode(WorkContext ctx, object co, VoucherKind kind, Dictionary<string, object> head)
+        {
             object usLogin = ComUtil.Get(co, "Login");
             try
             {
-                string code = BillNo.Allocate(usLogin, ctx.Session.Login, kind.StType, head);
+                string code = StockLimit.Handles(kind) ? BillNo.Peek(usLogin, ctx.Session.Login, kind.StType, head)
+                    : BillNo.Allocate(usLogin, ctx.Session.Login, kind.StType, head);
                 AddDetail(ctx, "code=" + code);
                 return code;
             }
@@ -369,7 +382,7 @@ namespace U8Co
             connAt = 3;
         }
 
-        static void ReleaseSlot(object slot, object conn)
+        internal static void ReleaseSlot(object slot, object conn)
         {
             if (slot == null || object.ReferenceEquals(slot, conn))
             {

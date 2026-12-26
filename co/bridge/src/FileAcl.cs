@@ -35,15 +35,17 @@ namespace U8Co
             {
                 return false;
             }
-            int bits = (int)rule.FileSystemRights;
+            return ReadReachable((int)rule.FileSystemRights);
+        }
+
+        // 访问掩码能不能读到内容:直接读,或改权限、取得所有权后给自己加读权限。
+        internal static bool ReadReachable(int bits)
+        {
             int read = (int)FileSystemRights.Read;
+            int regrant = (int)(FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership);
             // .NET Framework 的 FileSystemRights 没有通用位,按 Win32 访问掩码写:GENERIC_READ 0x80000000、GENERIC_ALL 0x10000000
             int generic = unchecked((int)0x80000000) | 0x10000000;
-            if ((bits & read) != 0)
-            {
-                return true;
-            }
-            return (bits & generic) != 0;
+            return (bits & (read | regrant | generic)) != 0;
         }
 
         static bool Trusted(SecurityIdentifier sid)

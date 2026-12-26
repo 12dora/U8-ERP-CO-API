@@ -36,8 +36,39 @@ namespace U8Co
         public string Policy;
         // 只读例外命中的种类：operator / caller（ReadOnlyGate）；没命中为空，审计行不写 read_only_match。
         public string ReadOnlyMatch;
+        // 写入前的功能权限检查只记录时（writePermission 为 log）操作员缺的权限组；不缺为 null，审计行不写 perm_missing。
+        public string[] PermMissing;
+        // 签名检查的结论（AuthCheck）、与调用方的时间差（秒）、调用方自报的程序名（Auth.ClientName）。
+        // 请求没带签名头时 Auth 为空，签名不对时 Skew 为 null；为空的审计行都不写。
+        public string Auth;
+        public long? Skew;
+        public string Client;
         // 组合写入的步骤审计摘要（[{path, type, op, status, ms}]）；非组合请求为 null，审计行不写 steps。
         public List<object> ComposeSteps;
+    }
+
+    // 签名检查的结论随任务带到工作线程（WorkItem.Signed）：排队的请求由工作线程写审计行。
+    internal sealed class AuditSigned
+    {
+        public string Auth;
+        public long? Skew;
+        public string Client;
+
+        public static AuditSigned Of(AuditDraft draft)
+        {
+            AuditSigned signed = new AuditSigned();
+            signed.Auth = draft.Auth;
+            signed.Skew = draft.Skew;
+            signed.Client = draft.Client;
+            return signed;
+        }
+
+        public void Stamp(AuditDraft draft)
+        {
+            draft.Auth = Auth;
+            draft.Skew = Skew;
+            draft.Client = Client;
+        }
     }
 
     internal static class AuditLog
@@ -98,15 +129,36 @@ namespace U8Co
             {
                 row["read_only_match"] = draft.ReadOnlyMatch;
             }
+            if (draft.PermMissing != null)
+            {
+                row["perm_missing"] = draft.PermMissing;
+            }
             if (!string.IsNullOrEmpty(draft.DryRun))
             {
                 row["dry_run"] = draft.DryRun;
             }
+            AddAuth(row, draft);
             if (draft.ComposeSteps != null)
             {
                 row["steps"] = draft.ComposeSteps;
             }
             return row;
+        }
+
+        internal static void AddAuth(Dictionary<string, object> row, AuditDraft draft)
+        {
+            if (!string.IsNullOrEmpty(draft.Auth))
+            {
+                row["auth"] = draft.Auth;
+            }
+            if (draft.Skew != null)
+            {
+                row["skew"] = draft.Skew.Value;
+            }
+            if (!string.IsNullOrEmpty(draft.Client))
+            {
+                row["client"] = draft.Client;
+            }
         }
 
         static string Text(string value)

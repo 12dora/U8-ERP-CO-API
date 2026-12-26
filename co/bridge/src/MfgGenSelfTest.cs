@@ -19,6 +19,7 @@ namespace U8Co
             CheckMeta();
             CheckHeadSource();
             CheckQtyLimits();
+            CheckAskLines();
             CheckRedHead();
             CheckSubGuard();
             CheckRedRows();
@@ -187,8 +188,9 @@ namespace U8Co
                 == "material_app:9,new:material_out");
             string plan = string.Join(",", new MfgSrcLock().Add(MfgSrcLock.Component, new int[] { 9, 3, 9, 0 })
                 .Add(MfgSrcLock.Order, 5).Add(MfgSrcLock.Check, 8).Add(MfgSrcLock.Merge, 7).Add(MfgSrcLock.Check, 2).Plan().ToArray());
-            Expect("row locks " + plan, plan == "3:7,4:2,4:8,5:5,6:3,6:9");
+            Expect("row locks " + plan, plan == "4:7,5:2,5:8,6:5,7:3,7:9");
             Expect("link tables", MfgSrcLock.TableOf("material_out", "iMPoIds") == MfgSrcLock.Component
+                && MfgSrcLock.TableOf("material_out", "iTrIds") == MfgSrcLock.Limit
                 && MfgSrcLock.TableOf("product_in", "iMPoIds") == MfgSrcLock.Order
                 && MfgSrcLock.TableOf("product_in", "imergecheckautoid") == MfgSrcLock.Merge
                 && MfgSrcLock.TableOf("product_in", "iCheckIdBaks") == MfgSrcLock.Check);
@@ -214,7 +216,7 @@ namespace U8Co
             Expect("red twice refused", false);
         }
 
-        // 数量按 6 位小数比较；修改与生单同一范围，其他类型不核对。
+        // 数量按 6 位小数比较；修改与生单同一范围，修改的请求数量取整到 6 位小数。
         static void CheckQtyLimits()
         {
             MfgGen.RequireLeft(true, 1m, 1m);
@@ -230,13 +232,31 @@ namespace U8Co
             }
             MfgReq.RequireEditQty(Out, 1.000001m, "lines.iquantity");
             MfgReq.RequireEditQty(Kinds.Find("sale_out"), 1.0000001m, "lines.iquantity");
-            Refused("edit six", "lines.iquantity", delegate { MfgReq.RequireEditQty(In, 1.0000001m, "lines.iquantity"); });
-            Refused("edit raw six", "lines.iquantity", delegate { StockEditSrc.EditQty(Out, "1.0000006"); });
-            Refused("edit raw six in", "lines.iquantity", delegate { StockEditSrc.EditQty(In, "1.0000006"); });
-            Refused("edit raw zero", "lines.iquantity", delegate { StockEditSrc.EditQty(Kinds.Find("sale_out"), "0.0000001"); });
+            Refused("edit raw zero", "lines.iquantity", delegate { StockEditSrc.EditQty(Out, "0.0000001"); });
+            Expect("edit round", StockEditSrc.EditQty(In, "1.0000005") == 1.000001m && StockEditSrc.EditQty(Out, "2.00000049") == 2m);
             Expect("edit raw", StockEditSrc.EditQty(Out, " 1.000001 ") == 1.000001m
                 && StockEditSrc.EditQty(Kinds.Find("sale_out"), "1.0000006") == 1.000001m);
             Refused("edit max", "lines.iquantity", delegate { MfgReq.RequireEditQty(Out, 1000000000001m, "lines.iquantity"); });
+        }
+
+        // 库存单据修改的请求数量在入口取整一次：超出 6 位的改写为取整值（含红字与调拨列），取整为 0 的留给数量校验拒绝，请求本身不改。
+        static void CheckAskLines()
+        {
+            Dictionary<string, object> line = new Dictionary<string, object>();
+            line["iQuantity"] = "1.00000049";
+            line["itvquantity"] = -2.0000005m;
+            line["iunitcost"] = "0.00000049";
+            Dictionary<string, object> kept = new Dictionary<string, object>();
+            kept["iquantity"] = 3m;
+            Dictionary<string, object> tiny = new Dictionary<string, object>();
+            tiny["iquantity"] = "0.0000001";
+            object[] asked = StockEdit.AskLines(new object[] { line, kept, tiny, "x" });
+            Dictionary<string, object> first = (Dictionary<string, object>)asked[0];
+            Expect("ask round", (string)first["iQuantity"] == "1" && (string)first["itvquantity"] == "-2.000001"
+                && (string)first["iunitcost"] == "0.00000049");
+            Expect("ask kept", (decimal)((Dictionary<string, object>)asked[1])["iquantity"] == 3m && (string)asked[3] == "x");
+            Expect("ask zero", (string)((Dictionary<string, object>)asked[2])["iquantity"] == "0");
+            Expect("ask copy", (string)line["iQuantity"] == "1.00000049");
         }
 
         // 替代料出库：新行须挂到替代料自己的子件行；原子件需用量须减少，已到下限或被取整为 0 的除外。

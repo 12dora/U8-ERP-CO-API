@@ -233,16 +233,15 @@ namespace U8Co
             }
             catch (Exception ex)
             {
-                BridgeException lost = wrote ? StockCall.LostOf(ex, StockCall.TranGone(ctx.Conn)) : null;
+                BridgeException lost = wrote ? StockCall.Lost(ctx.Conn, ctx.Item, ex) : null;
                 CoRows.CatchTran(ctx.Conn, ctx.Item, open);
                 if (swapped)
                 {
-                    IdemMark.SelfCommitted(ctx.Conn);
+                    IdemMark.ClaimLost(ctx.Conn);
                     throw;
                 }
                 if (lost != null)
                 {
-                    IdemMark.SelfCommitted(ctx.Conn);
                     throw lost;
                 }
                 throw;
@@ -280,7 +279,7 @@ namespace U8Co
             string err = "";
             try
             {
-                object ret = ComUtil.CallRef(co, method, args, refs);
+                object ret = StockCall.CallWrite(ctx, co, method, args, refs);
                 ok = Values.Flag(ret);
                 err = Values.Text(args[errAt]).Trim();
                 CoRows.Note(ctx.Item, method + " " + (ok ? "ok" : "fail") + " " + err);

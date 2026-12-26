@@ -14,7 +14,6 @@ namespace U8Co
             CheckAddDelete();
             CheckRefused();
             CheckCells();
-            CheckSplit();
             CheckLost();
             CheckRaw();
             CheckStale();
@@ -124,33 +123,6 @@ namespace U8Co
             plan = Plan();
             plan.Before[0].Pos = "P1";
             Expect("position cleared", !plan.Targets()[0].Cells[0].ContainsKey("cPosition"));
-        }
-
-        // 生单拆行：来源行 501 的序列号在行 11 上，拆出行 20。
-        static void CheckSplit()
-        {
-            StockSnEditPlan plan = Plan();
-            plan.Before[0].Sources = plan.After[0].Sources = new string[] { "501" };
-            plan.Before[1].Sources = plan.After[1].Sources = new string[] { "502" };
-            plan.Old.RemoveAt(2);
-            plan.After.Add(Line(20, "A", "1", ""));
-            plan.After[2].Sources = new string[] { "501" };
-            plan.Asks = new List<StockSnAsk> { Ask(11, "S1") };
-            try
-            {
-                plan.RequireSplit();
-            }
-            catch (BridgeException ex)
-            {
-                Expect("split refused", ex.Status == 409 && ex.Code == "state_mismatch");
-                plan.Asks.Add(Ask(20, "S2"));
-                plan.RequireSplit();
-                plan.Asks.RemoveAt(1);
-                plan.After[2].Sources = new string[] { "502" };
-                plan.RequireSplit();
-                return;
-            }
-            throw new InvalidOperationException("stock sn edit split");
         }
 
         static StockSnAsk Ask(int line, string sn)

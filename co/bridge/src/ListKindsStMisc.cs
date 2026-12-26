@@ -22,6 +22,11 @@ namespace U8Co
         const string SpExtra = "h.cORdCode AS out_rd_code, h.cMemo AS memo, h.cSource AS source, h.dnmaketime AS created_at, "
             + "h.dnmodifytime AS modified_at";
 
+        // 限额领料单：表头没有审核人，verified 恒为 0；PlanDate 是文本列，写法不是日期的当作空。仓库在行上。
+        const string LiDate = "CASE WHEN ISDATE(h.PlanDate)=1 THEN CONVERT(datetime, h.PlanDate) END";
+        const string LiExtra = "h.cPSPCode AS product, h.Quantity AS product_quantity, h.cRdCode AS rd_code, h.cMemory AS memo, "
+            + "h.cMPID AS mo_code, h.dnmodifytime AS modified_at";
+
         static string[][] StMiscRows()
         {
             return new string[][]
@@ -64,7 +69,11 @@ namespace U8Co
                 new string[] { MaterialApp.KindName, "MaterialAppVouch", "ID", "h.cCode", "h.dDate",
                     null, null, null, "h.cDepCode", "h.cPersonCode", "h.cMaker",
                     "h.cHandler", "h.dVeriDate", "h.cCloser", null, null, null,
-                    "ufts", null, null, null, null, MaExtra, null }
+                    "ufts", null, null, null, null, MaExtra, null },
+                new string[] { StockLimit.KindName, "MatchVouch", "ID", "h.cVouchCode", LiDate,
+                    null, null, null, null, null, "h.cMaker",
+                    null, null, "h.cCloser", null, "0", null,
+                    "ufts", null, null, null, null, LiExtra, null }
             };
         }
     }

@@ -22,6 +22,9 @@ namespace U8Co
             StockAssemSelfTest.Run();
             // 不合格品记录单、处理单（同表 ScrapVouch）。
             StockScrapSelfTest.Run();
+            // 限额领料单（MatchVouch，没有审核人列）。
+            StockLimitSelfTest.Run();
+            LimitIssueSelfTest.Run();
             // 货位调整单（同族的 USERPCO 库存单据）。
             PositionAdjustSelfTest.Run();
             // 领料申请单（同走 StockMisc）。

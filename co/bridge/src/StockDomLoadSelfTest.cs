@@ -13,7 +13,6 @@ namespace U8Co
             CheckSafe();
             CheckExtendFailClosed();
             CheckGuard();
-            CheckBinnedDropMath();
         }
 
         static void CheckKinds()
@@ -97,17 +96,6 @@ namespace U8Co
             {
                 Expect("proven " + allowed[i], StockDomLoad.Proven(allowed[i]));
             }
-        }
-
-        static void CheckBinnedDropMath()
-        {
-            Expect("drop pos blue ok", StockGen.DropPosOk(100m, 2m, 102m));
-            Expect("drop pos red ok", StockGen.DropPosOk(100m, -1m, 99m));
-            Expect("drop pos drift", !StockGen.DropPosOk(100m, 2m, 100m));
-            Expect("drop stock ok", StockGen.DropStockOk(new decimal[] { 10m, 2m, 0m }, new decimal[] { 10m, 2m, 0m }));
-            Expect("drop stock qty drift", !StockGen.DropStockOk(new decimal[] { 10m, 2m, 0m }, new decimal[] { 8m, 2m, 0m }));
-            Expect("drop stock out drift", !StockGen.DropStockOk(new decimal[] { 10m, 2m, 0m }, new decimal[] { 10m, 0m, 0m }));
-            Expect("drop stock in drift", !StockGen.DropStockOk(new decimal[] { 10m, 2m, 1m }, new decimal[] { 10m, 2m, 0m }));
         }
 
         static void Reject(string name, int status, string code, Action act)

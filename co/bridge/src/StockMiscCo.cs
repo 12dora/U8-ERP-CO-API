@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace U8Co
 {
@@ -8,6 +10,15 @@ namespace U8Co
     // 62、46 与领料申请单（64）不生单，9 参。
     internal static partial class StockCo
     {
+        static void StampProject(WorkContext ctx, VoucherKind kind, Dictionary<string, object> head, object domH)
+        {
+            Dictionary<string, string> cells = StockLimit.ProjectCells(new StockProject(ctx), kind, head, null);
+            foreach (KeyValuePair<string, string> kv in cells ?? new Dictionary<string, string>())
+            {
+                StockDom.SetHeadValue(domH, kv.Key, kv.Value);
+            }
+        }
+
         internal static ApiResult MiscCreate(WorkContext ctx, VoucherKind kind,
             Dictionary<string, object> head, object[] lines)
         {
@@ -22,6 +33,7 @@ namespace U8Co
                 string maker = ctx.Session.OperatorName == null ? "" : ctx.Session.OperatorName.Trim();
                 string billDate = ctx.Item == null || ctx.Item.Date == null ? "" : ctx.Item.Date.Trim();
                 domH = StockDom.MiscHead(ctx.Conn, kind, StockDom.KitHead(kind, head, lines), maker, billDate);
+                StampProject(ctx, kind, head, domH);
                 Dictionary<string, object> seeds = HeadSeeds(domH);
                 string wh = StockMsg.Col(seeds, "cWhCode");
                 if (kind.StType == "18")
@@ -200,6 +212,38 @@ namespace U8Co
             {
                 ComUtil.Final(msg);
                 ComUtil.Final(co);
+            }
+        }
+
+        static Dictionary<string, object> Reread(WorkContext ctx, VoucherKind kind, int id)
+        {
+            return Reread(ctx, kind, id, "已提交但未能回读确认，标识 " + id.ToString(CultureInfo.InvariantCulture));
+        }
+
+        // 提交后回读表头；任何读取错误都是结果未知（504），unknown 是给调用方的说明，要带单据标识。
+        static Dictionary<string, object> Reread(WorkContext ctx, VoucherKind kind, int id, string unknown)
+        {
+            try
+            {
+                return ReadBack(ctx, kind, id);
+            }
+            catch (Exception ex)
+            {
+                throw EditMsg.Lost(ctx, ex, unknown);
+            }
+        }
+
+        static Dictionary<string, object> ReadBack(WorkContext ctx, VoucherKind kind, int id)
+        {
+            object conn = null;
+            try
+            {
+                conn = ctx.OpenFresh();
+                return Rows.One(conn, HeadSql(kind, false, false), new object[] { id });
+            }
+            finally
+            {
+                AdoXml.Close(conn);
             }
         }
     }

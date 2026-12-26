@@ -6,15 +6,34 @@ using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Web.Script.Serialization;
 using System.Xml;
 
 namespace U8Co
 {
     internal static class AppInfo
     {
+        // 协议版本（健康检查的 version）。产品版本见 Release。
         public const string Version = "1";
         public const string HealthJson = "{\"ok\":true,\"version\":\"1\"}";
         public const string SickJson = "{\"ok\":false,\"code\":\"unhealthy\"}";
+
+        // 产品版本号：构建脚本按仓库根的 VERSION 写进程序（co/Version.ps1）；没有写入时为空串。
+        public static string Release
+        {
+            get
+            {
+                object[] found = Assembly.GetExecutingAssembly()
+                    .GetCustomAttributes(typeof(AssemblyInformationalVersionAttribute), false);
+                return found.Length == 0 ? "" : ((AssemblyInformationalVersionAttribute)found[0]).InformationalVersion;
+            }
+        }
+
+        // 健康检查里的产品版本字段；没有版本号时整项省略。
+        public static string ReleaseFragment(string release)
+        {
+            return string.IsNullOrEmpty(release) ? "" : ",\"release\":" + new JavaScriptSerializer().Serialize(release);
+        }
     }
 
     internal static class AppHost
@@ -67,6 +86,7 @@ namespace U8Co
             {
                 throw new InvalidOperationException("必须使用 32 位进程");
             }
+            HostRequirements.RequireDotNet();
             BridgeConfig cfg = BridgeConfig.Load();
             PermModuleOptions.Init();
             AccountCopyData.LoadEmbedded();
@@ -235,59 +255,6 @@ namespace U8Co
             }
         }
 
-        public static int CheckConfig()
-        {
-            try
-            {
-                if (IntPtr.Size != 4)
-                {
-                    throw new InvalidOperationException("必须使用 32 位进程");
-                }
-                BridgeConfig cfg = BridgeConfig.Load();
-                PermModuleOptions.Init();
-                AccountCopyData.LoadEmbedded();
-                Console.WriteLine("配置有效。运行目录 " + Paths.Root + "，U8 安装目录 " + cfg.U8Home);
-                Console.WriteLine("mobilePush（移动审批推送）: " + (cfg.MobilePush ? "true" : "false"));
-                Console.WriteLine(TestAccountGate.Describe(cfg));
-                Console.WriteLine("allowMixedReturnInvoices（允许蓝红混开发票与多来源红字发票）: "
-                    + (cfg.AllowMixedReturnInvoices ? "true" : "false"));
-                Console.WriteLine("testAccounts（月末结账开放的测试账套）: " + string.Join(",", cfg.TestAccounts));
-                Console.WriteLine(ReadOnlyGate.Describe(cfg));
-                Console.WriteLine("permEvaluateOperators（可查询其他操作员权限的调用操作员）: "
-                    + string.Join(",", cfg.PermEvaluateOperators));
-                Console.WriteLine(PermCheckOps.Describe(cfg));
-                Console.WriteLine(ConfigRulesTax.Describe(cfg));
-                Console.WriteLine(SaleParityConfig.Describe(cfg));
-                Console.WriteLine(SaleParityProfileConfig.Describe(cfg));
-                Console.WriteLine(AccountOpsConfig.Describe(cfg));
-                Console.WriteLine(WritePolicy.Describe(cfg));
-                Console.WriteLine(AuditLogRetention.Describe(cfg));
-                Console.WriteLine(AuditLogCompression.Describe(cfg));
-                Console.WriteLine(ComposeConfig.Describe(cfg));
-                string[] compat = CompatRules.Describe(cfg);
-                for (int i = 0; i < compat.Length; i++)
-                {
-                    Console.WriteLine(compat[i]);
-                }
-                string[] extra = LicenseRules.Describe(cfg);
-                for (int i = 0; i < extra.Length; i++)
-                {
-                    Console.WriteLine(extra[i]);
-                }
-                string[] warnings = ConfigRules.Warnings(cfg);
-                for (int i = 0; i < warnings.Length; i++)
-                {
-                    Console.WriteLine("警告: " + warnings[i]);
-                }
-                return 0;
-            }
-            catch (Exception ex)
-            {
-                Console.Error.WriteLine(Scrub(ex.Message));
-                return 1;
-            }
-        }
-
         // config.json 的 mobilePush 为 false（缺省）时，移动审批程序集（U8Resolve.IsMobile：YonYou / Yonyouup / UFIDA 的 .U8.MA.，
         // 不区分大小写）故意不加载（不推友空间）。
         // 为 true 时移动审批程序集从 U8AuditWebSite 下加载，见 U8Resolve.FromMobile。其他名字按短名在 U8 固定目录里找，见 U8Resolve。
@@ -418,7 +385,7 @@ namespace U8Co
             }
         }
 
-        static string Scrub(string message)
+        internal static string Scrub(string message)
         {
             if (message == null)
             {

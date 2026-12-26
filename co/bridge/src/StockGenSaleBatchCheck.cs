@@ -5,10 +5,12 @@ using System.Text;
 
 namespace U8Co
 {
-    // 销售出库生单带批号 / 货位时的预检，在 MakeOutVouch 之前、只查不写：
-    // 批号只给批次管理的存货（Inventory.bInvBatch），要在发货行的仓库里有足够的可用量（u8-notes §13 的公式，按自由项匹配）；
+    // 销售出库按行生单的预检，在取号和调用 U8 之前、锁住来源单据之后，只查不写：
+    // 出库仓库与发货行不同时先过 SaleOutWhRule，以下各项都按出库仓库查；
+    // 批号只给批次管理的存货（Inventory.bInvBatch），要在出库仓库里有足够的可用量（u8-notes §13 的公式，按自由项、代管供应商和需求跟踪匹配）；
     // 货位只给货位管理的仓库（Warehouse.bWhPos），要是该仓库的末级货位，货位存量 InvPositionSum 够出。
-    // 拆行时批次存货每次都要有批号、货位仓库每次都要有货位。仓库不能改（出库单表头仓库跟发货行，改仓库请在发货单上改）。
+    // 同一发货行在同一仓库拆行时，批次存货每次都要有批号、货位仓库每次都要有货位。
+    // 没给批号的行按来源行的批号合计；只有请求给了批号或换了仓库的那些批号才判断够不够，其余交 U8。
     // 可用量只作预检：多行合计按（仓库、存货、批号、自由项）/（仓库、货位、存货、批号、自由项）累加；最终以 U8 保存时的检查为准。
     internal static partial class StockGen
     {
@@ -20,6 +22,9 @@ namespace U8Co
             + " from CurrentStock where cWhCode=? and cInvCode=? and isnull(cBatch,'')=?" + FreeWhere();
         static readonly string PosStockSql = "select convert(varchar(40), isnull(sum(isnull(iQuantity,0)),0))"
             + " from InvPositionSum where cWhCode=? and cPosCode=? and cInvCode=? and (?='' or isnull(cBatch,'')=?)" + FreeWhere();
+        // 结存记录另按代管供应商、需求跟踪区分（同 StockLotKey）。
+        static readonly string OutCurSql = CurStockSql + " and isnull(cVMIVenCode,'')=? and convert(varchar(20), isnull(iSoType,0))=? and isnull(iSodid,'')=?";
+        static readonly string OutBinSql = PosStockSql + " and isnull(cVMIVenCode,'')=?";
         const string OutPosSql = "select convert(varchar(5), isnull(bPosEnd,0)) as posend from Position"
             + " where cPosCode=? and cWhCode=?";
 
@@ -35,6 +40,9 @@ namespace U8Co
             }
             sql.Append(" convert(varchar(5), isnull(i.bInvBatch,0)) as invbatch,");
             sql.Append(" convert(varchar(5), isnull(i.bInvQuality,0)) as quality,");
+            sql.Append(" convert(varchar(5), isnull(i.bTrack,0)) as outtrack, " + StockLotKey.TrackedExpr("i") + " as tracked,");
+            sql.Append(" isnull(d.cvmivencode,'') as cVMIVenCode, convert(varchar(20), isnull(d.iDemandType,0)) as iDemandType,");
+            sql.Append(" isnull(d.cDemandId,'') as cDemandId, convert(varchar(5), isnull(w.bProxyWh,0)) as proxy,");
             sql.Append(" convert(varchar(5), isnull(w.bWhPos,0)) as whpos");
             sql.Append(" from DispatchLists d left join Inventory i on i.cInvCode=d.cInvCode");
             sql.Append(" left join Warehouse w on w.cWhCode=d.cWhCode where d.DLID=?");
@@ -51,25 +59,32 @@ namespace U8Co
             return sql.ToString();
         }
 
-        // 预检入口：ask.Any 为假时不调用。红字（sign −1）入库不查可用量、货位结存。
-        static void CheckOutStock(WorkContext ctx, int dlid, OutAsk ask, int sign)
+        // 预检入口。红字入库不查可用量、货位结存。
+        static void CheckOutStock(OutPart job)
         {
+            WorkContext ctx = job.Ctx;
             object conn = ctx.Conn;
-            Dictionary<int, Dictionary<string, object>> info = OutLineInfo(conn, dlid);
+            HashSet<string> decided = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, decimal> batchNeed = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, decimal> posNeed = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, object[]> args = new Dictionary<string, object[]>(StringComparer.OrdinalIgnoreCase);
-            foreach (KeyValuePair<int, List<OutSpec>> kv in ask.ByLine)
+            foreach (KeyValuePair<int, List<OutSpec>> kv in job.Ask.ByLine)
             {
-                Dictionary<string, object> row = NeedOutLine(info, kv.Key, kv.Value[0].At);
-                bool split = kv.Value.Count > 1;
+                Dictionary<string, object> source = NeedOutLine(job.Info, kv.Key, kv.Value[0].At);
                 for (int i = 0; i < kv.Value.Count; i++)
                 {
                     OutSpec spec = kv.Value[i];
-                    NeedBatch(row, spec, batchNeed, args);
+                    Dictionary<string, object> row = AtWarehouse(ctx, source, spec);
+                    bool split = kv.Value.FindAll(delegate(OutSpec s) { return SameText(s.Wh, spec.Wh); }).Count > 1;
+                    RefuseOwner(row);
+                    string lot = NeedBatch(row, spec, batchNeed, args);
+                    if (lot != null && (spec.Batch.Length > 0 || spec.Moved))
+                    {
+                        decided.Add(lot);
+                    }
                     List<OutSpec> bins = PerBin(spec);
-                    // 只核对 positions；行上的 cBatch、cPosition 由 U8 保存组件判断。
-                    if (spec.Bins != null)
+                    // 请求给的货位（positions 或 cposition）先查数据权限，再查结存。
+                    if (spec.Bins != null || spec.Pos.Length > 0)
                     {
                         StockPosCheck.Permit(ctx, CoRows.Col(row, "wh"), bins.ConvertAll(delegate(OutSpec s) { return s.Pos; }));
                     }
@@ -80,11 +95,52 @@ namespace U8Co
                     }
                 }
             }
-            if (sign > 0)
+            if (job.Sign > 0)
             {
-                EnoughStock(conn, batchNeed, args, CurStockSql, "批号");
-                EnoughStock(conn, posNeed, args, PosStockSql, "货位");
+                foreach (string key in new List<string>(batchNeed.Keys))
+                {
+                    if (!decided.Contains(key))
+                    {
+                        batchNeed.Remove(key);
+                    }
+                }
+                EnoughStock(conn, batchNeed, args, OutCurSql, "批号");
+                EnoughStock(conn, posNeed, args, OutBinSql, "货位");
             }
+        }
+
+        // U8 按代管供应商、出库跟踪的入库行区分结存。来源行给不出所需的那一项时拒绝（U8 整单生成也拒绝）。没有需求跟踪号的按普通库存出库，同 U8。
+        internal static void RefuseOwner(Dictionary<string, object> row)
+        {
+            string why = "";
+            if (CoRows.FlagOf(row, "outtrack"))
+            {
+                why = "启用出库跟踪入库，要在 U8 客户端指定对应的入库单";
+            }
+            else if (CoRows.FlagOf(row, "proxy") != (CoRows.Col(row, "cVMIVenCode").Length > 0))
+            {
+                why = CoRows.FlagOf(row, "proxy") ? "从代管仓库出库，来源行没有代管供应商" : "来源行有代管供应商，出库仓库不是代管仓库";
+            }
+            if (why.Length > 0)
+            {
+                throw new BridgeException(409, "state_mismatch", "存货 " + CoRows.Col(row, "inv") + " " + why + "，不能按行生成销售出库单");
+            }
+        }
+
+        // 来源行换到出库仓库：wh、whpos、proxy 取该仓库的。
+        static Dictionary<string, object> AtWarehouse(WorkContext ctx, Dictionary<string, object> source, OutSpec spec)
+        {
+            if (!spec.Moved)
+            {
+                return source;
+            }
+            Dictionary<string, object> wh = SaleOutWhRule.LineTarget(ctx, spec.Wh, FieldPath.Item("lines", spec.At) + ".cwhcode");
+            spec.Wh = CoRows.Col(wh, "cWhCode");
+            Dictionary<string, object> row = new Dictionary<string, object>(source);
+            row["wh"] = spec.Wh;
+            row["whpos"] = CoRows.Col(wh, "pos");
+            row["proxy"] = CoRows.Col(wh, "proxy");
+            return row;
         }
 
         // 请求第 at 行指到的来源行；来源单据上已没有这一行时 400。
@@ -193,24 +249,34 @@ namespace U8Co
             }
         }
 
-        // 给了批号的：按（仓库、存货、批号、自由项）累加要出的数量。
-        static void NeedBatch(Dictionary<string, object> row, OutSpec spec,
+        // 本行实际出的批号：请求的，没给取来源行的（U8 照来源行带出）。
+        static string LotOf(Dictionary<string, object> row, OutSpec spec)
+        {
+            return spec.Batch.Length > 0 ? spec.Batch : CoRows.Col(row, "batch");
+        }
+
+        // 按（仓库、存货、批号、自由项、代管供应商、需求跟踪）累加要出的数量，返回累加的键；没有批号的行不查，返回 null。
+        static string NeedBatch(Dictionary<string, object> row, OutSpec spec,
             Dictionary<string, decimal> need, Dictionary<string, object[]> args)
         {
-            if (spec.Batch.Length == 0)
+            string batch = LotOf(row, spec);
+            if (batch.Length == 0)
             {
-                return;
+                return null;
             }
             List<object> list = new List<object>();
             list.Add(CoRows.Col(row, "wh"));
             list.Add(CoRows.Col(row, "inv"));
-            list.Add(spec.Batch);
+            list.Add(batch);
             AddFree(list, row);
-            Accumulate(need, args, "B", list.ToArray(), spec.Qty);
+            list.Add(CoRows.Col(row, "cVMIVenCode"));
+            bool tracked = CoRows.FlagOf(row, "tracked");
+            list.Add(tracked ? CoRows.Col(row, "iDemandType") : "0");
+            list.Add(tracked ? CoRows.Col(row, "cDemandId") : "");
+            return Accumulate(need, args, "B", list.ToArray(), spec.Qty);
         }
 
-        // 给了货位的：按（仓库、货位、存货、批号、自由项）累加。批号取请求的，没给取发货行的（U8 照发货行带出）；
-        // 批次存货两者都空时不按批号过滤。
+        // 给了货位的：按（仓库、货位、存货、批号、自由项）累加。批次存货的请求、来源行都没有批号时不按批号过滤。
         static void NeedPos(Dictionary<string, object> row, OutSpec spec,
             Dictionary<string, decimal> need, Dictionary<string, object[]> args)
         {
@@ -218,7 +284,7 @@ namespace U8Co
             {
                 return;
             }
-            string batch = spec.Batch.Length > 0 ? spec.Batch : CoRows.Col(row, "batch");
+            string batch = LotOf(row, spec);
             List<object> list = new List<object>();
             list.Add(CoRows.Col(row, "wh"));
             list.Add(spec.Pos);
@@ -226,6 +292,7 @@ namespace U8Co
             list.Add(batch);
             list.Add(batch);
             AddFree(list, row);
+            list.Add(CoRows.Col(row, "cVMIVenCode"));
             Accumulate(need, args, "P", list.ToArray(), spec.Qty);
         }
 
@@ -237,7 +304,7 @@ namespace U8Co
             }
         }
 
-        static void Accumulate(Dictionary<string, decimal> need, Dictionary<string, object[]> args,
+        static string Accumulate(Dictionary<string, decimal> need, Dictionary<string, object[]> args,
             string tag, object[] key, decimal qty)
         {
             string[] parts = new string[key.Length];
@@ -250,6 +317,7 @@ namespace U8Co
             need.TryGetValue(id, out sum);
             need[id] = sum + qty;
             args[id] = key;
+            return id;
         }
 
         static void EnoughStock(object conn, Dictionary<string, decimal> need, Dictionary<string, object[]> args,

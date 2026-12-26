@@ -34,6 +34,16 @@ namespace U8Co
                 + "<imassDate>12</imassDate><cmemo>期初 &amp; 导入</cmemo></entry></body></storeqc></ufinterface>";
             Expect("opening xml", xml == want);
             Expect("opening entries", entries.Count == 2 && entries[1].Line == 1 && entries[1].Wh == "07" && entries[1].Qty == 3m);
+            StockPurIn.InvInfo shelf = new StockPurIn.InvInfo();
+            shelf.MassDate = "30";
+            shelf.MassUnit = "3";
+            StockOpeningEai.ShelfDefaults(entries[0], shelf);
+            Expect("opening not shelf", !entries[0].Tags.ContainsKey("imassDate"));
+            shelf.Quality = true;
+            StockOpeningEai.ShelfDefaults(entries[0], shelf);
+            StockOpeningEai.ShelfDefaults(entries[1], shelf);
+            Expect("opening shelf defaults", entries[0].Tags["imassDate"] == "30" && entries[0].Tags["cmassunit"] == "3"
+                && entries[1].Tags["imassDate"] == "12");
         }
 
         static Dictionary<string, object> Head()

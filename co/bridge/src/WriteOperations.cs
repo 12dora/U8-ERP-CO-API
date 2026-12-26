@@ -32,6 +32,52 @@ namespace U8Co
             // id → 桥配置开关：开关为 false 时这个操作改由受控 SQL 写入，不能用 open 开放。
             public readonly Dictionary<string, string> Switches = new Dictionary<string, string>(StringComparer.Ordinal);
             public readonly Dictionary<string, Parts> Routes = new Dictionary<string, Parts>(StringComparer.Ordinal);
+            // 单据类型、路由族和操作词的中文名称（目录的 labels 段），按目录里的顺序。
+            public readonly List<KeyValuePair<string, string>> TypeLabels = new List<KeyValuePair<string, string>>();
+            public readonly List<KeyValuePair<string, string>> OpLabels = new List<KeyValuePair<string, string>>();
+        }
+
+        internal static List<KeyValuePair<string, string>> TypeLabels()
+        {
+            return Current.Value.TypeLabels;
+        }
+
+        internal static List<KeyValuePair<string, string>> OpLabels()
+        {
+            return Current.Value.OpLabels;
+        }
+
+        // 规则里的类型、操作的中文名称："*" 是通配，没有登记的原样返回。
+        internal static string TypeLabel(string type)
+        {
+            return type == "*" ? "全部单据与业务" : LabelOf(Current.Value.TypeLabels, type);
+        }
+
+        internal static string OpLabel(string op)
+        {
+            return op == "*" ? "全部操作" : LabelOf(Current.Value.OpLabels, op);
+        }
+
+        static string LabelOf(List<KeyValuePair<string, string>> labels, string key)
+        {
+            foreach (KeyValuePair<string, string> pair in labels)
+            {
+                if (pair.Key == key)
+                {
+                    return pair.Value;
+                }
+            }
+            return key;
+        }
+
+        // 目录里每个编号的 { 路由, action, 单据类型 }，不含 + 后缀；没有的部分为空串。
+        internal static IEnumerable<string[]> Shapes()
+        {
+            foreach (string id in Ids())
+            {
+                Match found = IdShape.Match(id);
+                yield return new string[] { found.Groups[1].Value, found.Groups[2].Value.Split('+')[0], found.Groups[3].Value.Split('+')[0] };
+            }
         }
 
         // 启动时显式调用：目录缺失或无效时抛 InvalidOperationException。
@@ -91,11 +137,27 @@ namespace U8Co
                 throw Bad("version 或 operations 不对");
             }
             Book book = new Book();
+            Dictionary<string, object> labels = Requests.Field(root, "labels") as Dictionary<string, object>;
+            AddLabels(book.TypeLabels, Requests.Field(labels, "types"));
+            AddLabels(book.OpLabels, Requests.Field(labels, "ops"));
             for (int i = 0; i < rows.Length; i++)
             {
                 AddRow(book, rows[i] as Dictionary<string, object>, i + 1);
             }
             return book;
+        }
+
+        static void AddLabels(List<KeyValuePair<string, string>> into, object section)
+        {
+            Dictionary<string, object> map = section as Dictionary<string, object>;
+            if (map == null)
+            {
+                return;
+            }
+            foreach (KeyValuePair<string, object> pair in map)
+            {
+                into.Add(new KeyValuePair<string, string>(pair.Key, Convert.ToString(pair.Value)));
+            }
         }
 
         static void AddRow(Book book, Dictionary<string, object> row, int number)

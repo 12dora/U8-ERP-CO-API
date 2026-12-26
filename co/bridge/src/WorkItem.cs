@@ -30,6 +30,8 @@ namespace U8Co
         public int Id;
         public string Action;
         public string ClientIp;
+        // 审计行的 auth、skew、client；组合写入的内部步骤不带。
+        public AuditSigned Signed;
         public string Path;
         public DateTime Started;
         public ManualResetEvent Done;
@@ -56,6 +58,8 @@ namespace U8Co
         public GenSource[] GenSources;
         // 销售出库生单：接收最终单号的表头扩展自定义项（请求体 code_to_head，StockGenSaleCode）；没给为 null。
         public string[] CodeToHead;
+        // 销售出库按行生单：可出数量放宽到 U8 的超发上限（请求体 allow_over_dispatch）。
+        public bool AllowOverDispatch;
         // 入队时算好的单据锁键。取到任务的线程持有它们，跑完在 finally 里放掉。
         public string[] LockKeys;
         public bool KeysHeld;
@@ -83,6 +87,8 @@ namespace U8Co
         public string Policy;
         // 只读例外命中的种类（operator / caller，ReadOnlyGate）；没命中为空。
         public string ReadOnlyMatch;
+        // 只记录时缺的功能权限组（WritePermGate），写进审计行的 perm_missing。
+        public string[] PermMissing;
         // 本任务的 HTTP 等待（毫秒），也是排队截止的起算长度。缺省 HttpWaitMs（75 秒，始终小于 API 最低 80 秒超时）；
         // 存货核算的长任务（ia/post、ia/period_end、含存货核算的 periods/close）登录前改成 iaCommandSeconds + 60 秒（IaReq.LongWait）。
         // 普通大单不拉长 WaitMs，只通过 ExtraStartMs 提高起跑余量。看门狗只在脚本执行期间放宽（IaRun.RunScripts）。

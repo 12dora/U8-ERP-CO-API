@@ -23,7 +23,7 @@ namespace U8Co
         public PermContext Perm;
     }
 
-    // POST /u8co/v1/perm/check_operations：操作员是否持有写入操作所需的 U8 功能权限（只读自检，不拦写入）。
+    // POST /u8co/v1/perm/check_operations：操作员是否持有写入操作所需的 U8 功能权限（只读自检，与写入前的检查 WritePermGate 同一判断）。
     // 只读 UFSYSTEM 的授权表，用桥已有的数据库连接（AccConnStore，同 meta/settings_fingerprint）：不要操作员口令、不登录 U8、不进 STA 队列。
     // 不要口令就能看到操作员的状态和缺的权限，所以要在 config.json 里打开（permCheckOperations，缺省关闭）。
     // 每个操作员只列缺权限的操作；没有登记依据的操作（WritePermCatalog）与操作员无关，每个账套列一次。

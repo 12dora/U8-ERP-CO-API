@@ -118,6 +118,19 @@ namespace U8Co
             return list;
         }
 
+        // 请求没给保质期和单位时取存货档案（规则归 StockDom.ShelfDefaults）。
+        internal static void ShelfDefaults(OpeningEntry e, StockPurIn.InvInfo inv)
+        {
+            StockDom.ShelfDefaults(inv, delegate(string name, string value)
+            {
+                string tag = TagOf(false, name.ToLowerInvariant());
+                if (value.Length > 0 && !e.Tags.ContainsKey(tag))
+                {
+                    e.Tags[tag] = value;
+                }
+            });
+        }
+
         static void Fill(Dictionary<string, string> tags, Dictionary<string, object> fields, bool head, string at)
         {
             if (fields == null)

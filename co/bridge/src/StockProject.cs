@@ -47,7 +47,8 @@ namespace U8Co
                 }
                 for (int i = 0; i < rows.Count; i++)
                 {
-                    Dictionary<string, string> cells = project.Resolve(lines[i] as Dictionary<string, object>, "", "", GenSources.RowPath(ctx.Item, i));
+                    Dictionary<string, string> cells = project.Resolve(lines[i] as Dictionary<string, object>, CodeKey, new string[] { "", "" },
+                        GenSources.RowPath(ctx.Item, i));
                     Put(dom, rows[i], cells, schema);
                 }
             }
@@ -67,7 +68,7 @@ namespace U8Co
             {
                 return null;
             }
-            return Resolve(fields, DomRows.Get(row, ClassKey), DomRows.Get(row, CodeKey), at);
+            return Resolve(fields, CodeKey, new string[] { DomRows.Get(row, ClassKey), DomRows.Get(row, CodeKey) }, at);
         }
 
         internal static void Put(object dom, object row, Dictionary<string, string> cells, List<string> schema)
@@ -82,21 +83,49 @@ namespace U8Co
             }
         }
 
-        // 没有传、或与行上原来相同时返回 null（原来的项目后来关闭了，也不影响改别的字段）；两个都清空时四列一起清空。
-        Dictionary<string, string> Resolve(Dictionary<string, object> fields, string oldClass, string oldCode, string at)
+        // 表头的项目（限额领料单）：编码列叫 codeName，规则与表体行相同。没有传、没有变化时返回 null。
+        internal Dictionary<string, string> ResolveHead(Dictionary<string, object> head, string codeName, string oldClass, string oldCode)
+        {
+            Dictionary<string, object> fields = new Dictionary<string, object>();
+            foreach (string key in new string[] { ClassKey, codeName })
+            {
+                if (StockPurIn.Sent(head, key))
+                {
+                    fields[key == ClassKey ? ClassKey : CodeKey] = CoRows.Col(head, key);
+                }
+            }
+            Dictionary<string, string> cells;
+            try
+            {
+                cells = Resolve(fields, codeName, new string[] { oldClass, oldCode }, "head");
+            }
+            catch (BridgeException ex)
+            {
+                throw ex.Field == "head." + CodeKey ? ex.WithField("head." + codeName) : ex;
+            }
+            if (cells != null)
+            {
+                cells[codeName] = cells[CodeKey];
+                cells.Remove(CodeKey);
+            }
+            return cells;
+        }
+
+        // codeColumn 是项目编码的实际列名（字段权限按它查）；old 是原来的大类、编码。没有传、或与原来相同时返回 null（原来的项目后来关闭了，也不影响改别的字段）；两个都清空时四列一起清空。
+        Dictionary<string, string> Resolve(Dictionary<string, object> fields, string codeColumn, string[] old, string at)
         {
             if (!Sent(fields))
             {
                 return null;
             }
-            string cls = Next(fields, ClassKey, oldClass);
-            string code = Next(fields, CodeKey, oldCode);
+            string cls = Next(fields, ClassKey, old[0]);
+            string code = Next(fields, CodeKey, old[1]);
             RequirePair(cls, code, at);
-            if (Same(cls, oldClass) && Same(code, oldCode))
+            if (Same(cls, old[0]) && Same(code, old[1]))
             {
                 return null;
             }
-            PermitFields();
+            PermitFields(codeColumn);
             if (cls.Length == 0)
             {
                 return Cells("", "", "", "");
@@ -110,7 +139,7 @@ namespace U8Co
             if ((cls.Length == 0) != (code.Length == 0))
             {
                 throw BridgeException.BadField(FieldPath.Join(at, cls.Length == 0 ? ClassKey : CodeKey),
-                    "项目大类 citem_class 和项目编码 citemcode 必须同时填写或同时清空");
+                    "项目大类 citem_class 和项目编码必须同时填写或同时清空");
             }
         }
 
@@ -159,11 +188,11 @@ namespace U8Co
         }
 
         // 字段权限按该单据类型的字段权限对象，被拒绝的字段不能改，清空也不行。
-        void PermitFields()
+        void PermitFields(string codeColumn)
         {
             PermContext perm = PermCheck.Of(_ctx);
             string type = _ctx.Item.Type == null ? null : _ctx.Item.Type.Name;
-            if (PermColumnMap.FieldDenied(perm, type, ClassKey) || PermColumnMap.FieldDenied(perm, type, CodeKey))
+            if (PermColumnMap.FieldDenied(perm, type, ClassKey) || PermColumnMap.FieldDenied(perm, type, codeColumn))
             {
                 throw new BridgeException(403, "no_permission", "没有项目字段的字段权限");
             }

@@ -124,8 +124,8 @@ namespace U8Co
             }
         }
 
-        // U8 组件已自行提交（SalePins、StockCall.AfterCheck 判定，之后都报 504；或非五项存货核算组件成功后升级 nonatomic）：
-        // 单据已在库里，记 nonatomic（尽力，失败记审计）。
+        // 确认 U8 组件已自行提交（如非五项存货核算组件返回成功）：单据已在库里，记 nonatomic（尽力，失败记审计）。
+        // 只是事务不见了、提交还是回滚不知道的，用 ClaimLost。
         // 组合事务激活期间某步骤自行结束事务时整笔结果无法判定为全部已写，改为 ClaimLost（claimed / indeterminate）。
         public static void SelfCommitted(object conn)
         {
@@ -143,7 +143,7 @@ namespace U8Co
             Mark(conn, s, NonAtomic);
         }
 
-        // 组合事务意外断开、transaction_id 变化或回滚失败：记 claimed（indeterminate，绝不记 nonatomic），此后不放键。
+        // 事务不见了（StockCall.Lost 等），或组合事务意外断开、transaction_id 变化、回滚失败：记 claimed（indeterminate，绝不记 nonatomic），此后不放键。
         public static void ClaimLost(object conn)
         {
             IdemMarkState s = _cur;

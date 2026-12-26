@@ -11,6 +11,7 @@ namespace U8Co
     internal static partial class StockGen
     {
         internal const string CodeToHeadField = "code_to_head";
+        internal const string AllowOverField = "allow_over_dispatch";
         const int CodeToHeadMax = 99;
         const string OutExtraHead = "rdrecord32_extradefine";
         const string OutCodeNowSql = "select cCode from rdrecord32 where ID=?";
@@ -21,9 +22,10 @@ namespace U8Co
             bool given = body.ContainsKey(CodeToHeadField);
             if (item.Type == null || item.Type.Name != SalePins.SaleOut)
             {
-                if (given)
+                if (given || body.ContainsKey(AllowOverField))
                 {
-                    throw BridgeException.BadField(CodeToHeadField, "只有参照生成销售出库单可以给 " + CodeToHeadField);
+                    string name = given ? CodeToHeadField : AllowOverField;
+                    throw BridgeException.BadField(name, "只有参照生成销售出库单可以给 " + name);
                 }
                 return;
             }
@@ -35,6 +37,26 @@ namespace U8Co
                     "参照退货单生成红字销售出库单不支持指定单号");
             }
             item.CodeToHead = given ? CodeToHeadOf(body[CodeToHeadField], item.Head) : null;
+        }
+
+        // allow_over_dispatch：按行参照发货单时，可出数量是否按 U8 的超发选项和比例放宽（OutLimit）。
+        internal static void ParseOutOver(Dictionary<string, object> body, WorkItem item)
+        {
+            object raw;
+            if (!body.TryGetValue(AllowOverField, out raw))
+            {
+                return;
+            }
+            if (!(raw is bool))
+            {
+                throw BridgeException.BadField(AllowOverField, AllowOverField + " 必须是 true 或 false");
+            }
+            item.AllowOverDispatch = (bool)raw;
+            bool lines = item.Lines != null && item.Lines.Length > 0;
+            if (item.AllowOverDispatch && (RedOut(item) || !lines))
+            {
+                throw BridgeException.BadField(AllowOverField, "只有参照发货单按行（lines）生成销售出库单可以给 " + AllowOverField);
+            }
         }
 
         // code_to_head：1 到 99 个不重复的 chdefineN（小写返回），不能同时出现在 head 里。
@@ -138,6 +160,11 @@ namespace U8Co
             }
         }
 
+        static string OutCodeNow(object conn, int id)
+        {
+            return Values.Text(Rows.Scalar(conn, OutCodeNowSql, new object[] { id })).Trim();
+        }
+
         // 单号定下之后（改单号的 Update 已核对），把库里的单号写进 code_to_head 各列并回读。
         static void WriteCodeTo(OutPart job, int id)
         {
@@ -147,7 +174,7 @@ namespace U8Co
                 return;
             }
             object conn = job.Ctx.Conn;
-            string code = Values.Text(Rows.Scalar(conn, OutCodeNowSql, new object[] { id })).Trim();
+            string code = OutCodeNow(conn, id);
             if (code.Length == 0)
             {
                 throw new BridgeException(409, "u8_rejected", "U8 生成的销售出库单没有单号");

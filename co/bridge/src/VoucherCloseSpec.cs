@@ -42,6 +42,8 @@ namespace U8Co
         public int[] ItemsRefs;
         public string DomLineAttr;
         public string StType;
+        // 表头没有审批流列（限额领料单）。
+        public bool NoWorkflow;
 
         static readonly VoucherCloseSpec[] Ordered = BuildList();
         static readonly Dictionary<string, VoucherCloseSpec> Table = Index(Ordered);
@@ -101,7 +103,8 @@ namespace U8Co
                 PuArrival("purchase_return", true, "pu_red"),
                 PuReq(),
                 St("material_app", "64", true),
-                St("transfer_request", "62", false)
+                St("transfer_request", "62", false),
+                StLimit()
             };
         }
 
@@ -234,6 +237,17 @@ namespace U8Co
             s.Vt = vt;
             s.WholeCloseMethod = "";
             s.WholeOpenMethod = "";
+            return s;
+        }
+
+        // 限额领料单：只能整单关闭、打开，表体没有关闭人；不要求已审核（U8 没有审核状态）。
+        static VoucherCloseSpec StLimit()
+        {
+            VoucherCloseSpec s = St(StockLimit.KindName, StockLimit.St, false);
+            s.WholeOpenRequiresHeadClosed = true;
+            s.WholeWritesLines = false;
+            s.BodyCloserCol = "";
+            s.NoWorkflow = true;
             return s;
         }
 

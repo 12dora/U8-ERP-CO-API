@@ -127,6 +127,7 @@ namespace U8Co
             map["disassembly"] = new string[] { "0309" };
             map[StockScrap.RecordName] = new string[] { "0314" };
             map[StockScrap.DisposalName] = new string[] { "0315" };
+            map[StockLimit.KindName] = new string[] { StockLimit.Card };
             map["product_in"] = new string[] { "0411" };
             map["material_out"] = new string[] { "0412" };
             map[MaterialApp.KindName] = new string[] { MaterialApp.Card };

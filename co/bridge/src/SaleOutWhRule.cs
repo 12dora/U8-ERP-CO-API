@@ -4,13 +4,15 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 销售出库单修改仓库规则的唯一属主（供来源库存的 StockEditSrcSale / StockEdit 与来源发货单的 StockEditSrc 共用）。
+    // 销售出库单仓库规则的唯一属主（供来源库存的 StockEditSrcSale / StockEdit、来源发货单的 StockEditSrc 和按行生单 StockGenSale* 共用）。
+    // 生单时出库仓库与发货行不同（LineTarget）：同样跟随该选项、校验目标仓库，另查操作员的仓库数据权限；批次、序列号、货位不限。
+    // 以下是修改已有单据的规则：
     // 跟随库存选项 ST.bCanModifySaleoutWh（「普通销售类型销售出库单允许修改仓库」）：
     // 选项关闭时 409 拒绝；开启时拒绝已有货位记录、含序列号 / 批次 / 出库跟踪入库（iOriTrackID）行的单据，
     // 校验目标仓库存在、未冻结、未停用、未启用货位管理，并在同一事务内锁定并核对 rdrecord32.cWhCode 与旧 / 新仓 CurrentStock.fOutQuantity 迁移。
     internal static class SaleOutWhRule
     {
-        const string WhCheckSql = "select cWhCode, convert(varchar(5), isnull(bWhPos,0)) as pos, "
+        const string WhCheckSql = "select cWhCode, convert(varchar(5), isnull(bWhPos,0)) as pos, convert(varchar(5), isnull(bProxyWh,0)) as proxy, "
             + "convert(varchar(5), isnull(bFreeze,0)) as freeze, "
             + "isnull(convert(varchar(10), dWhEndDate, 23), '') as ended from Warehouse where cWhCode=?";
         const string WhLinesSql = "select r.cInvCode as inv, "
@@ -32,13 +34,27 @@ namespace U8Co
             return AccOption.Bool(conn, "ST", "bCanModifySaleoutWh", false);
         }
 
-        internal static string RequireCanChange(WorkContext ctx, int id, HashSet<int> bins, string targetWh, object[] lines)
+        static void RequireAllowed(object conn)
         {
-            if (!Allowed(ctx.Conn))
+            if (!Allowed(conn))
             {
                 throw new BridgeException(409, "state_mismatch",
                     "账套的库存选项「普通销售类型销售出库单允许修改仓库」（bCanModifySaleoutWh）未开启，不能修改销售出库单的仓库");
             }
+        }
+
+        // 参照发货单生单时与发货行不同的出库仓库：返回档案里的编码 cWhCode、是否货位管理 pos、是否代管仓库 proxy。
+        internal static Dictionary<string, object> LineTarget(WorkContext ctx, string want, string field)
+        {
+            RequireAllowed(ctx.Conn);
+            Dictionary<string, object> wh = OpenWh(ctx, want, field);
+            StockPosCheck.Permit(ctx, CoRows.Col(wh, "cWhCode"), new string[0]);
+            return wh;
+        }
+
+        internal static string RequireCanChange(WorkContext ctx, int id, HashSet<int> bins, string targetWh, object[] lines)
+        {
+            RequireAllowed(ctx.Conn);
             HashSet<int> effBins = bins ?? StockPosGuard.BinnedLines(ctx.Conn, Kinds.Find("sale_out"), id);
             if (effBins != null && effBins.Count > 0)
             {
@@ -119,10 +135,21 @@ namespace U8Co
 
         static string CheckTargetWh(WorkContext ctx, string want)
         {
+            Dictionary<string, object> wh = OpenWh(ctx, want, "head.cwhcode");
+            if (CoRows.Col(wh, "pos") == "1")
+            {
+                throw new BridgeException(409, "state_mismatch", "目标仓库启用了货位管理，不能直接修改仓库");
+            }
+            return CoRows.Col(wh, "cWhCode");
+        }
+
+        // 仓库存在、未冻结、未停用。
+        static Dictionary<string, object> OpenWh(WorkContext ctx, string want, string field)
+        {
             Dictionary<string, object> wh = Rows.One(ctx.Conn, WhCheckSql, new object[] { want });
             if (wh == null)
             {
-                throw BridgeException.BadField("head.cwhcode", "仓库不存在：" + want);
+                throw BridgeException.BadField(field, "仓库不存在：" + want);
             }
             if (CoRows.Col(wh, "freeze") == "1")
             {
@@ -134,11 +161,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "目标仓库已停用，不能修改到该仓库");
             }
-            if (CoRows.Col(wh, "pos") == "1")
-            {
-                throw new BridgeException(409, "state_mismatch", "目标仓库启用了货位管理，不能直接修改仓库");
-            }
-            return CoRows.Col(wh, "cWhCode");
+            return wh;
         }
 
         static Dictionary<string, decimal> SumDomBody(object domBody)

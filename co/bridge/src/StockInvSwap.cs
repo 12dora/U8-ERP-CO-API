@@ -5,7 +5,7 @@ using System.Globalization;
 namespace U8Co
 {
     // 库存单据修改时原位换存货（改已有行 cInvCode）的唯一校验属主（StockEdit / StockMiscEdit 共用）。
-    // 只对组件实测通过的单据（08 其他入库、09 其他出库、12 调拨、62 调拨申请、11 无来源材料出库、10 无来源产成品入库、01 无来源采购入库）开放；
+    // 只对组件实测通过的单据（08 其他入库、09 其他出库、12 调拨、62 调拨申请、11 无来源材料出库、10 无来源产成品入库、01 无来源采购入库、39 限额领料单）开放；
     // 13 组装、14 拆卸、15 形态转换、19 货位调整、32 销售出库等仍 400 拒绝。
     // 换入的新存货统一核对：存在、未停用、非劳务费用、非序列号、批次/保质期规则（01 另查外购、免检）；出库方向的批次日期由 StockLotDates 按结存带；
     // 换存货时清掉旧的批次、日期、保质期与辅计量列。
@@ -30,7 +30,7 @@ namespace U8Co
         internal static bool AllowsSwap(VoucherKind kind)
         {
             string st = kind == null ? "" : kind.StType;
-            return st == "08" || st == "09" || st == "12" || st == "62" || st == "10" || st == "11" || st == "01";
+            return st == "08" || st == "09" || st == "12" || st == "62" || st == "10" || st == "11" || st == "01" || st == StockLimit.St;
         }
 
         internal static void RefuseOrCheck(object conn, VoucherKind kind, string today,
@@ -48,7 +48,11 @@ namespace U8Co
             }
             CheckBase(row, next, today);
             CheckKindRules(row, kind, next);
-            CheckLot(next, CoRows.FlagOf(row, "batch"), CoRows.FlagOf(row, "quality"), fields, NeedShelfDates(kind.StType, redPur), LotField(kind));
+            // 限额领料单的计划行可以不填批号，领料时再给。
+            if (!StockLimit.Handles(kind) || CoRows.Col(fields, "cbatch").Length > 0)
+            {
+                CheckLot(next, CoRows.FlagOf(row, "batch"), CoRows.FlagOf(row, "quality"), fields, NeedShelfDates(kind.StType, redPur), LotField(kind));
+            }
         }
 
         // 换存货时清掉旧行的批号、生产/失效/保质期、辅计量与件数列，避免非批次存货残留旧批号和日期。

@@ -156,15 +156,37 @@ namespace U8Co
             }
         }
 
+        // 新增用的空白 DOM：同一视图和扩展自定义项关联，不带计算列；不关联扩展表时 Insert 写不进扩展自定义项。
+        internal static object Blank(object conn, VoucherKind kind, bool head)
+        {
+            string view = StockDom.ViewName(kind.StType, head);
+            string fields;
+            string join;
+            Extend(conn, kind, head, false, out fields, out join);
+            return DomRows.Blank(conn, "select '' as editprop, " + view + ".*" + JoinPart(fields)
+                + " from " + view + " " + view + JoinPart(join) + " where 1=2");
+        }
+
         static object LoadSide(object conn, VoucherKind kind, bool head, int id, bool forUpdate)
         {
             string view = StockDom.ViewName(kind.StType, head);
+            string fields;
+            string join;
+            Extend(conn, kind, head, forUpdate, out fields, out join);
+            string sql = head ? HeadSql(kind.StType, view, fields, join) : BodySql(kind.StType, view, fields, join);
+            AdoXml.QueryArg[] args = new AdoXml.QueryArg[] { AdoXml.QueryArg.Int("id", id) };
+            return AdoXml.LoadDom(conn, sql, args, Lock(forUpdate), head);
+        }
+
+        // 扩展自定义项表的列和关联（voucherextendinfo）。
+        static void Extend(object conn, VoucherKind kind, bool head, bool forUpdate, out string fields, out string join)
+        {
             string baseTable = head ? kind.HeadTable : kind.BodyTable;
             string extTable = string.IsNullOrEmpty(baseTable) ? "" : baseTable + "_extradefine";
             bool hasExtra = extTable.Length > 0 && HasExtraTable(conn, extTable);
             string card = CardOf(kind);
-            string fields = "";
-            string join = "";
+            fields = "";
+            join = "";
             if (card != null)
             {
                 AdoXml.ReadExtend(conn, card, head ? "T" : "B", out fields, out join);
@@ -178,9 +200,6 @@ namespace U8Co
                 fields = "";
                 join = "";
             }
-            string sql = head ? HeadSql(kind.StType, view, fields, join) : BodySql(kind.StType, view, fields, join);
-            AdoXml.QueryArg[] args = new AdoXml.QueryArg[] { AdoXml.QueryArg.Int("id", id) };
-            return AdoXml.LoadDom(conn, sql, args, Lock(forUpdate), head);
         }
 
         static int Lock(bool forUpdate)

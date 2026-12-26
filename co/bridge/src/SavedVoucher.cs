@@ -135,7 +135,8 @@ namespace U8Co
 
         // 把认新单接到库存 Insert（USERPCO.VoucherCO，新主键槽是第 7 个参数）的事务里：调用前取最大主键，保存后、at 原有核对之前
         // 认定新单，主键写回参数槽，后面的核对、预演、幂等登记都用它。返回值在 at 执行之后带认定的主键（Id）和库里的单号（SavedCode）。
-        internal static SavedAsk Track(StockAt at, WorkItem item, VoucherKind kind, object domH)
+        // mark 为 false：一次请求保存多张新单，由调用方登记幂等台账。
+        internal static SavedAsk Track(StockAt at, WorkItem item, VoucherKind kind, object domH, bool mark = true)
         {
             SavedAsk done = new SavedAsk();
             StockCheck before = at.Before;
@@ -155,7 +156,10 @@ namespace U8Co
                 done.Id = Settle(conn, item, ask);
                 done.SavedCode = ask.SavedCode;
                 at.Args[6] = done.Id;
-                IdemMark.Result(kind.Name, done.Id, done.SavedCode);
+                if (mark)
+                {
+                    IdemMark.Result(kind.Name, done.Id, done.SavedCode);
+                }
                 if (after != null)
                 {
                     after(conn);

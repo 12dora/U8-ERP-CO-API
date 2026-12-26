@@ -39,6 +39,7 @@ namespace U8Co
             PermModuleOptionsSelfTest.Run();
             // 写入操作的功能权限登记与自检接口（PermCheckOpsSelfTest）。
             PermCheckOpsSelfTest.Run();
+            WritePermGateSelfTest.Run();
         }
 
         // 两列主键档案的编码拆分：按第一个冒号拆成两段，缺段或超长 400。

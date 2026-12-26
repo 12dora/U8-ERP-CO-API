@@ -32,6 +32,9 @@ namespace U8Co
             Expect("saved lost keeps", object.ReferenceEquals(EditMsg.Lost(ctx, wrong, "y"), wrong) && (int)wrong.Detail["id"] == 9);
             BridgeException other = EditMsg.Lost(ctx, new BridgeException(404, "not_found", "x"), "y");
             Expect("saved lost rewrites", other.Status == 504 && other.Code == "outcome_unknown" && other.Message == "y");
+            // 回读连接打不开（503）时单据也已提交。
+            BridgeException down = EditMsg.Lost(ctx, new BridgeException(503, "com_unavailable", "x"), "id 9");
+            Expect("saved lost no connection", down.Status == 504 && down.Code == "outcome_unknown" && down.Message == "id 9");
         }
 
         static readonly SavedAsk Blue = new SavedAsk();

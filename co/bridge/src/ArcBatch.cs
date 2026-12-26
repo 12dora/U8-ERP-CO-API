@@ -304,8 +304,9 @@ namespace U8Co
                 && !ArcBatchWrite.Enabled(null, "cBatchProperty2"));
             Dictionary<string, object> row = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
             row["cBatchPropertyGUID"] = "G1";
-            row["cFree1"] = "";
+            row["cFree1"] = "F1";
             row["cBatchProperty6"] = "a";
+            row["cBatchProperty7"] = "b";
             row["pubufts"] = "00";
             ArcColDef def = new ArcColDef();
             def.Col = new ArcCusCol();
@@ -316,10 +317,10 @@ namespace U8Co
                 + "<cbatchproperty6>文本A&amp;&lt;</cbatchproperty6></aa_batchproperty></data>");
             Dictionary<string, object> after = new Dictionary<string, object>(row, StringComparer.OrdinalIgnoreCase);
             after["cBatchProperty6"] = "文本A&<";
-            Expect("readback", ArcBatchWrite.Differs(row, cells, after) == null);
+            Expect("readback", ArcBatchWrite.Differs(cells, after) == null);
             after["cBatchProperty7"] = "别处改动";
-            Expect("readback other", ArcBatchWrite.Differs(row, cells, after) == "cBatchProperty7");
-            Expect("readback written", ArcBatchWrite.Differs(row, cells, row) == "cBatchProperty6");
+            Expect("readback other", ArcBatchWrite.Differs(cells, after) == null);
+            Expect("readback written", ArcBatchWrite.Differs(cells, row) == "cBatchProperty6");
             ArcKind kind = ArcKind.Find(ArcBatch.Name);
             Expect("capability", kind.NoDelete && kind.Blocked("cBatchProperty1") && kind.Blocked("cBatchProperty10")
                 && !kind.Blocked("cBatchProperty6") && MetaFieldsArc.Writable(kind).Length == 4);

@@ -47,6 +47,12 @@ namespace U8Co
                     PermObj.B(PermObj.Inventory, "CheckVouchs", "ID", "ID", "cInvCode")),
                 ScrapRule(StockScrap.RecordName, StockScrap.RecordTitle, "ST01090101"),
                 ScrapRule(StockScrap.DisposalName, StockScrap.DisposalTitle, "ST01090201"),
+                // 限额领料单：仓库、存货、用料车间在行上，表头是产品和收发类别。
+                V(m, StockLimit.KindName, StockLimit.Title, A("ST010701"), PermObj.H(PermObj.Inventory, "cPSPCode"),
+                    PermObj.Opt(PermObj.RdStyle, "cRdCode"),
+                    PermObj.B(PermObj.Inventory, "MatchVouchs", "ID", "ID", "cInvCode"),
+                    PermObj.B(PermObj.Warehouse, "MatchVouchs", "ID", "ID", "cWhCode"),
+                    PermObj.BOpt(PermObj.Department, "MatchVouchs", "ID", "ID", "cDepCode")),
                 // 货位调整单：查询 ST010807（U8 授权目录 UA_Auth 核对）；写入的功能 id 见
                 // PermRegistryDocWrite。仓库在表头，存货在行上。
                 V(m, "position_adjust", "货位调整单", A("ST010807"),

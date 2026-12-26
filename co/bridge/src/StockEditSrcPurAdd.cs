@@ -49,23 +49,16 @@ namespace U8Co
             "dmadedate", "dvdate", "imassdate", "cmassunit", "cexpirationdate", "dexpirationdate", "iexpiratdatecalcu"
         };
 
-        static readonly string[] PurAddShelf = new string[] { "dmadedate", "dvdate", "imassdate", "cmassunit" };
 
         // 新增行另收的保质期字段。
         // 新增行可带的批次日期键：采购入库按入库方向收，材料出库只用来指明结存里的哪一组。
         static bool AddShelfKey(VoucherKind kind, string low)
         {
-            return (kind.Name == "purchase_in" && Array.IndexOf(PurAddShelf, low) >= 0)
+            return (kind.Name == "purchase_in" && StockLotDates.ReceivedKey(low))
                 || (kind.Name == "material_out" && StockLotDates.StatedKey(low));
         }
 
         // 请求给的批次日期写进行，没给的保质期、单位取存货档案。
-        static void StampPurShelf(LineRun run, object row, Dictionary<string, object> line)
-        {
-            CopyCols(run.Dom, row, line, PurAddShelf, run.Schema);
-            StockDom.PurShelfDefaults(run.Conn, run.Dom, row, run.Schema);
-        }
-
         static void AddFromPo(LineRun run, List<object> rows, Dictionary<string, object> line, decimal qty)
         {
             int poLineId = SourceLineOf(line);
@@ -112,7 +105,7 @@ namespace U8Co
             CopyCols(dom, arg.Row, arg.Src, PurAddFreeCols, schema);
             StampPurAmounts(run, arg);
             StampExtras(run, arg.Row, arg.Line, "");
-            StampPurShelf(run, arg.Row, arg.Line);
+            StockLotDates.Received(run.Conn, run.Dom, arg.Row, run.Schema, arg.Line);
             FinishAdd(run, arg.Row, arg.Src);
         }
 
@@ -206,7 +199,7 @@ namespace U8Co
             if (arg.Qty > 0m)
             {
                 CopyCols(run.Dom, arg.Row, arg.Src, PurAddArrCopy, run.Schema);
-                StampPurShelf(run, arg.Row, arg.Line);
+                StockLotDates.Received(run.Conn, run.Dom, arg.Row, run.Schema, arg.Line);
                 return;
             }
             bool stated = CoRows.Col(arg.Line, "dmadedate").Length > 0 || CoRows.Col(arg.Line, "dvdate").Length > 0;
@@ -215,7 +208,7 @@ namespace U8Co
                 return !StockLotDates.LotDate(name) || (!stated && StockLotDates.SameLot(CoRows.Col(arg.Src, "SrcBatch"), CoRows.Col(arg.Line, "cbatch")));
             });
             CopyCols(run.Dom, arg.Row, arg.Src, kept, run.Schema);
-            CopyCols(run.Dom, arg.Row, arg.Line, PurAddShelf, run.Schema);
+            CopyCols(run.Dom, arg.Row, arg.Line, StockLotDates.ReceivedColumns(), run.Schema);
             StockLotDates.AddedRed(run.Conn, run.Dom, arg.Row, DomRows.Get(run.HeadRow, "cWhCode").Trim(),
                 stated ? LotFill.Stated : LotFill.Carried, arg.Hidden);
         }

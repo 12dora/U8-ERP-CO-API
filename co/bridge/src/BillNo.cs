@@ -11,7 +11,19 @@ namespace U8Co
     // 不填种子时 GetNumber 返回空串，PublicSub.SetBillSerial 会退回成不带前缀的流水，不能用。
     internal static class BillNo
     {
+        // 取号并占用流水。
         public static string Allocate(object usLogin, object u8Login, string vouchType, Dictionary<string, object> head)
+        {
+            return Number(usLogin, u8Login, vouchType, head, true);
+        }
+
+        // 只看下一个号，不占用：U8 新增时自己再取号的类型（限额领料单）用，先占用会空跳一号。
+        public static string Peek(object usLogin, object u8Login, string vouchType, Dictionary<string, object> head)
+        {
+            return Number(usLogin, u8Login, vouchType, head, false);
+        }
+
+        static string Number(object usLogin, object u8Login, string vouchType, Dictionary<string, object> head, bool take)
         {
             object pub = null;
             object bill = null;
@@ -33,7 +45,7 @@ namespace U8Co
                 {
                     throw new BridgeException(409, "u8_rejected", "U8 编号组件初始化失败");
                 }
-                string code = Values.Text(ComUtil.Call(bill, "GetNumber", new object[] { doc.OuterXml, true })).Trim();
+                string code = Values.Text(ComUtil.Call(bill, "GetNumber", new object[] { doc.OuterXml, take })).Trim();
                 if (code.Length == 0)
                 {
                     throw new BridgeException(409, "u8_rejected", "U8 没有返回单据号");

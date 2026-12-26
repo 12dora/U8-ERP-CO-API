@@ -139,11 +139,15 @@ namespace U8Co
             AuditLog.Write(item.Config, draft, outcome, message, item.Password);
         }
 
-        static AuditDraft DraftOf(WorkItem item)
+        internal static AuditDraft DraftOf(WorkItem item)
         {
             AuditDraft draft = new AuditDraft();
             draft.Start = item.Started;
             draft.Ip = item.ClientIp;
+            if (item.Signed != null)
+            {
+                item.Signed.Stamp(draft);
+            }
             draft.Path = item.Path;
             draft.Acc = item.Acc;
             draft.Year = item.Year;
@@ -162,6 +166,7 @@ namespace U8Co
             draft.Op = item.WriteInfo != null ? Text(item.WriteInfo.Op) : (item.Compose != null ? ComposeReq.AuditOp : "");
             draft.Policy = Text(item.Policy);
             draft.ReadOnlyMatch = Text(item.ReadOnlyMatch);
+            draft.PermMissing = item.PermMissing;
             draft.ComposeSteps = item.ComposeAuditSteps ?? (item.Compose != null ? new List<object>() : null);
             return draft;
         }

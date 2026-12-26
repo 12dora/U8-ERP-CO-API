@@ -41,6 +41,22 @@ namespace U8Co
             return cells;
         }
 
+        // 上限核对用的各来源行（arrival：到货单行，否则订单行）单据数量净增加（带符号）：取回写计划里累计列保存后应有值与现值之差，
+        // 与 U8 按账套小数位舍入后的回写同一口径。订单行按累计到货数量 iArrQTY。须先读 Before。
+        internal static Dictionary<int, decimal> Net(List<Cell> cells, bool arrival)
+        {
+            Dictionary<int, decimal> net = new Dictionary<int, decimal>();
+            foreach (Cell cell in cells)
+            {
+                Col col = cell.Col;
+                if (!col.Num && col.Arrival == arrival && (arrival || col.Name == "iArrQTY") && cell.Touched)
+                {
+                    net[cell.Line] = col.Sign * (cell.After() - cell.Before);
+                }
+            }
+            return net;
+        }
+
         // 累计列：Arrival 在到货单行上（否则在采购订单行上），Num 是件数（否则是数量）。
         internal sealed class Col
         {

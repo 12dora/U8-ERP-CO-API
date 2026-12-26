@@ -30,35 +30,37 @@ namespace U8Co
         {
             RedExpect("src abs", SrcQty(-5m, -1) == 5m && SrcQty(5m, -1) == 5m && SrcQty(-5m, 1) == -5m);
             RedExpect("out sign", OutQty(-3m, -1) == 3m && OutQty(3m, -1) == -3m && OutQty(3m, 1) == 3m);
-            RedExpect("signed moved", OutMoved(new decimal[] { 0m, 0m, 0m, -1m }, new decimal[] { 0m, 0m, 0m, 0m }, 1m, -1)
-                && !OutMoved(new decimal[] { 0m, 0m, 0m, 1m }, new decimal[] { 0m, 0m, 0m, 0m }, 1m, -1)
-                && OutMoved(new decimal[] { 0m, 0m, 0m, 3m }, new decimal[] { 0m, 0m, 0m, 1m }, 2m, 1)
-                && OutMoved(new decimal[] { 0m, 0m, 0m, -2m }, new decimal[] { 0m, 0m, 0m, -2m }, 0m, -1));
-            RedExpect("moved six digits", !OutMoved(new decimal[] { 0m, 0m, 0m, 1m }, new decimal[] { 0m, 0m, 0m, 0m }, 0.999999m, 1));
+            RedExpect("signed moved", OutMoved(-1m, 0m, 1m, -1)
+                && !OutMoved(1m, 0m, 1m, -1)
+                && OutMoved(3m, 1m, 2m, 1)
+                && OutMoved(-2m, -2m, 0m, -1));
+            RedExpect("moved six digits", !OutMoved(1m, 0m, 0.999999m, 1));
             RedExpect("title", SrcTitle(-1) == "退货单" && SrcTitle(1) == "发货单");
         }
 
-        // 整单：红字每个有效应出行都要达到目标，蓝字整单照旧接受 U8 生成的数量。
+        // 整单由 U8 生成：不能多于应出；红字每行都要达到。
         static void RedWholeSelfTest()
         {
-            OutPart red = WholePart(-1);
-            RedShort("whole short", red, new Dictionary<int, decimal>());
-            RedShort("whole partial", red, RedQty(10, 2m));
-            RedExpect("whole exact", !red.NeedTrim(RedQty(10, 3m)));
-            RedExpect("whole excess", red.NeedTrim(RedQty(10, 5m)));
-            RedExpect("excess six digits", red.NeedTrim(RedQty(10, 3.000001m)) && !red.NeedTrim(RedQty(10, 3.0000001m)));
-            RedShort("short six digits", red, RedQty(10, 2.999999m));
-            OutPart blue = WholePart(1);
-            RedExpect("blue whole lenient", !blue.NeedTrim(new Dictionary<int, decimal>()) && !blue.NeedTrim(RedQty(10, 2m)));
+            Dictionary<int, decimal> want = RedQty(10, 3m);
+            RefuseShort(want, RedQty(10, 3m));
+            RefuseExcess(want, RedQty(10, 3.0000001m));
+            RefuseExcess(want, new Dictionary<int, decimal>());
+            RedThrows("whole short", 409, delegate { RefuseShort(want, new Dictionary<int, decimal>()); });
+            RedThrows("short six digits", 409, delegate { RefuseShort(want, RedQty(10, 2.999999m)); });
+            RedThrows("excess six digits", 409, delegate { RefuseExcess(want, RedQty(10, 3.000001m)); });
+            RedThrows("excess line", 409, delegate { RefuseExcess(want, RedQty(11, 1m)); });
         }
 
-        static OutPart WholePart(int sign)
+        static OutSrc RedSrc(decimal qty, decimal done, bool closed)
         {
-            OutPart part = new OutPart();
-            part.Sign = sign;
-            part.Whole = true;
-            part.Want = RedQty(10, 3m);
-            return part;
+            OutSrc src = new OutSrc();
+            src.Qty = qty;
+            src.Out = done;
+            src.Raw = -done;
+            src.Limit = qty;
+            src.Closed = closed;
+            src.Wh = "01";
+            return src;
         }
 
         static Dictionary<int, decimal> RedQty(int line, decimal qty)
@@ -68,15 +70,15 @@ namespace U8Co
             return map;
         }
 
-        static void RedShort(string name, OutPart part, Dictionary<int, decimal> made)
+        static void RedThrows(string name, int status, Action run)
         {
             try
             {
-                part.NeedTrim(made);
+                run();
             }
             catch (BridgeException ex)
             {
-                RedExpect(name, ex.Status == 409);
+                RedExpect(name, ex.Status == status);
                 return;
             }
             throw new InvalidOperationException("sale_out red " + name);
@@ -97,14 +99,14 @@ namespace U8Co
         // 退货行（已按绝对值读入）：数量 5、已出 2 → 剩余 3。
         static void RedLinesSelfTest()
         {
-            Dictionary<int, decimal[]> open = new Dictionary<int, decimal[]>();
-            open[10] = new decimal[] { 5m, 2m, 0m };
-            open[11] = new decimal[] { 4m, 4m, 0m };
-            open[12] = new decimal[] { 6m, 0m, 1m };
-            Dictionary<int, decimal> left = Remaining(open);
+            Dictionary<int, OutSrc> open = new Dictionary<int, OutSrc>();
+            open[10] = RedSrc(5m, 2m, false);
+            open[11] = RedSrc(4m, 4m, false);
+            open[12] = RedSrc(6m, 0m, true);
+            Dictionary<int, decimal> left = Remaining(open, false);
             RedExpect("remaining", left.Count == 1 && left[10] == 3m);
-            OutAsk ask = ParseOut(open, new object[] { RedMap("source_line_id", 10, "quantity", 3) });
-            RedExpect("parse", ask.Want[10] == 3m && ask.ByLine[10][0].At == 0 && !ask.Any);
+            OutAsk ask = ParseOut(open, new object[] { RedMap("source_line_id", 10, "quantity", 3) }, null);
+            RedExpect("parse", ask.Want[10] == 3m && ask.ByLine[10][0].At == 0);
             RedRefused("over", open, RedMap("source_line_id", 10, "quantity", 4), 409);
             RedRefused("closed", open, RedMap("source_line_id", 12, "quantity", 1), 409);
         }
@@ -130,40 +132,17 @@ namespace U8Co
             RedNeed(pos, RedSpec(0, "", "P1"));
         }
 
-        // 拆行时按日期对应扩展自定义项；按货位展开的预检行带着日期。
+        // 按货位展开的预检行带着日期和仓库。
         static void CheckSplitExtras()
         {
-            OutSpec one = RedSpec(0, "B1", "");
-            one.Made = "2026-01-01";
-            one.Extra = RedMap("cbdefine1", "A");
-            OutSpec two = RedSpec(1, "B1", "");
-            two.Made = "2026-01-02";
-            two.Extra = RedMap("cbdefine1", "B");
-            OutAsk ask = new OutAsk();
-            ask.ByLine[10] = new List<OutSpec>(new OutSpec[] { one, two });
-            OutRow row = new OutRow();
-            row.Qty = 1m;
-            row.Batch = "B1";
-            row.Pos = "";
-            row.Made = "2026-01-02";
-            row.Valid = "";
-            RedExpect("extras by date", MatchOutSpec(ask, 10, row) == two);
-            row.Made = "2026-01-03";
-            bool refused = false;
-            try
-            {
-                MatchOutSpec(ask, 10, row);
-            }
-            catch (BridgeException ex)
-            {
-                refused = ex.Status == 409;
-            }
-            RedExpect("extras ambiguous", refused);
             StockPosRec bin = new StockPosRec();
             bin.Pos = "P1";
             bin.Qty = 1m;
+            OutSpec two = RedSpec(1, "B1", "");
+            two.Made = "2026-01-02";
+            two.Wh = "02";
             two.Bins = new StockPosRec[] { bin };
-            RedExpect("bin dates", PerBin(two)[0].Made == "2026-01-02" && PerBin(two)[0].Dated);
+            RedExpect("bin dates", PerBin(two)[0].Made == "2026-01-02" && PerBin(two)[0].Dated && PerBin(two)[0].Wh == "02");
             OutSpec plain = RedSpec(0, "", "");
             plain.Bins = two.Bins;
             RedExpect("bin undated", !PerBin(plain)[0].Dated);
@@ -194,11 +173,11 @@ namespace U8Co
             throw new InvalidOperationException("sale_out red " + name);
         }
 
-        static void RedRefused(string name, Dictionary<int, decimal[]> open, Dictionary<string, object> line, int status)
+        static void RedRefused(string name, Dictionary<int, OutSrc> open, Dictionary<string, object> line, int status)
         {
             try
             {
-                ParseOut(open, new object[] { line });
+                ParseOut(open, new object[] { line }, null);
             }
             catch (BridgeException ex)
             {

@@ -4,14 +4,20 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 销售出库生单的行：source_line_id、quantity，另可带批号 cbatch、货位 cposition。
-    // 同一发货行可以列多次（拆行），每次的批号 / 货位组合不同，数量之和是该发货行的应出数量。
+    // 销售出库生单的行：source_line_id、quantity，另可带仓库 cwhcode、批号 cbatch、货位 cposition。
+    // 同一发货行可以列多次（拆行），每次的仓库 / 批号 / 货位组合不同，数量之和是该发货行的应出数量。
     // 这里只解析和核对请求（StockGenSaleBatchCheck 查存货、仓库和现存量），都在调用 U8 之前抛出。
     internal static partial class StockGen
     {
         const int BatchMax = 60;
         const int PosMax = 20;
         const int DateMax = 10;
+        const int WhMax = 10;
+
+        static readonly string[] OutLineKeys = new string[]
+        {
+            "source_line_id", "quantity", "cwhcode", "cbatch", "cposition", "dmadedate", "dvdate"
+        };
 
         sealed class OutSpec
         {
@@ -19,8 +25,11 @@ namespace U8Co
             // 请求里的行号（lines 下标），用于 field。
             public int At;
             public decimal Qty;
-            public string Batch;
-            public string Pos;
+            // 出库仓库：请求没给或与发货行相同时是发货行的，Moved 为真时是另一个仓库。
+            public string Wh = "";
+            public bool Moved;
+            public string Batch = "";
+            public string Pos = "";
             // 请求指明的生产、失效日期（保质期存货的批号有多组日期时用）。
             public string Made = "";
             public string Valid = "";
@@ -40,17 +49,12 @@ namespace U8Co
             public Dictionary<int, decimal> Want = new Dictionary<int, decimal>();
             // 发货行 → 请求里的各次（请求顺序）。
             public Dictionary<int, List<OutSpec>> ByLine = new Dictionary<int, List<OutSpec>>();
-            // 有没有任何一行带了批号或货位，或者拆了行。没有就只按数量部分出库（原有行为）。
-            public bool Any;
+            // 全部各次，按请求顺序。
+            public List<OutSpec> All = new List<OutSpec>();
         }
 
-        // 每行只收 source_line_id、quantity、cbatch、cposition、dmadedate、dvdate；行要属于该发货单、未关闭，合计数量不超过 iQuantity − fOutQuantity。
-        static OutAsk ParseOut(Dictionary<int, decimal[]> open, object[] lines)
-        {
-            return ParseOut(open, lines, null);
-        }
-
-        static OutAsk ParseOut(Dictionary<int, decimal[]> open, object[] lines, StockPosPlan bins)
+        // 行要属于该发货单、未关闭、U8 允许参照，合计数量不超过可出数量（OutSrc.Limit）。
+        static OutAsk ParseOut(Dictionary<int, OutSrc> open, object[] lines, StockPosPlan bins)
         {
             OutAsk ask = new OutAsk();
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -59,24 +63,45 @@ namespace U8Co
                 OutSpec spec = OutSpecOf(lines[i]);
                 spec.At = i;
                 TakeBins(spec, bins);
-                decimal[] have;
-                if (!open.TryGetValue(spec.Line, out have))
+                OutSrc src;
+                if (!open.TryGetValue(spec.Line, out src))
                 {
                     throw BridgeException.BadField(FieldPath.Item("lines", i) + ".source_line_id", "明细行不存在");
                 }
-                if (!seen.Add(spec.Line.ToString(CultureInfo.InvariantCulture) + "\u0001" + spec.Batch + "\u0001" + spec.Pos + "\u0001" + spec.Made + "\u0001" + spec.Valid))
+                TakeWh(spec, src);
+                if (!seen.Add(string.Join("\u0001", new string[] { spec.Line.ToString(CultureInfo.InvariantCulture), spec.Wh,
+                    spec.Batch, spec.Pos, spec.Made, spec.Valid })))
                 {
                     throw BridgeException.BadField(FieldPath.Item("lines", i) + ".source_line_id", "明细行重复");
                 }
-                if (have[2] != 0m)
-                {
-                    throw new BridgeException(409, "state_mismatch", "明细行已关闭");
-                }
+                RefuseSource(src);
                 AddSpec(ask, spec);
-                if (ask.Want[spec.Line] > have[0] - have[1])
-                {
-                    throw new BridgeException(409, "state_mismatch", "超过可生单数量");
-                }
+                RefuseOver(ask.Want[spec.Line], src);
+            }
+            return ask;
+        }
+
+        static void TakeWh(OutSpec spec, OutSrc src)
+        {
+            spec.Moved = spec.Wh.Length > 0 && !string.Equals(spec.Wh, src.Wh, StringComparison.OrdinalIgnoreCase);
+            if (!spec.Moved)
+            {
+                spec.Wh = src.Wh;
+            }
+        }
+
+        // 整单、且按行新增时：每行出剩余数量。
+        static OutAsk AskOf(Dictionary<int, decimal> want, Dictionary<int, OutSrc> open)
+        {
+            OutAsk ask = new OutAsk();
+            foreach (KeyValuePair<int, decimal> kv in want)
+            {
+                OutSpec spec = new OutSpec();
+                spec.At = ask.All.Count;
+                spec.Line = kv.Key;
+                spec.Qty = kv.Value;
+                spec.Wh = open[kv.Key].Wh;
+                AddSpec(ask, spec);
             }
             return ask;
         }
@@ -91,10 +116,10 @@ namespace U8Co
             }
             RefuseSameLot(list, spec);
             list.Add(spec);
+            ask.All.Add(spec);
             decimal sum;
             ask.Want.TryGetValue(spec.Line, out sum);
             ask.Want[spec.Line] = sum + spec.Qty;
-            ask.Any = ask.Any || spec.Batch.Length > 0 || spec.Pos.Length > 0 || spec.Bins != null || spec.Dated || list.Count > 1;
         }
 
         static OutSpec OutSpecOf(object raw)
@@ -108,6 +133,7 @@ namespace U8Co
             OutSpec spec = new OutSpec();
             spec.Line = MfgReq.LineId(line);
             spec.Qty = MfgReq.LineQty(line);
+            spec.Wh = OutText(line, "cwhcode", WhMax);
             spec.Batch = OutText(line, "cbatch", BatchMax);
             spec.Pos = OutText(line, "cposition", PosMax);
             spec.Made = OutText(line, "dmadedate", DateMax);
@@ -127,8 +153,7 @@ namespace U8Co
                     TakeOutExtra(extra, low, kv.Key, kv.Value);
                     continue;
                 }
-                if (low != "source_line_id" && low != "quantity" && low != "cbatch" && low != "cposition" && low != "dmadedate"
-                    && low != "dvdate")
+                if (Array.IndexOf(OutLineKeys, low) < 0)
                 {
                     throw BridgeException.BadField(FieldPath.Join("lines", kv.Key), "不能设置字段 " + kv.Key);
                 }
@@ -149,7 +174,19 @@ namespace U8Co
             extra[low] = value;
         }
 
-        // 批号、货位：字符串，去掉两侧空格；null 或空串算没给。
+        // 出库仓库 cwhcode 给 null 算没给（解析明细行时先去掉）。
+        internal static void DropNullWh(Dictionary<string, object> row)
+        {
+            foreach (string key in new List<string>(row.Keys))
+            {
+                if (row[key] == null && string.Equals(key, "cwhcode", StringComparison.OrdinalIgnoreCase))
+                {
+                    row.Remove(key);
+                }
+            }
+        }
+
+        // 仓库、批号、货位：字符串，去掉两侧空格；null 或空串算没给。
         static string OutText(Dictionary<string, object> line, string name, int max)
         {
             object value = MfgReq.Raw(line, name);

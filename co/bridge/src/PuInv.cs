@@ -156,7 +156,16 @@ namespace U8Co
             return PeriodFlag.Read(conn, PeriodFlag.Purchase, period[0], period[1], false) == PeriodState.Closed;
         }
 
-        // 发票日期所在的年、月采购已结账 409。
+        // 账套没有启用采购管理时 U8 组件只回「类型不匹配」，调用前拒绝。
+        internal static void RequireStarted(string startDate)
+        {
+            if (string.IsNullOrEmpty(startDate))
+            {
+                throw new BridgeException(409, "state_mismatch", "账套未启用采购管理（没有采购启用日期），不能处理采购发票");
+            }
+        }
+
+        // 账套未启用采购管理，或发票日期所在的年、月采购已结账 409。
         internal static void RequireOpen(WorkContext ctx, string date)
         {
             DateTime day;
@@ -164,6 +173,7 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "发票日期必须是 yyyy-MM-dd");
             }
+            RequireStarted(ReportsOpening.StartDate(ctx, "pu"));
             if (PeriodClosed(ctx.Conn, new int[] { day.Year, day.Month }))
             {
                 throw new BridgeException(409, "state_mismatch", "发票日期所在期间采购已结账");

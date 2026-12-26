@@ -66,6 +66,11 @@ namespace U8Co
         {
             return LineKey(low);
         }
+
+        internal static bool MetaBlueLineKey(string low)
+        {
+            return BlueLineKey(low);
+        }
     }
 
     internal static partial class PuArr

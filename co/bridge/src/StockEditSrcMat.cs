@@ -118,7 +118,7 @@ namespace U8Co
             }
         }
 
-        // 送了数量才核对范围和小数位；缺少、不是数的由 StockEdit 拒绝。
+        // 送了数量才核对范围；缺少、不是数的由 StockEdit 拒绝。
         static void CheckMatQty(VoucherKind kind, Dictionary<string, object> line)
         {
             decimal qty;

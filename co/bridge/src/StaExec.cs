@@ -26,8 +26,9 @@ namespace U8Co
                 }
                 ctx = NewContext(item);
                 ctx.Session = session;
-                // 读路由的功能权限（PermGate）；写路由直接放过。
+                // 读路由的功能权限（PermGate）；写路由由 WritePermGate 按配置检查。
                 PermGate.Enter(ctx);
+                WritePermGate.Require(ctx);
                 // 写预演：DryRunRun.Run 包住处理函数，预演结束的结果优先；不是预演时就是 Dispatch.Handle。
                 // 带幂等键的写请求外面再包一层幂等台账（IdemMark.Run）。
                 result = IdemMark.Run(ctx);

@@ -31,6 +31,7 @@ namespace U8Co
                 // 有货位记录的行并入 positions（StockPosRead）。
                 StockPosRead.Attach(lines, Rows.FromDom(loaded.Pos, int.MaxValue), kind.LineIdColumn);
                 ApiResult result = StockMsg.Loaded(kind, id, heads[0], lines);
+                StockLimit.AddState(ctx.Conn, kind, id, result);
                 // 销售出库单：并入扩展自定义项（rdrecord32_extradefine 表头 chdefine*、rdrecords32_extradefine 表体 cbdefine*）。
                 result = SaleExtraRead.Find(kind) == null ? result : SaleExtraRead.MergeLoad(ctx.Conn, kind, id, result);
                 // 七类入出库、调拨单：每行并入序列号 serials（StockSnRead）。
@@ -205,9 +206,9 @@ namespace U8Co
 
         internal static void Gate(object conn, VoucherKind kind, Dictionary<string, object> head)
         {
-            // 期初结存单（34）没有审批流，AuditBizObjects 里也没有 rdrecord34（已在测试账套核对），只看单据上的标志。
+            // 期初结存单（34）、限额领料单（39）没有审批流，AuditBizObjects 里也没有它们的表（已在测试账套核对），只看单据上的标志。
             bool flagged = Values.Flag(StockMsg.Col(head, "iswfcontrolled"));
-            if (!StockOpening.Handles(kind))
+            if (!StockOpening.Handles(kind) && !StockLimit.Handles(kind))
             {
                 WorkflowGate.Require(conn, kind.HeadTable, flagged);
             }
@@ -278,22 +279,9 @@ namespace U8Co
         static ApiResult InsertNew(WorkContext ctx, object co, VoucherKind kind, StockAt at, object domH)
         {
             SavedAsk saved = SavedVoucher.Track(at, ctx.Item, kind, domH);
+            StockLimit.GuardSaved(ctx, kind, at, delegate { return saved.Id; });
             StockCall.RunAt(ctx, co, at);
-            Dictionary<string, object> after;
-            try
-            {
-                after = Reread(ctx, kind, saved.Id);
-            }
-            catch (BridgeException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                // 单据已经提交；回读失败时结果未知，不能报成普通错误让调用方重试。
-                CoRows.Note(ctx.Item, "Inserted " + ex.Message);
-                throw new BridgeException(504, "outcome_unknown", Unknown(saved));
-            }
+            Dictionary<string, object> after = Reread(ctx, kind, saved.Id, Unknown(saved));
             if (after == null)
             {
                 throw new BridgeException(504, "outcome_unknown", Unknown(saved));
@@ -323,22 +311,12 @@ namespace U8Co
             return Rows.One(conn, HeadSql(kind, source, booked), new object[] { id });
         }
 
-        static Dictionary<string, object> Reread(WorkContext ctx, VoucherKind kind, int id)
-        {
-            object conn = null;
-            try
-            {
-                conn = ctx.OpenFresh();
-                return Rows.One(conn, HeadSql(kind, false, false), new object[] { id });
-            }
-            finally
-            {
-                AdoXml.Close(conn);
-            }
-        }
-
         static string HeadSql(VoucherKind kind, bool source, bool booked)
         {
+            if (StockLimit.Handles(kind))
+            {
+                return StockLimit.HeadSql();
+            }
             string sql = "select " + kind.CodeColumn + ", " + kind.VerifierColumn + ", "
                 + kind.VerifyDateColumn + ", iswfcontrolled";
             if (source || booked)
@@ -447,14 +425,9 @@ namespace U8Co
             {
                 return StockCall.Generated(ctx, dict);
             }
-            catch (BridgeException)
-            {
-                throw;
-            }
             catch (Exception ex)
             {
-                CoRows.Note(ctx.Item, "generated " + ex.Message);
-                throw new BridgeException(504, "outcome_unknown", "审核已完成，但未能读取生成的单据，请核对");
+                throw EditMsg.Lost(ctx, ex, "审核已完成，但未能读取生成的单据，请核对");
             }
         }
 

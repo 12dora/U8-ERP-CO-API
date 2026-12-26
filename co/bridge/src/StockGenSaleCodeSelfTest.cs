@@ -129,6 +129,15 @@ namespace U8Co
             WorkItem item = CodeRequest("\"type\":\"sale_out\",\"id\":7,\"head\":{\"ccode\":\"DEMO-001\"},\"code_to_head\":[\"chdefine5\"]");
             CodeExpect("request", (string)item.Head["ccode"] == "DEMO-001" && item.CodeToHead.Length == 1);
             CodeExpect("request none", CodeRequest("\"type\":\"sale_out\",\"id\":7").CodeToHead == null);
+            string line = ",\"lines\":[{\"source_line_id\":1,\"quantity\":1}],\"allow_over_dispatch\":";
+            string blue = "\"type\":\"sale_out\",\"id\":7";
+            CodeExpect("over", CodeRequest(blue + line + "true").AllowOverDispatch && !CodeRequest(blue + line + "false").AllowOverDispatch
+                && !item.AllowOverDispatch);
+            foreach (string bad in new string[] { blue + line + "1", blue + ",\"allow_over_dispatch\":true",
+                blue + ",\"source_type\":\"sale_return\"" + line + "true", "\"type\":\"dispatch\",\"id\":7" + line + "true" })
+            {
+                CodeRefused("over refused", 400, "allow_over_dispatch", delegate { CodeRequest(bad); });
+            }
             CodeRefused("request banned", 400, "head.cHandler", delegate
             {
                 CodeRequest("\"type\":\"sale_out\",\"id\":7,\"head\":{\"cHandler\":\"op001\"}");

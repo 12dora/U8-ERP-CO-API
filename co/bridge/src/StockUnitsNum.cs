@@ -58,6 +58,24 @@ namespace U8Co
             }
         }
 
+        // 合计 total 按各项数量累计分摊：逐项取累计数舍入后的差，合计不差、不变号。given（可为 null）里已指定的项照用。
+        internal static decimal[] Shares(decimal total, decimal[] qtys, decimal?[] given)
+        {
+            decimal all = 0m;
+            Array.ForEach(qtys, delegate(decimal q) { all += Math.Abs(q); });
+            decimal[] parts = new decimal[qtys.Length];
+            decimal qty = 0m;
+            decimal done = 0m;
+            for (int i = 0; i < qtys.Length; i++)
+            {
+                qty += Math.Abs(qtys[i]);
+                decimal upTo = i == qtys.Length - 1 ? total : Round6(total * qty / all);
+                parts[i] = given != null && given[i].HasValue ? given[i].Value : upTo - done;
+                done += parts[i];
+            }
+            return parts;
+        }
+
         public static string Money(decimal value)
         {
             return Round2(value).ToString("0.00", CultureInfo.InvariantCulture);

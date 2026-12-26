@@ -1,5 +1,4 @@
-﻿#Requires -Version 7.4
-#Requires -PSEdition Core
+﻿#Requires -Version 5.1
 # 不用 /warnaserror：警告不让编译失败；csc 返回非 0（有错误）才失败。
 # /codepage:65001：源文件是 UTF-8。不写这个，中文 Windows 会按系统 ANSI 代码页读，界面文字会乱。
 # -U8Home：U8 安装目录。脚本目录和输出不能落在它下面（U8 装在非系统盘时整盘都不碰）。调用方按配置的 u8_home 传入。
@@ -13,10 +12,11 @@ $PSNativeCommandUseErrorActionPreference = $false
 $here = $PSScriptRoot
 Set-Location -LiteralPath $here
 . (Join-Path (Split-Path -Parent $here) "SafePath.ps1")
+. (Join-Path (Split-Path -Parent $here) "Version.ps1")
 Initialize-Staging $here "" $U8Home
 
 function Get-CscExe {
-    $path = "C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe"
+    $path = Join-Path $env:WINDIR "Microsoft.NET\Framework\v4.0.30319\csc.exe"
     if (-not (Test-Path -LiteralPath $path)) {
         throw "找不到 32 位 csc: $path"
     }
@@ -167,6 +167,8 @@ $outDir = Assert-UnderStaging (Join-Path $here "out")
 [void][System.IO.Directory]::CreateDirectory($outDir)
 $out = Assert-UnderStaging (Join-Path $outDir "u8co-bridge.exe")
 $resources = @(Get-SqlResources) + @(Get-TextResources)
+# 版本属性由仓库根的 VERSION 生成（co/Version.ps1）。
+$files = @($files) + @(New-VersionSource (Assert-UnderStaging (Join-Path $outDir "AssemblyVersion.g.cs")))
 $cscArgs = New-CscArgs $out $files $resources
 $rsp = Write-CscResponse $csc $outDir $cscArgs
 & $csc ("@" + $rsp)

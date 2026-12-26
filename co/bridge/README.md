@@ -9,7 +9,7 @@
 | 主题 | 文档 |
 | --- | --- |
 | 进程、线程池、锁、登录缓存、事务、审计；签名、口令加密和来源白名单 | [`docs/architecture.md`](../../docs/architecture.md) |
-| 前提、编译、安装、升级、卸载 | [`docs/getting-started.md`](../../docs/getting-started.md) |
+| 前提、编译、安装、升级、卸载 | [`docs/manual-install.md`](../../docs/manual-install.md) |
 | `config.json`、`sql.json`、`secret.hex`、命令行、安装参数 | [`docs/configuration.md`](../../docs/configuration.md) |
 | 路由、字段 / 错误码 | [`docs/ref/`](../../docs/ref/) / [`docs/guide/errors.md`](../../docs/guide/errors.md) |
 | 各业务组件的调用形状和 U8 行为 | [`docs/u8-notes.md`](../../docs/u8-notes.md) |
@@ -20,10 +20,12 @@
 | 文件 | 作用 |
 | --- | --- |
 | `build.ps1` | 用系统自带的 C# 5 编译器（`csc.exe /platform:x86`）编译到 `out\` |
-| `install.ps1` / `uninstall.ps1` | 安装、更新、卸载服务（64 位 PowerShell 7，管理员） |
+| `install.ps1` / `uninstall.ps1` | 安装、更新、卸载服务（64 位 Windows PowerShell 5.1 或 PowerShell 7，管理员） |
+| `test-instance.ps1` | 把改过的桥装成独立的测试实例（`up`、`status`、`logs`、`down`），不停、不改在用实例（`docs/development.md`） |
 | `config.example.json` | `config.json` 样例 |
 | `u8co-bridge.exe.config` | CLR 配置，必须放在 exe 旁边（`legacyUnhandledExceptionPolicy`） |
-| `../SafePath.ps1` | 安装、卸载脚本共用的路径断言 |
+| `../SafePath.ps1`、`../InstallCommon.ps1` | 安装、卸载脚本共用的函数（API 服务的脚本也用） |
+| `../Version.ps1` | 构建脚本读仓库根的 `VERSION`，生成程序的版本属性 |
 
 `src/` 中的源文件按前缀分组：
 
@@ -59,7 +61,7 @@
 ## 编译和自检
 
 ```powershell
-& 'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 .\out\u8co-bridge.exe --selftest
 ```
 

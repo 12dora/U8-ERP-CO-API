@@ -202,10 +202,16 @@ namespace U8Co
             Expect("out kinds", StockLotDates.Outbound(Kinds.Find("material_out"), false)
                 && StockLotDates.Outbound(Kinds.Find("sale_out"), false) && StockLotDates.Outbound(Kinds.Find("other_out"), false)
                 && StockLotDates.Outbound(Kinds.Find("transfer"), false) && StockLotDates.Outbound(Kinds.Find("position_adjust"), false));
+            CheckDirections();
+        }
+
+        static void CheckDirections()
+        {
             Expect("red purchase", StockLotDates.Outbound(Kinds.Find("purchase_in"), true)
                 && !StockLotDates.Outbound(Kinds.Find("purchase_in"), false)
                 && !StockLotDates.Outbound(Kinds.Find("other_in"), false));
             Expect("inbound", StockLotDates.Inbound(Kinds.Find("other_in")) && StockLotDates.Inbound(Kinds.Find("product_in"))
+                && StockLotDates.Inbound(Kinds.Find(StockOpening.KindName))
                 && !StockLotDates.Inbound(Kinds.Find("purchase_in")) && !StockLotDates.Inbound(Kinds.Find("other_out")));
         }
 

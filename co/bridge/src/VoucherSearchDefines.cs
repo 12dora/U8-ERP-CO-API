@@ -46,6 +46,8 @@ namespace U8Co
             MaterialApp.KindName,
             // 不合格品记录单、处理单：ScrapVouch 有 cDefine1–16。
             StockScrap.RecordName, StockScrap.DisposalName,
+            // 限额领料单：MatchVouch 有 cDefine1–16。
+            StockLimit.KindName,
             "qm_incoming_inspect", "qm_product_inspect", "qm_incoming_check", "qm_product_check",
             "qm_incoming_reject", "qm_product_reject", "qm_other_inspect", "qm_other_check",
             "ar_receipt", "ap_payment", "ar_bill", "ap_bill",

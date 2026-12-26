@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 采购退货单修改（PuEditMoreRet）：参照蓝字到货单或采购订单新增行（可以是本单还没有引用的单据），以及事务内可退数量核对。
+    // 采购退货单修改（PuEditMoreRet）：参照蓝字到货单或采购订单新增行（可以是本单还没有引用的单据），以及生单和修改共用的事务内可退数量核对。
     internal static partial class PuRet
     {
         const string RetSrcArrsSql = "select distinct convert(varchar(20), p.ID) as SrcId from PU_ArrivalVouchs s"
@@ -158,13 +158,14 @@ namespace U8Co
             }
         }
 
-        // 退货量净增加的来源行不能超过可退数量（到货拒收单：可拒收数量），退货单的订单行不能超过净到货 iArrQTY。来源行已由 PuMoves 锁住。
-        static void CheckRetCaps(object conn, VoucherKind kind, PuMoves moves)
+        // 生单和修改共用：退货量净增加（回写计划按账套小数位舍入后）的来源行不能超过可退数量（到货单：iQuantity − fRetQuantity；
+        // 订单：PoLeftExpr；到货拒收单：可拒收数量 RejLeftExpr），退货单的订单行不能超过净到货 iArrQTY。来源行已由 PuMoves 锁住。
+        static void CheckRetCaps(object conn, VoucherKind kind, List<PuMoves.Cell> cells)
         {
-            RequireCap(conn, moves.NetQty(true), Reject(kind) ? RejLeftSql : ArrLeftSql, Reject(kind) ? "超过可拒收数量" : "超过可退货数量");
+            RequireCap(conn, PuMoves.Net(cells, true), Reject(kind) ? RejLeftSql : ArrLeftSql, Reject(kind) ? "超过可拒收数量" : "超过可退货数量");
             if (!Reject(kind))
             {
-                RequireCap(conn, moves.NetQty(false), PoLeftSql, "超过采购订单行可退货数量");
+                RequireCap(conn, PuMoves.Net(cells, false), PoLeftSql, "超过采购订单行可退货数量");
             }
         }
 

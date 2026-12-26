@@ -59,7 +59,10 @@ namespace U8Co
             Refused("rate zero", "lines.0.iexchrate", delegate { PuAppFields.CreateLines(new object[] { Line("iexchrate", 0) }); });
             Refused("blank currency", "lines.0.cexch_name", delegate { PuAppFields.CreateLines(new object[] { Line("cexch_name", "") }); });
             Refused("type alone", "lines.0.sodid", delegate { PuAppFields.CreateLines(new object[] { Line("sotype", 1) }); });
-            Refused("other type", "lines.0.sotype", delegate { PuAppFields.CreateLines(new object[] { Line("sotype", 5, "sodid", 801) }); });
+            PuAppFields.CreateLines(new object[] { Line("sotype", 5, "sodid", "SO-0001") });
+            Refused("other type", "lines.0.sotype", delegate { PuAppFields.CreateLines(new object[] { Line("sotype", 6, "sodid", 801) }); });
+            Refused("long order", "lines.0.sodid",
+                delegate { PuAppFields.CreateLines(new object[] { Line("sotype", 5, "sodid", new string('1', 31)) }); });
             Refused("not a line", "lines.0.sodid", delegate { PuAppFields.CreateLines(new object[] { Line("sodid", "SO1") }); });
             Refused("derived", "lines.0.csocode", delegate { PuAppFields.CreateLines(new object[] { Line("csocode", "0000000001") }); });
             Refused("bool line id", "lines.0.sodid", delegate { PuAppFields.CreateLines(new object[] { Line("sodid", true) }); });
@@ -84,6 +87,7 @@ namespace U8Co
             Expect("clear", line["sotype"] == "0" && PuAppLink.Cleared(line).Count == 3);
             Refused("missing", "lines.sodid", delegate { PuAppLink.Stamp(Map("sodid", "801"), null); });
             Held(order);
+            ByOrderNo(order);
             LockOrder();
             order["verifier"] = "";
             Refused("unverified", null, delegate { PuAppLink.Stamp(Map("sodid", "801"), order); });
@@ -97,9 +101,25 @@ namespace U8Co
                 null, Map("sodid", ""), Map("cmemo", "x"), Map("sodid", "802"), Map("sodid", "804"), Map("sodid", "803") };
             List<Dictionary<string, string>> other = new List<Dictionary<string, string>>(one);
             other.Reverse();
-            string plan = string.Join(",", PuAppLink.LockOf(one, orderOf).Plan().ToArray());
+            Func<string, int> orderNo = delegate(string code) { return 13; };
+            string plan = string.Join(",", PuAppLink.LockOf(one, orderOf, orderNo).Plan().ToArray());
             Expect("lock order", plan == "0:11,0:12,1:801,1:802,1:803,1:804");
-            Expect("lock reversed", plan == string.Join(",", PuAppLink.LockOf(other, orderOf).Plan().ToArray()));
+            Expect("lock reversed", plan == string.Join(",", PuAppLink.LockOf(other, orderOf, orderNo).Plan().ToArray()));
+            List<Dictionary<string, string>> whole = new List<Dictionary<string, string>> { Map("sodid", "0000000001", "sotype", "5") };
+            Expect("lock by order no", string.Join(",", PuAppLink.LockOf(whole, orderOf, orderNo).Plan().ToArray()) == "0:13");
+        }
+
+        // 按订单号跟踪：sodid 和订单号都是订单号，没有行号。
+        static void ByOrderNo(Dictionary<string, object> order)
+        {
+            Dictionary<string, object> head = new Dictionary<string, object>(order, StringComparer.OrdinalIgnoreCase);
+            head["rowno"] = "";
+            Dictionary<string, string> line = Map("sodid", "0000000001", "sotype", "5");
+            PuAppLink.Stamp(line, head);
+            Expect("order link", line["sotype"] == "5" && line["sodid"] == "0000000001" && line["csocode"] == "0000000001"
+                && line["irowno"].Length == 0);
+            PuAppLink.Unchanged(line, head);
+            Refused("order gone", "lines.sodid", delegate { PuAppLink.Unchanged(line, null); });
         }
 
         // 保存事务内的重查：订单行与解析时一致才放行。

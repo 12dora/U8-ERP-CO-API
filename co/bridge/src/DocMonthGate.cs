@@ -54,6 +54,23 @@ namespace U8Co
             }
         }
 
+        // 处理函数在事务里锁住连带删除的单据之后、清理和删除之前调用：按这批主键（类型 type、操作 op）判断。
+        // 哪些单据会被连带删除要锁住才能确定，所以不在 Check 里判断（删除限额领料单，StockCo.LimitDelete）。
+        internal static void Locked(WorkContext ctx, string type, string op, List<int> ids)
+        {
+            SameMonthPolicy rules = Rules();
+            string login = DocMonthDates.Day(ctx.Item.Date);
+            if (rules == null || login == null || ids.Count == 0)
+            {
+                return;
+            }
+            DocMonthAsk ask = new DocMonthAsk();
+            ask.Type = type;
+            ask.Op = op;
+            ask.Ids = ids;
+            One(ctx, rules, ask, new Dictionary<string, object>(), login);
+        }
+
         static void One(WorkContext ctx, SameMonthPolicy rules, DocMonthAsk ask, Dictionary<string, object> body, string login)
         {
             WorkItem item = ctx.Item;

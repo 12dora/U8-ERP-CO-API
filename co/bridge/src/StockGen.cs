@@ -9,8 +9,7 @@ namespace U8Co
     internal static partial class StockGen
     {
         const string PoInSource = "采购订单";
-        const string DispSql = "select cVouchType, bReturnFlag, cVerifier, cCloser from DispatchList where DLID=?";
-        const string RemainSql = "select convert(varchar(40), sum(isnull(iQuantity,0)-isnull(fOutQuantity,0))) from DispatchLists where DLID=?";
+        const string DispSql = "select cVouchType, bReturnFlag, cVerifier, cCloser from DispatchList with (updlock) where DLID=?";
         const string PoSql = "select cPOID, cVerifier, cCloser, cVenCode, cDepCode, cPersonCode, cPTCode, cBusType, cexch_name, nflat, iTaxRate from PO_Pomain where POID=?";
         static readonly string LineSql = "select d.ID, d.cInvCode, d.iQuantity, d.iReceivedQTY, d.iUnitPrice, d.iTaxPrice, d.iPerTaxRate,"
             + " d.bTaxCost, d.cbCloser, " + StockUnits.SourceUnitCols("d") + " from PO_Podetails d where d.ID=? and d.POID=?";

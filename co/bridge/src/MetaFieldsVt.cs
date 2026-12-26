@@ -64,6 +64,7 @@ namespace U8Co
             // 不合格品记录单 0314、处理单 0315。
             new string[] { StockScrap.RecordName, "0314", "8002", Card },
             new string[] { StockScrap.DisposalName, "0315", "8004", Card },
+            new string[] { StockLimit.KindName, StockLimit.Card, StockLimit.VtId, Card },
             // 货位调整单：卡片 0313。
             new string[] { "position_adjust", "0313", "113", Card },
             new string[] { "stock_opening", "0319", "0", Card },

@@ -29,6 +29,12 @@ namespace U8Co
         {
         }
 
+        // 列出的账套号。
+        public ICollection<string> AccountCodes
+        {
+            get { return _accounts.Keys; }
+        }
+
         // 列出的账套；未列出时返回 null。
         public PolicyAccount Account(string acc)
         {
@@ -126,7 +132,7 @@ namespace U8Co
         }
     }
 
-    // 操作员名单：deny 优先；allow 为空表示任何操作员。比较去首尾空白、不区分大小写（U8 操作员编码不区分大小写）。
+    // 操作员名单：deny 优先；allow 为空表示任何操作员。比较见 Fold（U8 操作员编码不区分大小写）。
     internal sealed class PolicyOperators
     {
         public static readonly PolicyOperators Any = new PolicyOperators(new string[0], new string[0]);
@@ -137,6 +143,20 @@ namespace U8Co
         {
             Allow = allow;
             Deny = deny;
+        }
+
+        // 与 API 的 fold_operator 同一条规则：去首尾空白，只忽略 ASCII 字母大小写，其他字符按原样比较。
+        public static string Fold(string code)
+        {
+            char[] chars = code.Trim().ToCharArray();
+            for (int i = 0; i < chars.Length; i++)
+            {
+                if (chars[i] >= 'A' && chars[i] <= 'Z')
+                {
+                    chars[i] = (char)(chars[i] + 32);
+                }
+            }
+            return new string(chars);
         }
 
         public bool Permits(string op)
@@ -157,7 +177,7 @@ namespace U8Co
             }
             for (int i = 0; i < list.Length; i++)
             {
-                if (string.Equals(list[i].Trim(), who, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(Fold(list[i]), Fold(who), StringComparison.Ordinal))
                 {
                     return true;
                 }
@@ -208,21 +228,28 @@ namespace U8Co
     internal sealed class PolicyWindow
     {
         readonly bool[] _days;
-        readonly int _start;
-        readonly int _end;
+        // 当天的秒数。
+        public readonly int Start;
+        public readonly int End;
 
         public PolicyWindow(bool[] days, int start, int end)
         {
             _days = days;
-            _start = start;
-            _end = end;
+            Start = start;
+            End = end;
+        }
+
+        // iso：1 是星期一，7 是星期日。
+        public bool On(int iso)
+        {
+            return _days[iso];
         }
 
         public bool Contains(DateTime local)
         {
             int iso = local.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)local.DayOfWeek;
             int clock = local.Hour * 3600 + local.Minute * 60 + local.Second;
-            return _days[iso] && clock >= _start && clock < _end;
+            return _days[iso] && clock >= Start && clock < End;
         }
     }
 }

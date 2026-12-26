@@ -57,8 +57,6 @@ namespace U8Co
             Expect("tax fallback", AccDefaults.TaxRateOf(null, "-1") == "13" && AccDefaults.TaxRateOf("1000", null) == "13");
             Expect("price digits", AccDefaults.PriceDigitsOf(4) == 4 && AccDefaults.PriceDigitsOf(0) == 0);
             Expect("price digits fallback", AccDefaults.PriceDigitsOf(-1) == 6 && AccDefaults.PriceDigitsOf(11) == 6);
-            Expect("home match", PuSettleManGate.IsHome("", "USD") && PuSettleManGate.IsHome(" USD ", "USD")
-                && !PuSettleManGate.IsHome("人民币", "USD"));
             Expect("settle cap", PuSettleReq.CapOf(0) == PuSettleReq.LinesMax && PuSettleReq.CapOf(1200) == 1200
                 && PuSettleReq.CapOf(5000) == LineCap.Max);
         }

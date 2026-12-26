@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ServiceProcess;
 
 namespace U8Co
@@ -6,7 +7,10 @@ namespace U8Co
     internal static class Program
     {
         const string Usage =
-            "用法: u8co-bridge.exe [--console|--selftest|--check-config|--check-signatures [--strict]|--check-compat [--strict]|--compat-accept [--note <备注>]|--dump-meta [--out <文件>]] [--root <运行目录>] [--service-name <服务名>] [--u8-home <U8 安装目录>]";
+            "用法: u8co-bridge.exe [--console|--selftest|--check-config [--json]|--check-signatures [--strict]|--check-compat [--strict]|--compat-accept [--note <备注>]|--dump-meta [--out <文件>]] [--root <运行目录>] [--service-name <服务名>] [--u8-home <U8 安装目录>]\r\n"
+            + "管理命令（均可加 --json）: --probe-host | --login-check --acc <账套> --year <年度> --operator <操作员> [--date <日期>] | "
+            + "--set-access | --diagnose --out <文件.zip> | --errors --last <条数> | --peers\r\n"
+            + "  | --write-policy show|check|set [--confirm <项,项>] [--expect <SHA-256>|none] | --write-policy draft --freeze all|<账套,账套>|none [--reason <原因>]";
 
         static int Main(string[] args)
         {
@@ -34,9 +38,13 @@ namespace U8Co
             {
                 return 1;
             }
-            if (opts.Mode == "--check-config")
+            if (AdminCli.Owns(opts.Mode))
             {
-                return AppHost.CheckConfig();
+                return AdminCli.Run(opts);
+            }
+            if (opts.Mode == ConfigCheckCli.Mode)
+            {
+                return ConfigCheckCli.Run(opts.Json);
             }
             // 兼容性自检：--check-compat 只读（服务器侧探测，对照 <运行目录>\compat 下的基线），--compat-accept 写 baseline.json
             if (CompatCli.Owns(opts.Mode))
@@ -59,7 +67,17 @@ namespace U8Co
         {
             if (opts.Mode == "--selftest")
             {
+                // 给了 --root 时自检的临时目录建在那里，不进缺省运行目录。
+                if (!ApplyRoot(opts.Root))
+                {
+                    return 1;
+                }
                 Environment.Exit(SelfTest.Run());
+            }
+            // 安装前探测
+            if (opts.Mode == "--probe-host")
+            {
+                return AdminCli.Run(opts);
             }
             // COM 签名自检：只读注册表和类型库
             if (opts.Mode == "--check-signatures")
@@ -74,7 +92,8 @@ namespace U8Co
             return -1;
         }
 
-        // --u8-home 只给 --selftest、--check-signatures、--dump-meta、--check-compat、--compat-accept 用（服务和 --check-config 用 config.json 的 u8Home）。
+        // --u8-home 只给 --selftest、--check-signatures、--dump-meta、--check-compat、--compat-accept、--probe-host 用
+        // （服务和 --check-config 用 config.json 的 u8Home）。
         static bool ApplyU8Home(string dir)
         {
             try
@@ -120,8 +139,27 @@ namespace U8Co
         public bool Strict;
         // --compat-accept 的 --note：写进基线的备注（至多 200 字）
         public string Note;
-        // --dump-meta 的 --out：快照写到这个文件（缺省写标准输出）
+        // --dump-meta 的 --out：快照写到这个文件（缺省写标准输出）；--diagnose 的 --out：诊断包
         public string Out;
+        // 管理命令的 --json
+        public bool Json;
+        readonly Dictionary<string, string> _values = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        // 只跟一个模式的取值开关。
+        static readonly Dictionary<string, string> ValueOwners = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "--acc", "--login-check" }, { "--year", "--login-check" }, { "--operator", "--login-check" },
+            { "--date", "--login-check" }, { "--last", "--errors" },
+            { WritePolicyCli.Mode, WritePolicyCli.Mode }, { "--confirm", WritePolicyCli.Mode },
+            { "--expect", WritePolicyCli.Mode }, { "--freeze", WritePolicyCli.Mode }, { "--reason", WritePolicyCli.Mode }
+        };
+
+        // 上面这些开关的值；没给返回 null。
+        public string Value(string flag)
+        {
+            string value;
+            return _values.TryGetValue(flag, out value) ? value : null;
+        }
 
         public static BridgeArgs Parse(string[] args)
         {
@@ -141,18 +179,34 @@ namespace U8Co
             {
                 return null;
             }
-            // --out 只跟 --dump-meta。
-            if (opts.Out != null && opts.Mode != "--dump-meta")
+            // --out 只跟 --dump-meta、--diagnose。
+            if (opts.Out != null && opts.Mode != "--dump-meta" && opts.Mode != "--diagnose")
             {
                 return null;
             }
-            return opts;
+            return opts.AdminFlagsFit() ? opts : null;
+        }
+
+        bool AdminFlagsFit()
+        {
+            foreach (string flag in _values.Keys)
+            {
+                if (ValueOwners[flag] != Mode)
+                {
+                    return false;
+                }
+            }
+            return !Json || Mode == ConfigCheckCli.Mode || AdminCli.Owns(Mode);
         }
 
         // 返回用掉的参数个数；0 表示无法识别。
         int Take(string[] args, int i)
         {
             string flag = args[i].ToLowerInvariant();
+            if (flag == WritePolicyCli.Mode)
+            {
+                return TakeVerb(args, i);
+            }
             if (IsMode(flag))
             {
                 if (Mode.Length > 0)
@@ -167,6 +221,11 @@ namespace U8Co
                 Strict = true;
                 return 1;
             }
+            if (flag == "--json")
+            {
+                Json = true;
+                return 1;
+            }
             if (i + 1 >= args.Length)
             {
                 return 0;
@@ -174,9 +233,22 @@ namespace U8Co
             return TakeValue(flag, args[i + 1]);
         }
 
+        // --write-policy 后面跟子命令。
+        int TakeVerb(string[] args, int i)
+        {
+            string verb = i + 1 < args.Length ? args[i + 1].ToLowerInvariant() : null;
+            if (Mode.Length > 0 || Array.IndexOf(WritePolicyCli.Verbs, verb) < 0)
+            {
+                return 0;
+            }
+            Mode = WritePolicyCli.Mode;
+            _values[Mode] = verb;
+            return 2;
+        }
+
         static bool IsMode(string flag)
         {
-            return Array.IndexOf(Modes, flag) >= 0;
+            return Array.IndexOf(Modes, flag) >= 0 || AdminCli.Owns(flag);
         }
 
         static readonly string[] Modes = new string[]
@@ -214,6 +286,11 @@ namespace U8Co
             }
             if (TakeText(flag, value))
             {
+                return 2;
+            }
+            if (ValueOwners.ContainsKey(flag) && !_values.ContainsKey(flag))
+            {
+                _values[flag] = value;
                 return 2;
             }
             if (flag == "--service-name" && ServiceNameOk(value))

@@ -342,7 +342,7 @@ namespace U8Co
             Expect("merge source sql", sql.Contains("m.BPUINFLAG") && sql.Contains("isnull(m.CFREE10, '') as cfree10")
                 && QmMergeIn.Sql(QmMergeIn.ProductDone).Contains("m.BPROINFLAG"));
             Expect("inspect locks", string.Join(",", QmGenInspect.Locks(true, InsLines(20, 10)).Plan().ToArray()) == "3:10,3:20"
-                && string.Join(",", QmGenInspect.Locks(false, InsLines(20, 10)).Plan().ToArray()) == "5:10,5:20");
+                && string.Join(",", QmGenInspect.Locks(false, InsLines(20, 10)).Plan().ToArray()) == "6:10,6:20");
             CheckSums();
         }
 

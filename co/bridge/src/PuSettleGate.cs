@@ -31,9 +31,11 @@ namespace U8Co
             + " convert(varchar(20), isnull(h.iNetLock, 0)) as NetLock from PurSettleVouch h where h.PSVID=?";
         const string SettleLinesSql = "select convert(varchar(20), d.ID) as ID, convert(varchar(20), d.iBsID) as BsId,"
             + " d.cInvCode, d.cWhCode, convert(varchar(5), isnull(d.bAccount,0)) as Acc,"
-            + " convert(varchar(20), b.PBVID) as PBVID, bh.cPBVVerifier"
+            + " convert(varchar(20), b.PBVID) as PBVID, bh.cPBVVerifier, rh.cVenCode as RdVen"
             + " from PurSettleVouchs d left join PurBillVouchs b on b.ID=d.iBsID and d.iBsID<>0"
-            + " left join PurBillVouch bh on bh.PBVID=b.PBVID where d.PSVID=? order by d.ID";
+            + " left join PurBillVouch bh on bh.PBVID=b.PBVID"
+            + " left join rdrecords01 r on r.AutoID=d.iRdsID and isnull(d.cUpSoType, N'01')=N'01'"
+            + " left join RdRecord01 rh on rh.ID=r.ID where d.PSVID=? order by d.ID";
         const string Settled = "发票已结算";
 
         // 先查功能权限（不泄露单据状态），闸门之后再按行查数据权限。
@@ -231,7 +233,8 @@ namespace U8Co
             }
         }
 
-        // 数据权限的行：表头的供应商、部门、业务员、采购类型，加上每行的存货、仓库（PermRegistryPuSettle）。
+        // 数据权限的行（生单、手工结算、删除共用，PermRegistryPuSettle）：表头的供应商、部门、业务员、采购类型，加上每行的存货、仓库；
+        // 行的 RdVen（入库单的供应商）与表头供应商不同时另加一行，两个供应商都要有权限。
         internal static List<Dictionary<string, object>> PermRows(Dictionary<string, object> head,
             List<Dictionary<string, object>> lines)
         {
@@ -246,6 +249,13 @@ namespace U8Co
                 row["cInvCode"] = CoRows.Col(lines[i], "cInvCode");
                 row["cWhCode"] = CoRows.Col(lines[i], "cWhCode");
                 rows.Add(row);
+                string ven = CoRows.Col(lines[i], "RdVen");
+                if (ven.Length > 0 && !string.Equals(ven, CoRows.Col(head, "cVenCode"), StringComparison.OrdinalIgnoreCase))
+                {
+                    Dictionary<string, object> other = new Dictionary<string, object>(row, StringComparer.OrdinalIgnoreCase);
+                    other["cVenCode"] = ven;
+                    rows.Add(other);
+                }
             }
             return rows;
         }

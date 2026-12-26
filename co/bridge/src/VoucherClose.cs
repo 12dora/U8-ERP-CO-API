@@ -35,6 +35,7 @@ namespace U8Co
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
+            StockLimit.Permit(ctx, kind, id);
             GateShape(spec, head);
             GateWorkflow(ctx.Conn, kind, spec, id, action, head);
             Dictionary<int, string> before = LoadClosers(ctx.Conn, kind, spec, id);
@@ -232,8 +233,7 @@ namespace U8Co
         static Dictionary<string, object> ReadHead(object conn, VoucherKind kind, VoucherCloseSpec spec, int id)
         {
             string sql = "select "
-                + CoRows.Ident(kind.VerifierColumn) + " as verifier, "
-                + CoRows.Ident(kind.VerifyDateColumn) + " as verify_date, "
+                + CoRows.VerifierCols(kind)
                 + CoRows.Ident(spec.HeadCloserCol) + " as closer"
                 + DateSelect(spec)
                 + WorkflowSelect(spec)
@@ -279,7 +279,7 @@ namespace U8Co
             {
                 return ", IsWfControlled as wf";
             }
-            return ", iswfcontrolled as wf, iswfcontrolled";
+            return spec.NoWorkflow ? "" : ", iswfcontrolled as wf, iswfcontrolled";
         }
 
         static string ShapeSelect(VoucherCloseSpec spec)

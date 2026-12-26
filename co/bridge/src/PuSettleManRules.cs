@@ -20,11 +20,14 @@ namespace U8Co
                 if (rd != null)
                 {
                     GateRd(rd, line, plan.Date);
-                    ven = SameVendor(ven, CoRows.Col(rd.Row, "cVenCode"));
+                    if (!Linked(rd, bs, line))
+                    {
+                        ven = SameVendor(ven, CoRows.Col(rd.Row, "cVenCode"));
+                    }
                 }
                 if (bs != null)
                 {
-                    GateBs(bs, line, plan);
+                    GateBs(bs, line, plan.Date);
                     ven = SameVendor(ven, CoRows.Col(bs.Row, "cVenCode"));
                 }
                 if (rd != null && bs != null && !SameCode(rd.InvCode, bs.InvCode))
@@ -115,7 +118,7 @@ namespace U8Co
             }
         }
 
-        static void GateBs(ManBs bs, ManLine line, ManPlan plan)
+        static void GateBs(ManBs bs, ManLine line, string date)
         {
             Dictionary<string, object> row = bs.Row;
             if (CoRows.Col(row, "cBusType") != "普通采购")
@@ -130,11 +133,7 @@ namespace U8Co
             {
                 throw State(Where(line) + "现付发票不支持结算");
             }
-            if (!PuSettleManGate.IsHome(CoRows.Col(row, "Exch"), plan.Home))
-            {
-                throw State(Where(line) + "只支持本位币发票结算");
-            }
-            GateBill(bs, line, plan.Date);
+            GateBill(bs, line, date);
         }
 
         static void GateBill(ManBs bs, ManLine line, string date)
@@ -191,7 +190,7 @@ namespace U8Co
             sums.TryGetValue(id, out sum);
             sum += qty;
             sums[id] = sum;
-            return Math.Abs(sum) > Math.Abs(left) + PuSettleManPlan.Eps || (left != 0m && Math.Sign(left) != Math.Sign(sum))
+            return StockUnits.QtyOver(Math.Abs(sum), Math.Abs(left)) || (left != 0m && Math.Sign(left) != Math.Sign(sum))
                 || left == 0m;
         }
 
@@ -228,11 +227,17 @@ namespace U8Co
         {
             foreach (KeyValuePair<string, decimal> pair in net)
             {
-                if (!PuSettleManPlan.Same(pair.Value, 0m))
+                if (!StockUnits.QtySame(pair.Value, 0m))
                 {
                     throw State(what + "的行在存货 " + pair.Key + " 上数量合计不为 0（" + pair.Value.ToString(CultureInfo.InvariantCulture) + "）");
                 }
             }
+        }
+
+        // 发票行就是参照这一入库行开的：U8 允许开票供应商与入库供应商不同，结算单表头取发票的供应商。
+        static bool Linked(ManRd rd, ManBs bs, ManLine line)
+        {
+            return bs != null && line.InId > 0 && CoRows.Col(bs.Row, "SrcRdsId") == line.InId.ToString(CultureInfo.InvariantCulture);
         }
 
         static string SameVendor(string ven, string next)

@@ -44,6 +44,18 @@ namespace U8Co
             Expect("bigint", ArcColType.Parse(big, "2147483648") == "2147483648");
             Refused("bigint range", big, "9223372036854775808");
             Expect("fine scale", ArcColType.Parse(Of("decimal", 9, 12, 10, true), "0.0000000001") == "0.0000000001");
+            Expect("canonical", ArcColType.Parse(money, "+007.50") == "7.5" && ArcColType.Parse(money, "-0.00") == "0"
+                && ArcColType.Parse(money, ".5") == "0.5" && ArcColType.Parse(money, "5.") == "5");
+            Refused("lone point", money, ".");
+            Refused("exponent", money, "1e2");
+            ArcColDef deep = Of("decimal", 17, 38, 30, true);
+            Expect("28 places", ArcColType.Parse(deep, "0.0000000000000000000000000001") == "0.0000000000000000000000000001");
+            Refused("30 places", deep, "0.000000000000000000000000000001");
+            Refused("too many digits", deep, "12345678.1234567890123456789012345");
+            Refused("beyond decimal", Of("decimal", 17, 38, 0, true), "100000000000000000000000000000");
+            ArcColDef wide = Of("decimal", 17, 38, 0, true);
+            Expect("29 digits", ArcColType.Parse(wide, "12345678901234567890123456789") == "12345678901234567890123456789");
+            Refused("29 digits over", wide, "79228162514264337593543950336");
             Expect("same decimal", ArcColType.Same(money, "999.50", "999.5") && !ArcColType.Same(money, "999.51", "999.5"));
             Expect("same float", ArcColType.Same(Of("float", 8, 53, 0, true), "1E-05", "0.00001"));
             Expect("same real", ArcColType.Same(Of("real", 4, 24, 0, true), "1.234568", "1.2345678"));

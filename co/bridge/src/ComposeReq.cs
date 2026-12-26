@@ -358,6 +358,7 @@ namespace U8Co
             item.Password = password;
             item.Date = env.Date;
             item.ClientIp = draft.Ip;
+            item.Signed = AuditSigned.Of(draft);
             item.Path = Path;
             item.Route = Path;
             item.Action = AuditOp;

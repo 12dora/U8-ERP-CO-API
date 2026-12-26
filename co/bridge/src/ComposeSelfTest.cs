@@ -421,6 +421,7 @@ namespace U8Co
         static void CheckRegistryBehaviors()
         {
             Expect("so create admitted", ComposeRegistry.Check("vouchers/create", "sale_order", "create", Map("type", "sale_order")) == null);
+            Expect("sale_out gen repeats", ComposeRegistry.StBillNoCard("vouchers/generate", "sale_out") == null);
             Expect("sale_out gen whole admitted", ComposeRegistry.Check("vouchers/generate", "sale_out", "generate", Map("type", "sale_out")) == null);
             Dictionary<string, object> withLines = Map("type", "sale_out");
             withLines["lines"] = new object[] { Map("source_line_id", 1) };

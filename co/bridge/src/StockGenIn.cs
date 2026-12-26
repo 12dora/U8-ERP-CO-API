@@ -96,6 +96,7 @@ namespace U8Co
             Copy(dom, row, schema, "cposition", line.Pos);
             Copy(dom, row, schema, "cbmemo", line.Memo);
             StockUnits.ApplySource(conn, dom, row, line.Src, schema);
+            StockLotDates.Received(conn, dom, row, schema, line.Raw);
         }
 
         // 用采购单价公式按本次数量重算，不把订单金额再乘一遍。StockEditSrcPurAdd 修改新增行复用。
@@ -174,7 +175,7 @@ namespace U8Co
             {
                 throw BridgeException.BadField("lines", "表体行不是对象");
             }
-            CheckKeys(line, false);
+            CheckBlueKeys(line);
             PuPriceOverride.Check(line, true);
             int id = AsId(Raw(line, "source_line_id"));
             if (id <= 0)
@@ -247,10 +248,21 @@ namespace U8Co
 
         static void CheckKeys(Dictionary<string, object> map, bool head)
         {
+            CheckKeys(map, head, head ? new Predicate<string>(HeadKey) : LineKey);
+        }
+
+        // 参照采购订单、到货单的蓝字行另收批次日期（StockLotDates.Received）。
+        static void CheckBlueKeys(Dictionary<string, object> line)
+        {
+            CheckKeys(line, false, BlueLineKey);
+        }
+
+        static void CheckKeys(Dictionary<string, object> map, bool head, Predicate<string> allowed)
+        {
             foreach (KeyValuePair<string, object> kv in map)
             {
                 string low = kv.Key == null ? "" : kv.Key.ToLowerInvariant();
-                if (head ? HeadKey(low) : LineKey(low))
+                if (allowed(low))
                 {
                     continue;
                 }
@@ -273,6 +285,11 @@ namespace U8Co
         {
             return low == "source_line_id" || low == "quantity" || low == "cwhcode" || low == "cbatch" || low == "cbmemo"
                 || low == "cposition" || StockProject.IsKey(low) || PuPriceOverride.IsKey(low, true);
+        }
+
+        static bool BlueLineKey(string low)
+        {
+            return LineKey(low) || StockLotDates.ReceivedKey(low);
         }
 
         static bool Span(string low, string prefix, int from, int to)

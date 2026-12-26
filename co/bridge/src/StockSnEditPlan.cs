@@ -86,29 +86,6 @@ namespace U8Co
             return targets;
         }
 
-        // 生单时一条带有序列号的来源行拆成了多行：拆出来的行没有原来的序列号，请求没有给出（Asks）时分不清归哪一行，不能悄悄丢掉。
-        internal void RequireSplit()
-        {
-            HashSet<string> recorded = new HashSet<string>();
-            foreach (StockBodyLine line in Before)
-            {
-                if (Old.Exists(delegate(StockSnOld o) { return o.Line == line.Line; }))
-                {
-                    recorded.Add(string.Join("/", line.Sources));
-                }
-            }
-            foreach (StockBodyLine line in After)
-            {
-                if (recorded.Contains(string.Join("/", line.Sources))
-                    && !Before.Exists(delegate(StockBodyLine b) { return b.Line == line.Line; })
-                    && !Asks.Exists(delegate(StockSnAsk a) { return a.Line == line.Line && HasSerials(a); }))
-                {
-                    throw new BridgeException(409, "state_mismatch", "来源行 " + string.Join("/", line.Sources)
-                        + " 已录入序列号，拆成多行时每一行都要用 serials 给出序列号");
-                }
-            }
-        }
-
         internal string InvOf(int line)
         {
             return now[line].Inv;

@@ -129,10 +129,10 @@ namespace U8Co
             Call(ctx, co, 1, refused);
         }
 
-        static void Call(WorkContext ctx, object co, int state, string refused)
+        internal static void Call(WorkContext ctx, object co, int state, string refused)
         {
             object[] args = new object[] { ctx.Conn, StockPosTemp.Table, state, "" };
-            object ret = ComUtil.CallRef(co, Method, args, new int[] { 3 });
+            object ret = StockCall.CallWrite(ctx, co, Method, args, new int[] { 3 }, 3);
             string err = Values.Text(args[3]).Trim();
             if (!Values.Flag(ret) || err.Length > 0)
             {
@@ -156,20 +156,27 @@ namespace U8Co
                 }
                 return nums;
             }
-            decimal qty = 0m;
+            decimal[] parts = StockUnits.Shares(line, Array.ConvertAll<StockPosRec, decimal>(recs, delegate(StockPosRec r) { return r.Qty; }), Given(recs, line));
             decimal done = 0m;
             for (int i = 0; i < recs.Length; i++)
             {
-                qty += Math.Abs(recs[i].Qty);
-                decimal upTo = i == recs.Length - 1 ? line : StockUnits.Round6(line * qty / Math.Abs(target.Qty));
-                nums[i] = recs[i].Num.HasValue ? Math.Sign(line) * Math.Abs(recs[i].Num.Value) : upTo - done;
-                done += nums[i].Value;
+                nums[i] = parts[i];
+                done += parts[i];
             }
             if (!StockUnits.QtySame(done, line))
             {
                 throw BridgeException.BadField(target.At, "各货位件数合计与明细行件数 " + StockUnits.Price(Math.Abs(line)) + " 不一致");
             }
             return nums;
+        }
+
+        // 请求给的件数，带明细行的符号。
+        static decimal?[] Given(StockPosRec[] recs, decimal line)
+        {
+            return Array.ConvertAll<StockPosRec, decimal?>(recs, delegate(StockPosRec r)
+            {
+                return r.Num.HasValue ? Math.Sign(line) * Math.Abs(r.Num.Value) : (decimal?)null;
+            });
         }
 
         internal static decimal Signed(StockPosTarget target, StockPosRec rec)

@@ -59,6 +59,18 @@ namespace U8Co
             return ApiResult.Ok(body);
         }
 
+        // 限额领料单审核（结束本轮）：没有审核人，只回本轮状态。
+        public static ApiResult RoundEnded(WorkItem item, VoucherKind kind, int id, Dictionary<string, object> row)
+        {
+            Dictionary<string, object> body = Base(kind, id);
+            body["acc"] = item.Acc ?? "";
+            body["action"] = "verify";
+            Dictionary<string, object> state = new Dictionary<string, object>();
+            state["round_open"] = StockLimit.RoundOpen(row);
+            body["state"] = state;
+            return ApiResult.Ok(body);
+        }
+
         public static ApiResult Created(VoucherKind kind, int id, Dictionary<string, object> row)
         {
             Dictionary<string, object> body = Base(kind, id);

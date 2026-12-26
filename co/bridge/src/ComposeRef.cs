@@ -13,11 +13,11 @@ namespace U8Co
         public const string Code = "compose_ref";
         public const string Key = "$ref";
 
-        // 写入分类器、连带写入与只读例外在解析期读取的字段（与 API write_gate_fields 保持同一份集合）。
+        // 写入分类器、连带写入与只读例外在解析期读取的字段，以及只认字面 true 的放宽开关（与 API write_gate_fields 保持同一份集合）。
         static readonly string[] ForbiddenTop = new string[]
         {
             "type", "action", "flag", "kind", "source_type", "archive", "module", "side", "op",
-            "with_arap_unverify", "with_arap_verify", "reverify", "unverify"
+            "with_arap_unverify", "with_arap_verify", "reverify", "unverify", "allow_over_dispatch"
         };
 
         static readonly string[] ForbiddenNested = new string[]

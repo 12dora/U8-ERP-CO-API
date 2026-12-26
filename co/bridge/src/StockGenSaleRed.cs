@@ -4,11 +4,11 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 红字销售出库参照退货单（vouchers/generate，type=sale_out、source_type=sale_return，id 是退货单 DLID）。
-    // 同 U8 客户端「参照发货单」选红字发货单：走蓝字的同一流程（StockGenSalePart / Trim / Batch*），只是数量方向相反
-    // （OutPart.Sign = −1）：请求、剩余、核对都按正数，读出库行时取反、写回 DOM 时带负号。
+    // 同 U8 客户端「参照发货单」选红字发货单：走蓝字的同一流程，只是数量方向相反
+    // （OutPart.Sign = −1）：请求、剩余、核对都按正数，读出库行时取反、写进 DOM 时带负号。
     // 红字是入库方向：不查现存量、货位结存；批次存货要有批号（缺省退货行的 cBatch，退货行没有时须按行给 cbatch；
     // 退货行没有批号的情形未实测，调用 U8 之前先拒绝），
-    // 货位仓不必给货位：MakeOutVouch 自己带出货位（取原出库的货位）并写 InvPosition，给了 cposition 则在数量调整后改到该货位。
+    // 货位仓不必给货位：没给时取退货行的，退货行也没有就留空（同 MakeOutVouch），审核前补上。
     internal static partial class StockGen
     {
         // ===== 数量口径（实测：出库行 iQuantity、退货行 fOutQuantity 都为负），改口径只改这一块 =====
@@ -26,10 +26,10 @@ namespace U8Co
         }
 
         // 来源行 fOutQuantity 带符号的变化是否等于「按出库方向生成 plus」：蓝字 +plus，红字 −plus（实测红字回写为负）。
-        // cur / before 是 OpenLines 的第 4 项（原值）；符号错误（红字写成 +n）不会因取绝对值而被放过。
-        static bool OutMoved(decimal[] cur, decimal[] before, decimal plus, int sign)
+        // cur / before 是 OutSrc.Raw（原值）；符号错误（红字写成 +n）不会因取绝对值而被放过。
+        static bool OutMoved(decimal cur, decimal before, decimal plus, int sign)
         {
-            return StockUnits.QtySame(cur[3], before[3] + sign * plus);
+            return StockUnits.QtySame(cur, before + sign * plus);
         }
         // ===== 可调整块结束 =====
 
@@ -43,29 +43,18 @@ namespace U8Co
             return sign > 0 ? "发货单" : "退货单";
         }
 
-        // 红字调用 U8 之前：应出行（整单时是有效应出行，同一份来源快照算一次）不能为空；批次存货要有批号。蓝字不动。
-        static void RefuseRed(object conn, OutPart job, OutAsk ask)
+        // 红字要出的每个退货行：批次存货要有批号（请求的或退货行的）。整单（ask 为 null）时没法给，
+        // 400 的 field 是 lines（请按行给出）；按行时 field 是 lines.<i>.cbatch。蓝字不动。
+        static void RefuseRed(OutPart job, OutAsk ask)
         {
             if (job.Sign > 0)
             {
                 return;
             }
-            if (job.Want.Count == 0)
-            {
-                throw new BridgeException(409, "state_mismatch", "没有可出库数量");
-            }
-            RefuseRedLines(conn, job.DlId, job.Want, ask);
-        }
-
-        // 要出的每个退货行：批次存货要有批号（请求的或退货行的）。整单（ask 为 null）时没法给，
-        // 400 的 field 是 lines（请按行给出）；按行时 field 是 lines.<i>.cbatch。
-        static void RefuseRedLines(object conn, int dlid, Dictionary<int, decimal> want, OutAsk ask)
-        {
-            Dictionary<int, Dictionary<string, object>> info = OutLineInfo(conn, dlid);
-            foreach (int line in want.Keys)
+            foreach (int line in job.Want.Keys)
             {
                 Dictionary<string, object> row;
-                if (!info.TryGetValue(line, out row))
+                if (!job.Info.TryGetValue(line, out row))
                 {
                     continue;
                 }

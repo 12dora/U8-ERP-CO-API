@@ -1,5 +1,4 @@
-﻿#Requires -Version 7.4
-#Requires -PSEdition Core
+﻿#Requires -Version 5.1
 # 安装或更新桥服务。以管理员身份在 U8 应用服务器上运行，先运行 build.ps1。
 # 站点相关的值都从参数来，脚本里没有内置的服务器地址、账套或来源 IP。
 # 首次安装（运行目录里还没有 config.json）必须给 -U8Server 和 -AllowedClients。
@@ -29,7 +28,11 @@ param(
     # 写入 mobilePush=true：经本服务审批时推送 U8 移动审批（友空间）。不给就是 false，不推送。
     [switch]$MobilePush,
     # 写入 enableReplicatedWrites=true：打开第二级写入总开关，仍只对 testAccounts 开放。不给就不写这个键（等同 false）。
-    [switch]$EnableReplicatedWrites
+    [switch]$EnableReplicatedWrites,
+    # 只核对参数和本机环境，不改任何东西；结果的 JSON 形状与安装时相同。
+    [switch]$ValidateOnly,
+    # 标准输出的最后一行写一个 JSON 对象（纯 ASCII），供安装程序和管理工具读取。
+    [switch]$Json
 )
 $ErrorActionPreference = "Stop"
 $ConfirmPreference = "None"
@@ -37,46 +40,22 @@ $ProgressPreference = "SilentlyContinue"
 $PSNativeCommandUseErrorActionPreference = $false
 $here = $PSScriptRoot
 Set-Location -LiteralPath $here
-. (Join-Path (Split-Path -Parent $here) "SafePath.ps1")
-Initialize-BridgeStaging $here $Root $U8Home $PSBoundParameters.ContainsKey("U8Home")
+$common = Split-Path -Parent $here
+. (Join-Path $common "SafePath.ps1")
+. (Join-Path $common "InstallCommon.ps1")
+Initialize-ScriptResult "install" $ServiceName
+try {
+    Initialize-BridgeStaging $here $Root $U8Home $PSBoundParameters.ContainsKey("U8Home")
+} catch {
+    if (-not $Json) { throw }
+    Complete-Failure $_ $Json
+    exit $script:ExitCode
+}
 $RuntimeDir = $script:RuntimeRoot
 # 只在写新 config.json 时用到的参数。config.json 已存在时逐个提示未生效。
 $ConfigKeysParams = @("U8Server", "AllowedClients", "AllowedAccounts", "TestAccounts", "Port", "ListenHost", "U8Home", "MobilePush", "EnableReplicatedWrites")
 $script:BoundKeys = @($PSBoundParameters.Keys)
-# 本脚本建的防火墙规则都带这个分组；只认名字和分组都对上的规则。
-$FirewallGroup = "U8Co"
-$script:OwnService = $false
-
-function Assert-Pwsh64 {
-    if ([Environment]::Is64BitProcess) { return }
-    throw "请用 64 位 pwsh：C:\Program Files\PowerShell\7\pwsh.exe"
-}
-
-function Test-Elevated {
-    $current = [Security.Principal.WindowsIdentity]::GetCurrent()
-    $principal = New-Object Security.Principal.WindowsPrincipal($current)
-    return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-}
-
-function Get-RuntimePath([string]$Name) {
-    return (Assert-UnderRuntime (Join-Path $RuntimeDir $Name))
-}
-
-# 逗号或空白分隔都认：pwsh -File 调用时数组参数会整个变成一个字符串。
-function Split-List([string[]]$Items) {
-    $list = New-Object System.Collections.Generic.List[string]
-    foreach ($item in @($Items)) {
-        foreach ($part in ([string]$item -split '[,\s]+')) {
-            if ($part.Length -gt 0) { $list.Add($part) }
-        }
-    }
-    return , $list.ToArray()
-}
-
-function Assert-ServiceName {
-    if ($ServiceName -cmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') { return }
-    throw "-ServiceName 只能含字母、数字、点、下划线、连字符，字母或数字开头，最长 64"
-}
+$BridgeFiles = @("u8co-bridge.exe", "u8co-bridge.exe.config")
 
 function Write-Rollback {
     Write-Host "回滚：以管理员运行 uninstall.ps1（-Root、-ServiceName 与安装时相同）"
@@ -86,33 +65,21 @@ function Write-Rollback {
     Write-Host "  config.json 与 secret.hex 默认保留，避免调用方的密钥对不上"
 }
 
-function Stop-BridgeIfRunning {
-    $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-    if ($null -eq $svc) { return }
-    if ($svc.Status -eq "Stopped") { return }
-    Stop-Service -Name $ServiceName -Force
-    (Get-Service -Name $ServiceName).WaitForStatus("Stopped", (New-TimeSpan -Seconds 30))
-    Write-Host "已停止服务以便更新程序"
-}
-
 function Ensure-Layout {
     Lock-U8CoRoot
     [void][System.IO.Directory]::CreateDirectory((Get-RuntimePath "bin"))
     [void][System.IO.Directory]::CreateDirectory((Get-RuntimePath "logs"))
 }
 
-function Copy-BridgeFile([string]$Name) {
+function Get-BuiltFile([string]$Name) {
     $src = Assert-UnderStaging (Join-Path $here ("out\" + $Name))
     if (-not [System.IO.File]::Exists($src)) { throw "请先运行 build.ps1" }
-    $dest = Get-RuntimePath ("bin\" + $Name)
-    [System.IO.File]::Copy($src, $dest, $true)
-    Write-Host ("已复制 " + $Name)
+    return $src
 }
 
-function Test-ClientIp([string]$Text) {
-    $ip = $null
-    if (-not [System.Net.IPAddress]::TryParse($Text, [ref]$ip)) { return $false }
-    return $ip.ToString() -ceq $Text
+function Copy-BridgeFile([string]$Name) {
+    [System.IO.File]::Copy((Get-BuiltFile $Name), (Get-RuntimePath ("bin\" + $Name)), $true)
+    Write-Host ("已复制 " + $Name)
 }
 
 function Assert-SiteParams([string[]]$Clients, [string[]]$Accounts) {
@@ -126,12 +93,6 @@ function Assert-SiteParams([string[]]$Clients, [string[]]$Accounts) {
     if ($ListenHost -notmatch '^(\+|\*|[A-Za-z0-9.\-]+)$') { throw "-ListenHost 只能是 +、* 或主机名/IP" }
 }
 
-function Assert-AccountCodes([string[]]$Codes, [string]$Name) {
-    foreach ($item in $Codes) {
-        if ($item -notmatch '^\d{3}$') { throw ($Name + " 必须是 3 位数字账套号：" + $item) }
-    }
-}
-
 function New-ConfigJson([string[]]$Clients, [string[]]$Accounts, [string[]]$Tests) {
     $u8 = Resolve-DriveDir $U8Home "-U8Home"
     $cfg = [ordered]@{
@@ -142,6 +103,7 @@ function New-ConfigJson([string[]]$Clients, [string[]]$Accounts, [string[]]$Test
         allowedClients  = @($Clients)
         u8Home          = $u8
         mobilePush      = [bool]$MobilePush
+        writePermission = "enforce"
     }
     if ($EnableReplicatedWrites) { $cfg["enableReplicatedWrites"] = $true }
     return ($cfg | ConvertTo-Json -Depth 3)
@@ -150,8 +112,16 @@ function New-ConfigJson([string[]]$Clients, [string[]]$Accounts, [string[]]$Test
 function Write-IgnoredParams {
     foreach ($key in $ConfigKeysParams) {
         if ($script:BoundKeys -notcontains $key) { continue }
-        Write-Host ("警告: config.json 已存在，参数 -" + $key + " 未写入；需要时直接编辑 config.json")
+        Write-Warn ("config.json 已存在，参数 -" + $key + " 未写入；需要时直接编辑 config.json")
     }
+}
+
+# 首次安装写进 config.json 的名单，写之前核对。
+function Get-SiteLists {
+    $lists = [pscustomobject]@{ Clients = (Split-List $AllowedClients); Accounts = (Split-List $AllowedAccounts); Tests = (Split-List $TestAccounts) }
+    Assert-SiteParams $lists.Clients $lists.Accounts
+    Assert-AccountCodes $lists.Tests "-TestAccounts"
+    return $lists
 }
 
 function Write-DefaultConfig {
@@ -161,27 +131,17 @@ function Write-DefaultConfig {
         Write-IgnoredParams
         return
     }
-    $clients = Split-List $AllowedClients
-    $accounts = Split-List $AllowedAccounts
-    $tests = Split-List $TestAccounts
-    Assert-SiteParams $clients $accounts
-    Assert-AccountCodes $tests "-TestAccounts"
-    $json = New-ConfigJson $clients $accounts $tests
+    $site = Get-SiteLists
+    $accounts = $site.Accounts
+    $tests = $site.Tests
+    $json = New-ConfigJson $site.Clients $accounts $tests
     $utf8 = New-Object System.Text.UTF8Encoding $false
     [System.IO.File]::WriteAllText($path, $json.Trim() + "`r`n", $utf8)
     Write-Host "已写入 config.json"
-    if ($accounts.Count -eq 0) { Write-Host "警告: allowedAccounts 为空，所有账套的请求都会被拒绝。需要时编辑 config.json 后重跑本脚本" }
+    if ($accounts.Count -eq 0) { Write-Warn "allowedAccounts 为空，所有账套的请求都会被拒绝。需要时编辑 config.json 后重跑本脚本" }
     if ($tests.Count -gt 0 -and -not $EnableReplicatedWrites) {
         Write-Host "提示: 未给 -EnableReplicatedWrites，第二级写入一律 403 feature_disabled；需要时在 config.json 设 enableReplicatedWrites 为 true 后重跑本脚本"
     }
-}
-
-function Remove-TempSecret([string]$Tmp, [string]$Final) {
-    if ([System.IO.File]::Exists($Final)) { return }
-    if (-not [System.IO.File]::Exists($Tmp)) { return }
-    $full = Assert-UnderRuntime $Tmp
-    if (-not $full.EndsWith(".tmp", [System.StringComparison]::OrdinalIgnoreCase)) { return }
-    [System.IO.File]::Delete($full)
 }
 
 function Write-SecretHex {
@@ -190,16 +150,7 @@ function Write-SecretHex {
         Write-Host "secret.hex 已存在，未改内容"
         return
     }
-    $bytes = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
-    $hex = [System.Convert]::ToHexString($bytes).ToLowerInvariant()
-    $tmp = Get-RuntimePath (".secret-" + [guid]::NewGuid().ToString("n") + ".tmp")
-    $utf8 = New-Object System.Text.UTF8Encoding $false
-    try {
-        [System.IO.File]::WriteAllText($tmp, $hex + "`r`n", $utf8)
-        [System.IO.File]::Move($tmp, $final)
-    } finally {
-        Remove-TempSecret $tmp $final
-    }
+    Write-SecretFile $script:RuntimeRoot $final (New-SecretHex)
     Write-Host "已生成 secret.hex"
 }
 
@@ -208,105 +159,6 @@ function Lock-RuntimeFile([string]$Name) {
     if (-not [System.IO.File]::Exists($path)) { return }
     & icacls.exe $path /inheritance:r /grant:r "*S-1-5-18:(F)" "*S-1-5-32-544:(F)"
     if ($LASTEXITCODE -ne 0) { throw "权限设置失败" }
-}
-
-function Read-BridgeConfig {
-    $path = Get-RuntimePath "config.json"
-    return (Get-Content -LiteralPath $path -Encoding UTF8 -Raw | ConvertFrom-Json)
-}
-
-function Get-ListenPrefix($Cfg) {
-    $prefix = [string]$Cfg.listenPrefix
-    if ([string]::IsNullOrWhiteSpace($prefix)) { throw "config.json 缺少 listenPrefix" }
-    return $prefix
-}
-
-function Get-PortFromPrefix([string]$Prefix) {
-    $match = [regex]::Match($Prefix, ":(\d+)/")
-    if (-not $match.Success) { throw "listenPrefix 里没有端口" }
-    return $match.Groups[1].Value
-}
-
-function Get-ClientList($Cfg) {
-    $list = New-Object System.Collections.Generic.List[string]
-    foreach ($item in @($Cfg.allowedClients)) {
-        $text = [string]$item
-        if ([string]::IsNullOrWhiteSpace($text)) { continue }
-        $list.Add($text)
-    }
-    return , $list.ToArray()
-}
-
-function Test-UrlAcl([string]$Prefix) {
-    $text = (& netsh.exe http show urlacl | Out-String)
-    return $text.Contains($Prefix, [System.StringComparison]::Ordinal)
-}
-
-function Add-UrlAcl([string]$Prefix) {
-    if (Test-UrlAcl $Prefix) {
-        Write-Host "urlacl 已存在"
-        return
-    }
-    & netsh.exe http add urlacl $("url=" + $Prefix) "sddl=D:(A;;GX;;;SY)"
-    if ($LASTEXITCODE -ne 0) { throw "urlacl 添加失败" }
-    Write-Host "已添加 urlacl"
-}
-
-# 按规则名（-Name，不是显示名）找。同名规则分组不是 U8Co 时拒绝动它；
-# 旧版本建的规则没有分组，只在同名服务确认是本桥时才当作自己的，删掉后按新分组重建。
-function Get-OwnRule([string]$Name) {
-    $rule = @(Get-NetFirewallRule -Name $Name -ErrorAction SilentlyContinue)
-    if ($rule.Count -eq 0) { return $null }
-    if ($rule[0].Group -eq $FirewallGroup) { return $rule[0] }
-    if ([string]::IsNullOrEmpty($rule[0].Group) -and $script:OwnService) {
-        $rule[0] | Remove-NetFirewallRule
-        Write-Host ("已删除旧版本建的防火墙规则 " + $Name + "（没有分组）")
-        return $null
-    }
-    if ([string]::IsNullOrEmpty($rule[0].Group)) {
-        # 例如服务被手工删过：没法确认这条旧规则是本桥的。此时文件和配置已写好，只差服务注册。
-        throw ("防火墙规则 " + $Name + " 没有分组，而同名服务不存在，无法确认是旧版本本桥建的。确认后手工删除：Remove-NetFirewallRule -Name '" + $Name + "'，再重跑本脚本")
-    }
-    throw ("防火墙规则 " + $Name + " 已存在但分组不是 " + $FirewallGroup + "，不是本脚本建的，拒绝修改")
-}
-
-function Remove-NamedFirewall([string]$Name) {
-    $rule = Get-OwnRule $Name
-    if ($null -eq $rule) { return }
-    $rule | Remove-NetFirewallRule
-    Write-Host ("已删除防火墙规则 " + $Name)
-}
-
-function Update-Firewall($Rule, [string]$Port, [string[]]$Clients) {
-    $Rule | Set-NetFirewallRule -Direction Inbound -Action Allow -Profile Any -Enabled True
-    $Rule | Get-NetFirewallPortFilter | Set-NetFirewallPortFilter -Protocol TCP -LocalPort $Port
-    $Rule | Get-NetFirewallAddressFilter | Set-NetFirewallAddressFilter -RemoteAddress $Clients
-    Write-Host ("防火墙规则已对齐，端口 " + $Port)
-}
-
-function Write-FirewallProfileWarning {
-    foreach ($item in @(Get-NetFirewallProfile)) {
-        if ($item.Enabled) { continue }
-        Write-Host ("警告: 防火墙配置文件已关闭 " + $item.Name + "，规则可能不生效")
-    }
-}
-
-# 规则名就是服务名，分组固定 U8Co。来源为空时不开端口（远程地址为空等于放行所有地址），并删掉旧规则。
-function Ensure-Firewall([string]$Port, [string[]]$Clients) {
-    $name = $ServiceName
-    if ($Clients.Count -eq 0) {
-        Remove-NamedFirewall $name
-        Write-Host "警告: allowedClients 为空，未开放防火墙端口；桥会拒绝所有来源"
-        return
-    }
-    $rule = Get-OwnRule $name
-    if ($null -eq $rule) {
-        New-NetFirewallRule -Name $name -DisplayName $name -Group $FirewallGroup -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -RemoteAddress $Clients -Profile Any | Out-Null
-        Write-Host ("已新建防火墙规则 " + $name + "，端口 " + $Port)
-    } else {
-        Update-Firewall $rule $Port $Clients
-    }
-    Write-FirewallProfileWarning
 }
 
 function Get-BinaryPath {
@@ -321,34 +173,13 @@ function Get-ServiceText {
     }
 }
 
-function New-BridgeService([string]$BinPath) {
-    $text = Get-ServiceText
-    New-Service -Name $ServiceName -BinaryPathName $BinPath -StartupType Automatic -DisplayName $text.Display -Description $text.Description | Out-Null
-}
-
-function Update-BridgeService([string]$BinPath) {
-    $text = Get-ServiceText
-    & sc.exe config $ServiceName binPath= $BinPath start= auto obj= LocalSystem DisplayName= $text.Display
-    if ($LASTEXITCODE -ne 0) { throw "sc config 失败" }
-    & sc.exe description $ServiceName $text.Description
-    if ($LASTEXITCODE -ne 0) { throw "sc description 失败" }
-}
-
-# 前两次失败 60 秒后重启，一天内第三次起不再拉起（防止反复崩溃）。「登录状态不是 0」自愈的第二步要求第一条是重启（WedgedRestart.FailureMode）。
-function Set-BridgeFailure {
-    & sc.exe failure $ServiceName reset= 86400 actions= "restart/60000/restart/60000//"
-    if ($LASTEXITCODE -ne 0) { throw "sc failure 失败" }
-}
-
 function Install-BridgeService {
-    $binPath = Get-BinaryPath
+    $text = Get-ServiceText
     # 再核对一次：前面各步之间服务可能被别人登记或改过。
-    if (-not (Assert-BridgeService $ServiceName)) {
-        New-BridgeService $binPath
-    } else {
-        Update-BridgeService $binPath
-    }
-    Set-BridgeFailure
+    $exists = Assert-BridgeService $ServiceName
+    Set-ServiceEntry $ServiceName (Get-BinaryPath) "LocalSystem" $text $exists
+    # 「登录状态不是 0」自愈的第二步要求第一条是重启（WedgedRestart.FailureMode）。
+    Set-ServiceFailure $ServiceName
     Write-Host ("服务 " + $ServiceName + " 已登记")
 }
 
@@ -358,38 +189,6 @@ function Invoke-CheckConfig {
     if ($LASTEXITCODE -ne 0) { throw "配置检查失败" }
 }
 
-function Start-BridgeService {
-    $svc = Get-Service -Name $ServiceName
-    if ($svc.Status -ne "Running") { Start-Service -Name $ServiceName }
-    (Get-Service -Name $ServiceName).WaitForStatus("Running", (New-TimeSpan -Seconds 20))
-    Write-Host "服务已运行"
-}
-
-function Test-HealthOnce([string]$Url) {
-    $resp = Invoke-WebRequest -UseBasicParsing -NoProxy -Uri $Url -TimeoutSec 5
-    if ($resp.StatusCode -ne 200) { return $false }
-    return $resp.Content.Contains('"ok":true', [System.StringComparison]::Ordinal)
-}
-
-function Test-Health([string]$Prefix) {
-    $url = $Prefix.Replace("://+", "://127.0.0.1").Replace("://*", "://127.0.0.1")
-    if (-not $url.EndsWith("/")) { $url = $url + "/" }
-    $url = $url + "v1/health"
-    $i = 0
-    while ($i -lt 10) {
-        try {
-            if (Test-HealthOnce $url) {
-                Write-Host "健康检查通过"
-                return
-            }
-        } catch {
-            Start-Sleep -Seconds 1
-        }
-        $i = $i + 1
-    }
-    throw "健康检查失败"
-}
-
 # COM 签名自检：只读注册表和类型库，核对桥调用的 U8 组件成员签名。结果只打印，不影响安装结果。
 function Invoke-SignatureCheck {
     $exe = Get-RuntimePath "bin\u8co-bridge.exe"
@@ -397,62 +196,80 @@ function Invoke-SignatureCheck {
         $text = (& $exe --check-signatures | Out-String)
         $report = $text | ConvertFrom-Json
         Write-Host ("签名自检: " + [string]$report.summary)
+        $script:Result["signature"] = [string]$report.summary
         if ($null -eq $report.features) { return }
         foreach ($prop in $report.features.PSObject.Properties) {
             if ($prop.Value.status -eq "ok") { continue }
             Write-Host ("  " + $prop.Name + ": " + [string]$prop.Value.status)
         }
     } catch {
-        Write-Host ("警告: 签名自检没有完成：" + $_.Exception.Message)
+        Write-Warn ("签名自检没有完成：" + $_.Exception.Message)
     }
 }
 
-function Open-InstallLog {
-    $dir = Assert-UnderStaging (Join-Path $here "results")
-    [void][System.IO.Directory]::CreateDirectory($dir)
-    $log = Assert-UnderStaging (Join-Path $dir ("u8co-install-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".log"))
-    Start-Transcript -LiteralPath $log | Out-Null
+# -ValidateOnly：同名服务、编译好的程序、首次安装的站点参数或现有配置。
+function Test-InstallParams {
+    [void](Assert-BridgeService $ServiceName)
+    foreach ($name in $BridgeFiles) { [void](Get-BuiltFile $name) }
+    if (-not [System.IO.File]::Exists((Get-RuntimePath "config.json"))) {
+        [void](Get-SiteLists)
+        return
+    }
+    Write-IgnoredParams
+    [void](Get-ListenPrefix (Read-BridgeConfig $script:RuntimeRoot))
 }
 
 function Install-Bridge {
     Write-Rollback
     # 停、改、删服务之前，先确认同名服务（若已存在）就是这个运行目录的桥。
-    $script:OwnService = Assert-BridgeService $ServiceName
-    Stop-BridgeIfRunning
+    $ownService = Assert-BridgeService $ServiceName
+    $programs = @()
+    if ($ownService) { $programs = @(Save-FileState $script:RuntimeRoot @($BridgeFiles | ForEach-Object { "bin\" + $_ })) }
+    $wasRunning = Stop-ServiceIfRunning $ServiceName 30
+    if ($wasRunning) { Write-Host "已停止服务以便更新程序" }
+    try {
+        Update-Bridge $ownService
+    } catch {
+        $problem = $_
+        if ($wasRunning) { Restore-Bridge $programs }
+        throw $problem
+    }
+}
+
+# 更新没有成功：换回原来的程序并重新启动，不让原来能用的桥停着。
+function Restore-Bridge($Programs) {
+    try {
+        [void](Stop-ServiceIfRunning $ServiceName 30)
+        Restore-FileState $Programs
+        Start-ServiceAndWait $ServiceName 20
+        Write-Host "已换回原来的程序并重新启动"
+    } catch {
+        Write-Warn ("换回原来的程序没有成功：" + $_.Exception.Message)
+    }
+}
+
+function Update-Bridge([bool]$Own) {
     Ensure-Layout
-    Copy-BridgeFile "u8co-bridge.exe"
-    Copy-BridgeFile "u8co-bridge.exe.config"
+    foreach ($name in $BridgeFiles) { Copy-BridgeFile $name }
     Write-DefaultConfig
     Write-SecretHex
     foreach ($name in @("config.json", "secret.hex", "sql.json")) { Lock-RuntimeFile $name }
     Set-RootOwner
-    $cfg = Read-BridgeConfig
+    $cfg = Read-BridgeConfig $script:RuntimeRoot
     $prefix = Get-ListenPrefix $cfg
     Invoke-CheckConfig
     Add-UrlAcl $prefix
     $clients = Get-ClientList $cfg
-    Ensure-Firewall (Get-PortFromPrefix $prefix) $clients
+    Sync-Firewall $ServiceName (Get-PortFromPrefix $prefix) $clients $Own
     Install-BridgeService
-    Start-BridgeService
-    Test-Health $prefix
+    Start-ServiceAndWait $ServiceName 20
+    Wait-BridgeHealth $prefix
     Invoke-SignatureCheck
+    $script:Result["listen_prefix"] = $prefix
+    $script:Result["clients"] = @($clients)
     Write-Host ("完成。运行目录 " + $RuntimeDir + "，服务 " + $ServiceName + "，防火墙来源 " + ($clients -join ","))
 }
 
-if (-not (Test-Elevated)) {
-    Write-Host "请以管理员身份运行。"
-    exit 1
-}
-Assert-Pwsh64
-Assert-ServiceName
-Open-InstallLog
-$failed = $false
-try {
-    Install-Bridge
-} catch {
-    Write-Host ("错误: " + $_.Exception.Message)
-    $failed = $true
-} finally {
-    Stop-Transcript | Out-Null
-}
-if ($failed) { exit 1 }
+if ($ValidateOnly) { Invoke-LoggedScript $ServiceName "" { Test-InstallParams } $Json }
+else { Invoke-LoggedScript $ServiceName "u8co-install-" { Install-Bridge } $Json }
+exit $script:ExitCode

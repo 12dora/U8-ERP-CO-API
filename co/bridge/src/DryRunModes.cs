@@ -151,6 +151,7 @@ namespace U8Co
             "stock_check create update delete verify",
             "scrap_record create update delete verify",
             "scrap_disposal create update delete verify",
+            "limit_issue create update delete verify",
             // 货位调整单：USERPCO 在请求连接的事务里，同形态转换单。
             "position_adjust create update delete verify",
             // 生产订单参照销售订单生成（MoGen）：U8 生产订单生成组件按行自己提交，闸门查完停；关闭 / 打开由 VoucherCloseSpec 派生为 rollback。

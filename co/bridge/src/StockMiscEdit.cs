@@ -22,12 +22,17 @@ namespace U8Co
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
+            StockLimit.Permit(ctx, kind, id);
             if (StockMsg.Col(before, kind.VerifierColumn).Length > 0)
             {
                 throw new BridgeException(409, "state_mismatch", "单据已审核");
             }
             StockMisc.RefuseEdit(kind, before);
             MaterialApp.RefuseMoUpdate(kind, before);
+            if (StockLimit.Handles(kind))
+            {
+                StockLimit.RefuseUpdate(before, head, lines);
+            }
             StockCo.Gate(ctx.Conn, kind, before);
             return MiscSave(ctx, kind, id, head ?? new Dictionary<string, object>(), lines ?? new object[0]);
         }
@@ -61,6 +66,7 @@ namespace U8Co
                 StockAt at = StockCall.AtFor("Update", args, refs, null);
                 PositionAdjustEdit.Guard(ctx, kind, id, loaded, at);
                 job.Lots.Fill(job.DomH, job.DomB);
+                StockLimit.GuardSaved(ctx, kind, at, delegate { return id; });
                 StockCall.RunAt(ctx, co, at);
                 return AfterSaved(ctx, kind, id, loaded.Head);
             }
@@ -87,7 +93,9 @@ namespace U8Co
                 List<string> headNames = DomRows.Schema(job.DomH);
                 RefuseCheckWhChange(job.Kind, heads[0], job.Head);
                 StockDom.SetCell(job.DomH, heads[0], "editprop", "M", headNames);
+                Dictionary<string, string> project = StockLimit.ProjectCells(job.Project, job.Kind, job.Head, heads[0]);
                 StockDom.WriteAll(job.DomH, heads[0], job.Kind, true, job.Head, headNames);
+                StockProject.Put(job.DomH, heads[0], project, headNames);
                 rows = DomRows.RowsOf(job.DomB);
                 List<string> bodyNames = DomRows.Schema(job.DomB);
                 List<EditOp> ops = Parse(rows, job.Lines, LineCol(job.Kind));
@@ -156,7 +164,7 @@ namespace U8Co
             string qtyLow = StockDom.MiscQty(run.Kind).ToLowerInvariant();
             if (Sent(op.Fields, qtyLow))
             {
-                StockDom.MiscQtyOk(Text(op.Fields, qtyLow), run.Kind.StType == "18");
+                StockDom.MiscLineQty(run.Kind, Text(op.Fields, qtyLow));
             }
             run.Before = StockUnits.Before(op.Target);
             StockDom.SetCell(run.Dom, op.Target, "editprop", "M", run.Schema);
@@ -216,8 +224,8 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "表体行缺少存货");
             }
-            StockDom.MiscQtyOk(Text(op.Fields, StockDom.MiscQty(run.Kind).ToLowerInvariant()), run.Kind.StType == "18");
-            if (StockMisc.Assem(run.Kind.StType) && Text(op.Fields, "cwhcode").Length == 0)
+            StockDom.MiscLineQty(run.Kind, Text(op.Fields, StockDom.MiscQty(run.Kind).ToLowerInvariant()));
+            if (StockDom.LineWh(run.Kind) && Text(op.Fields, "cwhcode").Length == 0)
             {
                 throw new BridgeException(400, "bad_request", run.Kind.Title + "每行都要有仓库 cwhcode");
             }

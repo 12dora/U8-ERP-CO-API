@@ -9,7 +9,7 @@ using System.Web.Script.Serialization;
 
 namespace U8Co
 {
-    internal sealed class BridgeConfig
+    internal sealed partial class BridgeConfig
     {
         public string ListenPrefix;
         public string U8Server;
@@ -31,6 +31,8 @@ namespace U8Co
         public string[] PermEvaluateOperators = new string[0];
         // 写入操作的权限自检（perm/check_operations，不要操作员口令）是否开放。缺省 false，一律 403 feature_disabled。
         public bool PermCheckOperations;
+        // 写入前按操作员的 U8 功能权限检查（WritePermGate）：off / log / enforce，缺省 off。
+        public string WritePermission = WritePermGate.Off;
         public string AuditLog;
         // 审计日志按日文件保留天数（0 不清理）。
         public int AuditLogRetentionDays = 30;
@@ -131,7 +133,7 @@ namespace U8Co
             // 只读账套的例外写入
             "readOnlyExceptions",
             // 权限评估的调用操作员
-            "permEvaluateOperators", PermCheckOps.ConfigKey,
+            "permEvaluateOperators", PermCheckOps.ConfigKey, WritePermGate.ConfigKey,
             // 存货核算脚本超时
             "iaCommandSeconds",
             // 写入策略文件
@@ -170,6 +172,22 @@ namespace U8Co
             // 读之前核对运行目录的每一级上级（见 Paths.CheckAncestors）。
             Paths.CheckAncestors();
             Dictionary<string, object> map = ReadObject(Paths.ConfigFile);
+            BridgeConfig cfg = Parse(map);
+            FileAcl.RefuseExtraReaders(Paths.SecretFile);
+            cfg.Secret = ReadSecret(Paths.SecretFile);
+            cfg.MacKey = Crypto.MacKey(cfg.Secret);
+            cfg.EncKey = Crypto.EncKey(cfg.Secret);
+            if (File.Exists(Paths.SqlFile))
+            {
+                FileAcl.RefuseExtraReaders(Paths.SqlFile);
+            }
+            LoadSql(cfg);
+            return cfg;
+        }
+
+        // config.json 的全部解析与校验（不读 secret.hex、sql.json）。--set-access 写文件前也走这里。
+        internal static BridgeConfig Parse(Dictionary<string, object> map)
+        {
             CheckKeys(map);
             BridgeConfig cfg = new BridgeConfig();
             LoadSite(cfg, map);
@@ -191,15 +209,6 @@ namespace U8Co
             AuditLogRetention.Load(cfg, map);
             AuditLogCompression.Load(cfg, map);
             CompatRules.Load(cfg, map);
-            FileAcl.RefuseExtraReaders(Paths.SecretFile);
-            cfg.Secret = ReadSecret(Paths.SecretFile);
-            cfg.MacKey = Crypto.MacKey(cfg.Secret);
-            cfg.EncKey = Crypto.EncKey(cfg.Secret);
-            if (File.Exists(Paths.SqlFile))
-            {
-                FileAcl.RefuseExtraReaders(Paths.SqlFile);
-            }
-            LoadSql(cfg);
             cfg.AccountOps = AccountOpsConfig.Load(cfg, map);
             return cfg;
         }
@@ -287,6 +296,11 @@ namespace U8Co
             cfg.LicenseLeases = ConfigRules.OptionalBool(map, "licenseLeases", LicenseHooks.Available());
         }
 
+        internal static bool KnownKey(string key)
+        {
+            return Listed(ConfigKeys, key);
+        }
+
         // config.json 的未知键启动前就拒绝。
         public static void CheckKeys(Dictionary<string, object> map)
         {
@@ -305,93 +319,6 @@ namespace U8Co
                 throw new InvalidOperationException(key + " 必须是 " + min + " 到 " + max + " 的整数");
             }
             return (int)raw;
-        }
-
-        static void LoadSql(BridgeConfig cfg)
-        {
-            if (!File.Exists(Paths.SqlFile))
-            {
-                return;
-            }
-            Dictionary<string, object> map = ReadObject(Paths.SqlFile);
-            RejectUnknown(map, SqlKeys, "sql.json");
-            cfg.SqlUser = NeedString(map, "user");
-            cfg.SqlPassword = NeedString(map, "password");
-            // 拒绝 sa，避免误把特权登录写进配置。
-            if (string.Equals(cfg.SqlUser, "sa", StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidOperationException("sql.json 禁止使用 sa");
-            }
-            if (cfg.SqlUser.IndexOf(';') >= 0 || cfg.SqlPassword.IndexOf(';') >= 0)
-            {
-                throw new InvalidOperationException("sql.json 的用户或口令含分号");
-            }
-        }
-
-        static byte[] ReadSecret(string path)
-        {
-            if (!File.Exists(path))
-            {
-                throw new InvalidOperationException("缺少 secret.hex");
-            }
-            string text = File.ReadAllText(path, Encoding.UTF8).Trim();
-            if (text.Length > 0 && text[0] == '\uFEFF')
-            {
-                text = text.Substring(1).Trim();
-            }
-            byte[] raw = Crypto.ParseHexLower(text);
-            if (raw == null || raw.Length != 32)
-            {
-                throw new InvalidOperationException("secret.hex 必须是 64 位小写十六进制");
-            }
-            return raw;
-        }
-
-        static Dictionary<string, object> ReadObject(string path)
-        {
-            if (!File.Exists(path))
-            {
-                throw new InvalidOperationException("缺少 " + path);
-            }
-            string text = File.ReadAllText(path, Encoding.UTF8);
-            object obj;
-            try
-            {
-                obj = new JavaScriptSerializer().DeserializeObject(text);
-            }
-            catch (ArgumentException ex)
-            {
-                throw new InvalidOperationException(Path.GetFileName(path) + " 不是有效的 JSON：" + ex.Message);
-            }
-            Dictionary<string, object> map = obj as Dictionary<string, object>;
-            if (map == null)
-            {
-                throw new InvalidOperationException(Path.GetFileName(path) + " 必须是 JSON 对象");
-            }
-            return map;
-        }
-
-        static void RejectUnknown(Dictionary<string, object> map, string[] known, string file)
-        {
-            foreach (string key in map.Keys)
-            {
-                if (!Listed(known, key))
-                {
-                    throw new InvalidOperationException(file + " 含未知字段 " + key);
-                }
-            }
-        }
-
-        static bool Listed(string[] known, string key)
-        {
-            for (int i = 0; i < known.Length; i++)
-            {
-                if (known[i] == key)
-                {
-                    return true;
-                }
-            }
-            return false;
         }
 
         static string NeedString(Dictionary<string, object> map, string key)

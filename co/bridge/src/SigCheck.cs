@@ -161,6 +161,18 @@ namespace U8Co
                 Console.Error.WriteLine("必须使用 32 位进程");
                 return 1;
             }
+            Dictionary<string, object> report = RunReport();
+            Console.WriteLine(SigReport.AsciiJson(report));
+            if (strict && (string)report["summary"] != "ok")
+            {
+                return 2;
+            }
+            return 0;
+        }
+
+        // 在后台 STA 线程上核对一遍；出错或超时时只有 summary=unknown 和 error。
+        internal static Dictionary<string, object> RunReport()
+        {
             CliRun run = new CliRun();
             Thread t = new Thread(run.Execute);
             t.IsBackground = true;
@@ -173,12 +185,7 @@ namespace U8Co
                 report["summary"] = "unknown";
                 report["error"] = run.Error ?? "自检超时";
             }
-            Console.WriteLine(SigReport.AsciiJson(report));
-            if (strict && (string)report["summary"] != "ok")
-            {
-                return 2;
-            }
-            return 0;
+            return report;
         }
 
         sealed class CliRun

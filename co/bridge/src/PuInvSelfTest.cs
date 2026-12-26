@@ -20,6 +20,25 @@ namespace U8Co
             CheckArrivalRequest();
             CheckFree();
             CheckTable();
+            CheckStarted();
+        }
+
+        static void CheckStarted()
+        {
+            PuInv.RequireStarted("2024-01-01");
+            string[] blank = new string[] { null, "" };
+            for (int i = 0; i < blank.Length; i++)
+            {
+                try
+                {
+                    PuInv.RequireStarted(blank[i]);
+                    Expect("not started", false);
+                }
+                catch (BridgeException ex)
+                {
+                    Expect("not started", ex.Status == 409 && ex.Message.Contains("未启用采购管理"));
+                }
+            }
         }
 
         static void CheckDefineKeys()

@@ -81,11 +81,7 @@ namespace U8Co
         static string Exact(ArcColDef def, string text, string path)
         {
             string t = text.Trim();
-            decimal v;
-            if (!decimal.TryParse(t, Plain, CultureInfo.InvariantCulture, out v))
-            {
-                throw ArcReq.Bad(path + " 必须是数字", path);
-            }
+            decimal v = Held(t, path);
             bool whole = def.Col.Kind == ArcCusCol.KInt;
             int scale = whole ? 0 : def.Type.EndsWith("money", StringComparison.Ordinal) ? 4 : def.Scale;
             int places = t.IndexOf('.') < 0 ? 0 : ArcCusValue.Fraction(t.TrimEnd('0'));
@@ -99,6 +95,46 @@ namespace U8Co
                 throw ArcReq.Bad(path + " 超出列类型 " + def.Type + " 的取值范围", path);
             }
             return (v == 0m ? 0m : v).ToString(PlainFormat, CultureInfo.InvariantCulture);
+        }
+
+        // 写入值经 C# decimal 传给 U8；表示不下的数（超出范围或会被舍入）拒绝。
+        static decimal Held(string text, string path)
+        {
+            string written = Canon(text);
+            if (written == null)
+            {
+                throw ArcReq.Bad(path + " 必须是数字", path);
+            }
+            decimal v;
+            if (!decimal.TryParse(written, Plain, CultureInfo.InvariantCulture, out v)
+                || v.ToString(PlainFormat, CultureInfo.InvariantCulture) != written)
+            {
+                throw ArcReq.Bad(path + " 超出可精确写入的精度：小数最多 28 位，去掉小数点后的整数不超过 79228162514264337593543950335", path);
+            }
+            return v;
+        }
+
+        // 去掉正号、整数前导零和小数末尾零后的写法；不是不带指数的十进制数返回 null。
+        static string Canon(string text)
+        {
+            bool negative = text.StartsWith("-", StringComparison.Ordinal);
+            bool signed = negative || text.StartsWith("+", StringComparison.Ordinal);
+            string[] parts = text.Substring(signed ? 1 : 0).Split('.');
+            if (!Digits(parts))
+            {
+                return null;
+            }
+            string whole = parts[0].TrimStart('0');
+            string fraction = parts.Length == 2 ? parts[1].TrimEnd('0') : "";
+            string number = (whole.Length == 0 ? "0" : whole) + (fraction.Length == 0 ? "" : "." + fraction);
+            return negative && number != "0" ? "-" + number : number;
+        }
+
+        // 整数和小数两段：至少有一位数字，没有别的字符。
+        static bool Digits(string[] parts)
+        {
+            string digits = string.Concat(parts);
+            return parts.Length <= 2 && digits.Length > 0 && digits.Trim("0123456789".ToCharArray()).Length == 0;
         }
 
         static bool InRange(ArcColDef def, decimal v)

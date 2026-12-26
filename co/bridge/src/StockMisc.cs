@@ -4,7 +4,7 @@ using System.Text;
 
 namespace U8Co
 {
-    // 形态转换单（15）、组装单（13）、拆卸单（14）、调拨申请单（62）、盘点单（18）、不合格品记录单（45）和处理单（46）的写路由分派和共用闸门。Dispatch.Handle 先问这里，
+    // 形态转换单（15）、组装单（13）、拆卸单（14）、调拨申请单（62）、盘点单（18）、不合格品记录单（45）和处理单（46）、限额领料单（39）的写路由分派和共用闸门。Dispatch.Handle 先问这里，
     // 返回 null 再走原来的路由表。读取仍走 VoucherRead → StockCo.Load，这里只在读取前挡住 AssemVouch 里别的单据类型。
     // 登录前的闸门（Creatable / Deletable / Updatable、字段拦截）照常在 Requests 里做。
     internal static class StockMisc
@@ -22,7 +22,7 @@ namespace U8Co
                 return false;
             }
             string st = kind.StType;
-            return Assem(st) || st == "62" || st == "18" || st == MaterialApp.StType || StockScrap.Is(st);
+            return Assem(st) || st == "62" || st == "18" || st == MaterialApp.StType || StockScrap.Is(st) || st == StockLimit.St;
         }
 
         // AssemVouch 里的三种单据：形态转换 15、组装 13、拆卸 14（按 cVouchType 区分）。
@@ -69,6 +69,11 @@ namespace U8Co
         static ApiResult Route(WorkContext ctx, VoucherKind kind, string path)
         {
             WorkItem item = ctx.Item;
+            ApiResult limit = StockLimit.Handles(kind) ? StockCo.LimitRoute(ctx, kind, path) : null;
+            if (limit != null)
+            {
+                return limit;
+            }
             switch (path)
             {
                 case V + "load":
@@ -136,6 +141,10 @@ namespace U8Co
 
         static string HeadSql(VoucherKind kind)
         {
+            if (StockLimit.Handles(kind))
+            {
+                return StockLimit.HeadSql();
+            }
             string sql = "select " + kind.CodeColumn + ", " + kind.VerifierColumn + ", " + kind.VerifyDateColumn
                 + ", iswfcontrolled, csource";
             if (SharesTable(kind.StType))
@@ -171,6 +180,11 @@ namespace U8Co
         // 其他两类没有下游闸门（生成的 08/09 另查）。
         internal static void RefuseEdit(VoucherKind kind, Dictionary<string, object> head)
         {
+            if (StockLimit.Handles(kind))
+            {
+                StockLimit.RefuseClosed(head);
+                return;
+            }
             if (kind.StType != "62" && !MaterialApp.Handles(kind))
             {
                 return;
@@ -252,7 +266,9 @@ namespace U8Co
             new StockMaker("13", "组装单", Both, "组装%", "组装%"),
             new StockMaker("14", "拆卸单", Both, "拆卸%", "拆卸%"),
             new StockMaker("18", "盘点单", Both, "%盘点%", "%盘盈%", "%盘亏%"),
-            new StockMaker(StockScrap.RecordSt, StockScrap.RecordTitle, new string[] { OutName }, "不合格品%", "不合格品%")
+            new StockMaker(StockScrap.RecordSt, StockScrap.RecordTitle, new string[] { OutName }, "不合格品%", "不合格品%"),
+            // 分单生成材料出库单（不是审核）；MadeBy 只认其他出入库单，材料出库单的闸门由 U8 自己给。
+            new StockMaker(StockLimit.St, StockLimit.Title, new string[] { "material_out" }, StockLimit.Source)
         };
 
         static StockMaker MakerOf(string st)
@@ -356,6 +372,10 @@ namespace U8Co
             {
                 return (string[])MaterialApp.RequiredHead.Clone();
             }
+            if (StockLimit.Handles(kind))
+            {
+                return (string[])StockLimit.RequiredHead.Clone();
+            }
             if (StockScrap.Is(kind.StType))
             {
                 return new string[] { "coutwhcode" };
@@ -376,6 +396,10 @@ namespace U8Co
             if (MaterialApp.Handles(kind))
             {
                 return (string[])MaterialApp.RequiredLine.Clone();
+            }
+            if (StockLimit.Handles(kind))
+            {
+                return (string[])StockLimit.RequiredLine.Clone();
             }
             return new string[] { "cinvcode", StockScrap.Is(kind.StType) ? "iquantity" : "icvcquantity" };
         }

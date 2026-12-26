@@ -48,7 +48,7 @@ namespace U8Co
             }
             catch (Exception ex)
             {
-                BridgeException lost = wrote > 0 ? Lost(ctx, ex) : null;
+                BridgeException lost = wrote > 0 ? StockCall.Lost(conn, ctx.Item, ex) : null;
                 CoRows.CatchTran(conn, ctx.Item, open && lost == null);
                 if (lost != null)
                 {
@@ -64,22 +64,10 @@ namespace U8Co
             if (StockCall.TranGone(ctx.Conn))
             {
                 CoRows.Note(ctx.Item, step + "之后事务已不在");
-                IdemMark.SelfCommitted(ctx.Conn);
+                IdemMark.ClaimLost(ctx.Conn);
                 throw new BridgeException(504, "outcome_unknown", "U8 在" + step + "里自行结束了事务，前面的步骤可能已提交，需要人工核对");
             }
             return wrote + 1;
-        }
-
-        // 已有一步写过而后面一步失败：事务已不在时改报 504（已是 504 或台账提交中止的照抛）；事务还在返回 null，照常回滚。
-        static BridgeException Lost(WorkContext ctx, Exception ex)
-        {
-            BridgeException lost = StockCall.LostOf(ex, StockCall.TranGone(ctx.Conn));
-            if (lost != null)
-            {
-                CoRows.Note(ctx.Item, "失败时事务已不在：" + ex.Message);
-                IdemMark.SelfCommitted(ctx.Conn);
-            }
-            return lost;
         }
 
         // raise：只做加数量的行；否则只做减数量的行。等于现数量的行不做。在事务里按当时的发货数量分。

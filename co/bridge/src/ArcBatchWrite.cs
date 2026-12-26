@@ -8,7 +8,7 @@ namespace U8Co
 {
     // 批次档案修改：与 U8「批次档案」界面走同一组件 U8SrvTrans.IClsCommon（InitNew → Modify，按 cBatchPropertyGUID 定位），
     // 修改记录（AA_BatchProperty_Log）由组件按账套的日志设置写。组件自己提交：调用前查完，调用后在新连接上回读核对十个属性。
-    // 报文带当前行的非空属性打底，读当前行到组件写入之间别处的改动可能被旧值覆盖（组件用自己的连接，桥的行锁罩不住它）。
+    // 报文只带 cBatchPropertyGUID 和请求的属性，组件不改没发的列（实测）。
     // 可写字段是文本批次属性（cBatchProperty6..9）：组件对数值、日期列回成功但不写入，这两类在字段解析时拒绝（ArcKind.Block）。
     // 只限存货启用了的属性（Inventory_Sub.bBatchPropertyN），长度、必输和合法性检查按自定义项设置
     //（UserDef_Base 类别「批次属性」）。空串清空。
@@ -17,6 +17,7 @@ namespace U8Co
         internal const string Prefix = "cBatchProperty";
         internal const int Count = 10;
         const string Table = "aa_batchproperty";
+        const string KeyColumn = "cbatchpropertyguid";
         const string UserDefClass = "批次属性";
         const string Source = "sys.columns c WHERE c.object_id = OBJECT_ID(N'dbo.AA_BatchProperty', N'U')"
             + " AND c.name LIKE N'cBatchProperty%'";
@@ -58,7 +59,6 @@ namespace U8Co
             }
             object conn = ctx.Conn;
             List<ArcProjectCell> cells = Cells(conn, req, parts[0]);
-            // 当前行紧挨着组件调用读，缩短打底的旧值覆盖别处改动的时间。
             Dictionary<string, object> row = Current(conn, parts);
             ArcDryRun.Stop(ctx, req.Kind.Name, req.Code, req.Op, "U8SrvTrans.IClsCommon.Modify");
             string refusal = Modify(ctx, req.Code, Xml(row, cells));
@@ -66,7 +66,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "u8_rejected", refusal.Length > 0 ? ArcXml.Short(refusal) : "U8 拒绝修改批次档案");
             }
-            string wrong = Verify(ctx, req, parts, row, cells);
+            string wrong = Verify(ctx, req, parts, cells);
             if (wrong == null)
             {
                 return ApiResult.Ok(ArcRead.Head(req));
@@ -142,28 +142,14 @@ namespace U8Co
             return columns;
         }
 
-        // 当前行打底（键列和非空的批次属性；空的自由项不发，免得被改写），调用方的值覆盖。标签一律小写。
+        // 报文只带行标识和请求的属性：组件只改发来的列。标签一律小写。
         internal static string Xml(Dictionary<string, object> row, List<ArcProjectCell> cells)
         {
-            ArcBag bag = new ArcBag();
-            foreach (KeyValuePair<string, object> pair in row)
-            {
-                string name = pair.Key.ToLowerInvariant();
-                string value = ArcRead.Cell(row, pair.Key);
-                if (name != "pubufts" && !string.IsNullOrEmpty(value))
-                {
-                    bag.Put(name, value);
-                }
-            }
+            StringBuilder xml = new StringBuilder("<data><").Append(Table).Append('>');
+            ArcXml.Tag(xml, KeyColumn, CoRows.Col(row, KeyColumn));
             for (int i = 0; i < cells.Count; i++)
             {
-                bag.Put(cells[i].Def.Col.Column.ToLowerInvariant(), cells[i].Value ?? "");
-            }
-            StringBuilder xml = new StringBuilder("<data><").Append(Table).Append('>');
-            IList<string> tags = bag.Tags;
-            for (int i = 0; i < tags.Count; i++)
-            {
-                ArcXml.Tag(xml, tags[i], bag.Get(tags[i]));
+                ArcXml.Tag(xml, cells[i].Def.Col.Column.ToLowerInvariant(), cells[i].Value ?? "");
             }
             return xml.Append("</").Append(Table).Append("></data>").ToString();
         }
@@ -217,15 +203,15 @@ namespace U8Co
             }
         }
 
-        // 新连接上回读；返回与预期不一致的列名，全部一致返回 null。
-        static string Verify(WorkContext ctx, ArcReq req, string[] parts, Dictionary<string, object> before, List<ArcProjectCell> cells)
+        // 新连接上回读；返回与写入值不一致的列名，全部一致返回 null。
+        static string Verify(WorkContext ctx, ArcReq req, string[] parts, List<ArcProjectCell> cells)
         {
             object conn = null;
             try
             {
                 conn = ctx.OpenFresh();
                 CoTrans.LockWait(conn);
-                return Differs(before, cells, Current(conn, parts));
+                return Differs(cells, Current(conn, parts));
             }
             catch (Exception ex)
             {
@@ -238,19 +224,13 @@ namespace U8Co
             }
         }
 
-        // 十个属性逐个比对：写的列应为写入值，其余应与写入前相同。
-        internal static string Differs(Dictionary<string, object> before, List<ArcProjectCell> cells, Dictionary<string, object> after)
+        // 只核对请求写的列；其余列组件不写，别处的改动不算不一致。
+        internal static string Differs(List<ArcProjectCell> cells, Dictionary<string, object> after)
         {
-            for (int i = 1; i <= Count; i++)
+            for (int i = 0; i < cells.Count; i++)
             {
-                string column = Prefix + i.ToString(CultureInfo.InvariantCulture);
-                ArcProjectCell cell = cells.Find(delegate(ArcProjectCell c)
-                {
-                    return string.Equals(c.Def.Col.Column, column, StringComparison.OrdinalIgnoreCase);
-                });
-                string got = ArcRead.Cell(after, column) ?? "";
-                bool same = cell == null ? got == (ArcRead.Cell(before, column) ?? "") : ArcColType.Same(cell.Def, got, cell.Value);
-                if (!same)
+                string column = cells[i].Def.Col.Column;
+                if (!ArcColType.Same(cells[i].Def, ArcRead.Cell(after, column) ?? "", cells[i].Value))
                 {
                     return column;
                 }

@@ -19,7 +19,8 @@ namespace U8Co
     // 生产日期、失效日期、保质期及单位、有效期各列：请求给了生产日期或失效日期时按它在结存里挑；有多条记录日期不同而没指明时 409；
     // 结存记录带日期但没有请求的那组时 409（出库单上写别的日期，U8 会把结存记录的日期改掉）；
     // 结存里没有记录或记录不带日期时按请求原样写，缺生产日期或失效日期 400。修改时哪些行要重新带见 StockLotEdit。
-    // 入库方向日期由请求给（StockInvSwap.CheckLot），保质期和单位缺省取存货档案，只用 StockDom.PurShelfDefaults。
+    // 入库方向日期由请求给（StockInvSwap.CheckLot），保质期和单位缺省取存货档案（StockDom.ShelfDefaults；期初结存新增走
+    // EAI 导入，见 StockOpeningEai.ShelfDefaults）。
     internal static class StockLotDates
     {
         // 调拨单、货位调整单上失效日期列叫 dDisDate，其余单据叫 dVDate。
@@ -28,6 +29,9 @@ namespace U8Co
         static readonly string[] ExpiryCols = new string[] { "cExpirationdate", "dExpirationdate" };
         // 发货单上生产日期列叫 dMDate，其余单据叫 dMadeDate。
         const string ShipMade = "dMDate";
+
+        // 蓝字来源（采购订单、到货单）生成入库行时请求可给的批次列：仓库收货时录入。
+        static readonly string[] ReceivedCols = new string[] { "dmadedate", "dvdate", "imassdate", "cmassunit" };
 
         // 结存记录依次是 c0..c6，单据行上的列名同序。
         static readonly string[] DocCols = new string[]
@@ -53,6 +57,37 @@ namespace U8Co
             return (string[])DocCols.Clone();
         }
 
+        internal static string[] ReceivedColumns()
+        {
+            return (string[])ReceivedCols.Clone();
+        }
+
+        internal static bool ReceivedKey(string low)
+        {
+            return Array.IndexOf(ReceivedCols, low) >= 0;
+        }
+
+        // 蓝字来源生成的入库行（行上已带来源行的列）：请求给了的用请求的，保质期和单位仍缺时取存货档案。
+        // 请求给了生产或失效日期时，来源行算出的有效期列一起清掉。
+        internal static void Received(object conn, object dom, object row, List<string> schema, Dictionary<string, object> fields)
+        {
+            bool dated = false;
+            for (int i = 0; i < ReceivedCols.Length; i++)
+            {
+                string value = CoRows.Col(fields, ReceivedCols[i]);
+                if (value.Length > 0)
+                {
+                    Put(dom, row, schema, ReceivedCols[i], value);
+                    dated = dated || StatedKey(ReceivedCols[i]);
+                }
+            }
+            for (int i = 0; dated && i < ExpiryCols.Length; i++)
+            {
+                Put(dom, row, schema, ExpiryCols[i], null);
+            }
+            StockDom.PurShelfDefaults(conn, dom, row, schema);
+        }
+
         // 按结存带批次日期的单据：其他出库、材料出库、销售出库、调拨、货位调整，以及红字采购入库。
         internal static bool Outbound(VoucherKind kind, bool red)
         {
@@ -64,7 +99,7 @@ namespace U8Co
         internal static bool Inbound(VoucherKind kind)
         {
             string st = kind == null ? "" : kind.StType;
-            return st == "08" || st == "10";
+            return st == "08" || st == "10" || st == StockOpening.StType;
         }
 
         // 新单据：行上的日期就是请求指明的。

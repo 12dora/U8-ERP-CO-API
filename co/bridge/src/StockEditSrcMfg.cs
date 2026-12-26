@@ -8,14 +8,22 @@ namespace U8Co
             return source == RejSrc.Product.Title;
         }
 
+        // 限额领料单生成的材料出库单在这里补货位、序列号，数量不能改（StockEditSrc.QtyLockOf）。
+        static bool Editable(VoucherKind kind, string source)
+        {
+            if (source == SourceName(kind))
+            {
+                return true;
+            }
+            return kind.Name == "product_in" ? IsRejectSource(source) || source == MoSourceTitle
+                : kind.Name == "material_out" && source == StockLimit.Source;
+        }
+
         internal static void RefuseEdit(object conn, VoucherKind kind, int id, string source)
         {
-            string want = SourceName(kind);
-            bool reject = kind.Name == "product_in" && IsRejectSource(source);
-            bool mo = kind.Name == "product_in" && source == MoSourceTitle;
-            if (source != want && !reject && !mo)
+            if (!Editable(kind, source))
             {
-                throw new BridgeException(409, "state_mismatch", "只能修改来源为" + want + "的单据");
+                throw new BridgeException(409, "state_mismatch", "只能修改来源为" + SourceName(kind) + "的单据");
             }
             string sql = kind.StType == "11" ? OutMoSql : InMoSql;
             string status = Rows.Scalar(conn, sql, new object[] { id });

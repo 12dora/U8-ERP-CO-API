@@ -101,13 +101,16 @@ namespace U8Co
         static void CheckParse()
         {
             Groups("vouchers/create:sale_order", "u8:SA03010101");
-            Groups("vouchers/generate:dispatch<-sale_order", "u8:SA03020101;u8:SA03020117");
+            Groups("vouchers/generate:dispatch<-sale_order", "u8:SA03020101");
             Groups("vouchers/generate:sale_out<-sale_return", "bridge:SA03020204,SA03020301;u8:ASM0202");
             Groups("vouchers/verify#arap_verify:sale_invoice", "bridge:AR050104");
             Groups("vouchers/close#close:sale_order", "bridge:SA03010102");
             Groups("vouchers/tax_fix:sale_invoice", "bridge:SA03030202;bridge:SA03030302");
             Groups("vouchers/verify#verify:sale_invoice", "u8:SA03030203;u8:SA03030303");
-            Groups("vouchers/generate:purchase_invoice<-purchase_in", "u8:PU04300102;u8:PU04300202;u8:PU04300113;u8:PU04300213");
+            Groups("vouchers/generate:purchase_invoice<-purchase_in", "u8:PU04300102;u8:PU04300202;u8:PU04300402;u8:PU04300502"
+                + ";u8:PU04300113;u8:PU04300213;u8:PU04300413;u8:PU04300513");
+            Groups("vouchers/generate:purchase_in<-purchase_order", "u8:ASM0102;u8:ST02300101,ST01230101");
+            Groups("vouchers/update:sale_order", "u8:SA03010101");
             Groups("vouchers/verify#verify:production_order", "u8:MO02001RLS,MO03001RLS");
             const string components = "vouchers/update:production_order+components";
             const string rights = "bridge:MO02001M;bridge:MO02001IM,MO03001IM;bridge:MO03002IM;bridge:MO03002M";
@@ -121,6 +124,16 @@ namespace U8Co
             Groups("arap/writeoff:ar_receipt", "bridge:AR050201,AR0503");
             Groups("workflow/approve:qm_incoming_check", "");
             Groups("vouchers/create:no_such_kind", "");
+            // 限额领料单的这几项操作另要读取权限（StockLimit.Permit）。
+            Groups("vouchers/update:limit_issue", "bridge:ST010701;u8:ST010702");
+            Groups("vouchers/delete:limit_issue", "bridge:ST010701;u8:ST010711");
+            Groups("vouchers/verify#verify:limit_issue", "bridge:ST010701;u8:ST010708");
+            Groups("vouchers/generate:material_out<-limit_issue", "bridge:ST010701;u8:ST010705;u8:ST010704");
+            foreach (string action in new string[] { "close", "open" })
+            {
+                PermNeed[] needs = WritePermCatalog.Of("vouchers/close#" + action + ":limit_issue");
+                Expect("limit " + action, needs.Length == 2 && needs[0].Any[0] == "ST010701");
+            }
         }
 
         static void Groups(string id, string expected)
@@ -144,6 +157,24 @@ namespace U8Co
             PermContext any = new PermContext();
             any.Funcs.Add("AR0503");
             Expect("any of", WritePermCatalog.Missing(any, WritePermCatalog.Of("arap/writeoff:ar_receipt")).Count == 0);
+            CheckSubtypes();
+        }
+
+        // 分子类型的操作：有一种子类型齐全就不算缺；一种都不齐时列出各子类型缺的。
+        static void CheckSubtypes()
+        {
+            PermNeed[] needs = WritePermCatalog.Of("vouchers/generate:purchase_invoice<-purchase_in");
+            PermContext p = new PermContext();
+            Expect("subtype none", WritePermCatalog.Missing(p, needs).Count == 8);
+            p.Funcs.Add("PU04300102");
+            Expect("subtype half", WritePermCatalog.Missing(p, needs).Count == 7);
+            p.Funcs.Add("PU04300113");
+            Expect("subtype complete", WritePermCatalog.Missing(p, needs).Count == 0);
+            // 不分子类型的组照样都要有。
+            PermContext edit = new PermContext();
+            edit.Funcs.Add("MO02001IM");
+            List<PermNeed> left = WritePermCatalog.Missing(edit, WritePermCatalog.Of("vouchers/update:production_order+components"));
+            Expect("subtype common", left.Count == 1 && left[0].Any[0] == "MO02001M");
         }
 
         static void CheckBadCatalog()

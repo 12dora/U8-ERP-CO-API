@@ -62,6 +62,12 @@ namespace U8Co
                 == DryRunModes.Refuse);
             Rule("settle rule generate", PuSettleReq.GenerateRule, "PU040301");
             Rule("settle rule delete", PuSettleReq.DeleteRule, "PU040315");
+            CheckPermRows();
+            CheckDeleteWiring();
+        }
+
+        static void CheckPermRows()
+        {
             Dictionary<string, object> head = Head("cVenCode", "V01");
             head["cPTCode"] = "01";
             Dictionary<string, object> line = Head("cInvCode", "M-1");
@@ -71,6 +77,15 @@ namespace U8Co
             Expect("settle perm rows", rows.Count == 1 && (string)rows[0]["cVenCode"] == "V01"
                 && (string)rows[0]["cInvCode"] == "M-1" && (string)rows[0]["cWhCode"] == "W1"
                 && (string)rows[0]["cDepCode"] == "" && (string)rows[0]["cPTCode"] == "01");
+            // 删除：结算行的入库单供应商与表头不同时，两个供应商都要有权限。
+            line["RdVen"] = "V02";
+            rows = PuSettleGate.PermRows(head, new List<Dictionary<string, object>> { line });
+            Expect("settle perm receipt vendor", rows.Count == 2 && (string)rows[1]["cVenCode"] == "V02"
+                && (string)rows[1]["cWhCode"] == "W1" && (string)rows[0]["cVenCode"] == "V01");
+        }
+
+        static void CheckDeleteWiring()
+        {
             WorkItem del = Item(null, null);
             del.Path = "/u8co/v1/vouchers/delete";
             del.HasId = true;

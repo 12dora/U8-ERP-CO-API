@@ -130,25 +130,8 @@ namespace U8Co
             }
         }
 
-        // 各来源行（arrival：到货单行，否则订单行）上单据数量的净增加（带符号）。
-        internal Dictionary<int, decimal> NetQty(bool arrival)
-        {
-            Dictionary<int, decimal> net = new Dictionary<int, decimal>();
-            foreach (PuMoveLine line in Lines)
-            {
-                int id = arrival ? line.Arr : line.Po;
-                if (id > 0 && line.Touched)
-                {
-                    decimal sum;
-                    net.TryGetValue(id, out sum);
-                    net[id] = sum + line.QtyNow - line.QtyWas;
-                }
-            }
-            return net;
-        }
-
-        // 保存前：先锁住全部来源行（PuSrcLock 的顺序），再核对上限（caps，可为 null），最后读基准；保存后逐项核对。
-        internal PuEditCheck Check(WorkItem item, string label, Action<object> caps)
+        // 保存前：先锁住全部来源行（PuSrcLock 的顺序），读基准，再按同一份计划核对上限（caps，可为 null）；保存后逐项核对。
+        internal PuEditCheck Check(WorkItem item, string label, Action<object, List<Cell>> caps)
         {
             List<Cell> cells = null;
             PuEditCheck check = new PuEditCheck();
@@ -156,14 +139,14 @@ namespace U8Co
             check.Before = delegate(object conn)
             {
                 Locks().Take(conn);
-                if (caps != null)
-                {
-                    caps(conn);
-                }
                 cells = Plan(Digits(conn, "iStrsQuanDecDgt"), Digits(conn, "iNumDecDgt"));
                 foreach (Cell cell in cells)
                 {
                     cell.Before = Read(conn, cell);
+                }
+                if (caps != null)
+                {
+                    caps(conn, cells);
                 }
             };
             check.After = delegate(object conn) { Require(conn, item, cells); };

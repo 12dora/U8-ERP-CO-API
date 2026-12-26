@@ -30,6 +30,10 @@ namespace U8Co
             }
             // 来源核对与事务里的回退核对在 MfgGenMo.RequireDelSource / GuardDel。
             string have = CoRows.Col(before, "source");
+            if (have == StockLimit.Source)
+            {
+                return DeleteLimit(ctx, kind, id);
+            }
             RequireDelSource(kind, have, source);
             string sql = kind.StType == "11" ? OutMoSql : InMoSql;
             string status = Rows.Scalar(ctx.Conn, sql, new object[] { id });
@@ -61,6 +65,17 @@ namespace U8Co
                 ComUtil.Final(msg);
                 ComUtil.Final(co);
             }
+        }
+
+        // 限额领料单分单生成的材料出库单，U8 不允许单独删除：撤回这一轮（LimitIssueOut.Withdraw）。
+        static ApiResult DeleteLimit(WorkContext ctx, VoucherKind kind, int id)
+        {
+            LimitIssueOut.Withdraw(ctx, id);
+            if (StillThere(ctx, kind, id))
+            {
+                throw CommitReadback.Mismatch("单据仍在");
+            }
+            return StockMsg.Gone(kind, id);
         }
 
         // 实测：产成品入库使合格入库量达到订单数量时 U8 自动关闭订单行（Status=4），删除前要先在 U8 打开。

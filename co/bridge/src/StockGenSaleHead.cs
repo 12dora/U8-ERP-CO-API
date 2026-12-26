@@ -7,8 +7,8 @@ namespace U8Co
     // 销售出库参照发货单 / 退货单生单时的表头字段覆盖（ddate、cmemo、cdefine1–16、chdefine1–99），以及单号 ccode、code_to_head（StockGenSaleCode）。
     // 1. 解析阶段即校验白名单、ddate（trim + 库存未结账），以及 cdefine1–16 与 chdefine1–99（SalePins.ForHeadEdit，
     //    按 INFORMATION_SCHEMA 查列类型、长度与数值 / 日期范围，调用 U8 前 400）。
-    // 2. 事务内对保留下来的每张无货位出库单经请求连接构造 DOM（StockDomLoad.Load）、Update("32") 写表头，
-    //    随后回读 ddate / cmemo，并由 SalePins.Settle 补写（chdefineN 及模板缺列）与按列类型回读全部 cdefineN / chdefineN。
+    // 2. 按行新增的单据随表头 DOM 一起保存；MakeOutVouch 生成的无货位出库单在同一事务里经请求连接构造 DOM
+    //    （StockDomLoad.Load）、Update("32") 写表头。随后回读 ddate / cmemo，并由 SalePins.Settle 补写（chdefineN 及模板缺列）与按列类型回读全部 cdefineN / chdefineN。
     internal static partial class StockGen
     {
         const string OutDateNowSql = "select convert(varchar(10), dDate, 120) from rdrecord32 where ID=?";
@@ -133,29 +133,52 @@ namespace U8Co
             {
                 throw BridgeException.BadField("head.ddate", "ddate 必须是 yyyy-MM-dd");
             }
+            RequireOutMonth(ctx, text);
+        }
+
+        static void RequireOutMonth(WorkContext ctx, string text)
+        {
             if (StockPosClearSql.Closed(ctx.Conn, ctx.Item.Acc, text))
             {
                 throw new BridgeException(409, StockPosClear.PeriodCode, "出库日期所在月份库存已结账");
             }
         }
 
-        // 在同一事务里对保留下来的每张销售出库单写表头字段（DOM Update + 回读）和核对字段（cdefine1–16 / chdefine1–99 走 SalePins）。
-        static void ApplyOutHeadIn(OutPart job, List<int> kept, object co)
+        // MakeOutVouch 生成之后，在同一事务里对每张销售出库单写表头字段（DOM Update + 回读）和核对字段（cdefine1–16 / chdefine1–99 走 SalePins）。
+        static void ApplyOutHeadIn(OutPart job, object co)
         {
             if (job.Head == null || !job.Head.Any)
             {
                 return;
             }
-            RefuseManyCodes(job.Head.Keep, kept.Count);
+            RefuseManyCodes(job.Head.Keep, job.Made.Count);
             bool updated = false;
-            for (int i = 0; i < kept.Count; i++)
+            for (int i = 0; i < job.Made.Count; i++)
             {
-                updated = ApplyOutHeadOne(job, kept[i], co) || updated;
+                updated = ApplyOutHeadOne(job, job.Made[i], co) || updated;
             }
             if (updated)
             {
-                job.VerifyTargetAfterHead();
+                StockCall.AfterCheck(job.Ctx, delegate(object conn) { CheckLines(job, conn); }, OutLabel(job));
             }
+        }
+
+        // Insert 保存的新单：表头字段已随 DOM 写入，这里核对，并补写 DOM 上没有的请求自定义项和 code_to_head。来源单据的扩展自定义项只随 DOM 写：账套的关联定义（voucherextendinfo）没有该列时不带（MakeOutVouch 也不带）。
+        static void SettleNewHead(OutPart job, int id, object domH)
+        {
+            object conn = job.Ctx.Conn;
+            RequireOutHeadFixed(conn, job.Ctx.Item, id, job.Head);
+            if (job.Head.PinFields.Count > 0)
+            {
+                List<string> schema = DomRows.Schema(domH);
+                SalePins pins = SalePins.ForHeadEdit(conn, job.Kind.Name, id, job.Head.PinFields, true);
+                if (pins != null)
+                {
+                    pins.MarkDom(delegate(string name) { return MatchCol(schema, name) != null; }, null);
+                    SalePins.Settle(conn, job.Ctx.Item, pins, id, null);
+                }
+            }
+            WriteCodeTo(job, id);
         }
 
         // 一张出库单：表头 DOM 字段和单号同一次 Update，再写核对字段，最后写 code_to_head（单号已定）。返回是否调用了 Update。

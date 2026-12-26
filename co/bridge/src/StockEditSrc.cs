@@ -61,7 +61,7 @@ namespace U8Co
             req.Source = checkSource;
             req.Head = head;
             req.Lines = lines;
-            req.QtyLocked = source == RejSrc.Product.Title || source == RejSrc.Incoming.Title;
+            req.QtyLock = QtyLockOf(source);
             req.Keep = keep;
             req.Joint = joint;
             req.Mfg = MfgContext(ctx, kind, id, source);
@@ -408,8 +408,8 @@ namespace U8Co
             public string Source;
             public Dictionary<string, object> Head;
             public object[] Lines;
-            // 不良品处理单来源的产成品入库、采购入库：U8 只收一次入库全部处理后数量，数量不能改（给了与现在相同的数量当作没给）。
-            public bool QtyLocked;
+            // 不能改数量、删行的原因（QtyLockOf），null 为不限；给了与现在相同的数量当作没给。
+            public string QtyLock;
             public HashSet<int> Bins;
             // 带 positions 的行（StockPosLines）。
             public StockPosEdit PosEdit;

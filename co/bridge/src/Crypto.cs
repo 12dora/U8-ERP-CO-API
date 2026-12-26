@@ -59,6 +59,28 @@ namespace U8Co
             }
         }
 
+        // Decrypt 的逆过程（--login-check 在本进程按路由的请求体形状组请求时用）。
+        public static string Encrypt(byte[] key, string plain)
+        {
+            using (AesCryptoServiceProvider aes = new AesCryptoServiceProvider())
+            {
+                aes.KeySize = 256;
+                aes.Mode = CipherMode.CBC;
+                aes.Padding = PaddingMode.PKCS7;
+                aes.Key = key;
+                aes.GenerateIV();
+                using (ICryptoTransform enc = aes.CreateEncryptor())
+                {
+                    byte[] data = Encoding.UTF8.GetBytes(plain);
+                    byte[] cipher = enc.TransformFinalBlock(data, 0, data.Length);
+                    byte[] blob = new byte[16 + cipher.Length];
+                    Buffer.BlockCopy(aes.IV, 0, blob, 0, 16);
+                    Buffer.BlockCopy(cipher, 0, blob, 16, cipher.Length);
+                    return Convert.ToBase64String(blob);
+                }
+            }
+        }
+
         public static string Hex(byte[] data)
         {
             StringBuilder buf = new StringBuilder(data.Length * 2);

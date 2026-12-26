@@ -17,8 +17,34 @@ namespace U8Co
         public long Now;
     }
 
+    // 一次签名检查的结论。只写进本机的审计日志，不告诉调用方是哪一项没有通过。
+    internal sealed class AuthCheck
+    {
+        public const string Passed = "ok";
+        public const string Address = "address";
+        public const string Signature = "signature";
+        public const string Clock = "clock";
+        public const string Replay = "replay";
+
+        public readonly string Kind;
+        // 调用方时间减本机时间（秒）；签名不对时时间不可信，为 null。
+        public readonly long? Skew;
+
+        public AuthCheck(string kind, long? skew)
+        {
+            Kind = kind;
+            Skew = skew;
+        }
+
+        public bool Ok
+        {
+            get { return Kind == Passed; }
+        }
+    }
+
     internal static class Auth
     {
+        const int ClientLimit = 64;
         const int WindowSeconds = 120;
         const int NonceTtlSeconds = 600;
         static readonly object Gate = new object();
@@ -37,19 +63,45 @@ namespace U8Co
 
         public static bool AllowWith(byte[] macKey, string[] allowedClients, AuthAttempt attempt)
         {
+            return Check(macKey, allowedClients, attempt).Ok;
+        }
+
+        // 判定只在这里：来源地址、签名、时间、随机数。
+        public static AuthCheck Check(byte[] macKey, string[] allowedClients, AuthAttempt attempt)
+        {
             if (macKey == null || !IpInList(allowedClients, attempt.Ip))
             {
-                return false;
+                return new AuthCheck(AuthCheck.Address, null);
             }
             // 先算出期望签名再比较，失败请求也走同样的比较，不靠提前返回泄露密钥。
             string expected = Sign(
                 macKey, Text(attempt.Method), Text(attempt.Path), Text(attempt.Ts), Text(attempt.Nonce), BodyOf(attempt.Body));
             bool sigOk = FixedHex(expected, attempt.Sig);
-            if (!sigOk || !TimeOk(attempt.Ts, attempt.Now) || !NonceFormat(attempt.Nonce))
+            long? skew = SkewOf(attempt.Ts, attempt.Now);
+            if (!sigOk || skew == null || !NonceFormat(attempt.Nonce))
             {
-                return false;
+                return new AuthCheck(AuthCheck.Signature, null);
             }
-            return Remember(attempt.Nonce, attempt.Now);
+            if (Math.Abs(skew.Value) > WindowSeconds)
+            {
+                return new AuthCheck(AuthCheck.Clock, skew);
+            }
+            return new AuthCheck(Remember(attempt.Nonce, attempt.Now) ? AuthCheck.Passed : AuthCheck.Replay, skew);
+        }
+
+        // 调用方自报的程序名和版本（X-U8co-Client）：只留 [A-Za-z0-9./_-]，最多 64 个字符。
+        public static string ClientName(string header)
+        {
+            StringBuilder kept = new StringBuilder();
+            foreach (char c in header ?? "")
+            {
+                bool plain = c < 128 && (char.IsLetterOrDigit(c) || c == '.' || c == '/' || c == '_' || c == '-');
+                if (plain && kept.Length < ClientLimit)
+                {
+                    kept.Append(c);
+                }
+            }
+            return kept.ToString();
         }
 
         static string Text(string value)
@@ -116,30 +168,22 @@ namespace U8Co
             return false;
         }
 
-        static bool TimeOk(string ts, long now)
+        // 写法不对时为 null。
+        static long? SkewOf(string ts, long now)
         {
             if (ts == null || ts.Length == 0 || ts.Length > 12)
             {
-                return false;
+                return null;
             }
             for (int i = 0; i < ts.Length; i++)
             {
                 if (ts[i] < '0' || ts[i] > '9')
                 {
-                    return false;
+                    return null;
                 }
             }
             long stamp;
-            if (!long.TryParse(ts, out stamp))
-            {
-                return false;
-            }
-            long delta = now - stamp;
-            if (delta < 0)
-            {
-                delta = -delta;
-            }
-            return delta <= WindowSeconds;
+            return long.TryParse(ts, out stamp) ? stamp - now : (long?)null;
         }
 
         static bool NonceFormat(string nonce)

@@ -121,7 +121,7 @@ namespace U8Co
                 }
                 try
                 {
-                    CheckKeys(line, false);
+                    CheckBlueKeys(line);
                     PuPriceOverride.Check(line, true);
                 }
                 catch (BridgeException ex)

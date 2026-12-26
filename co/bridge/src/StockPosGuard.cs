@@ -6,7 +6,7 @@ namespace U8Co
 {
     // 货位闸。实测：单据有货位台账 InvPosition 时，Delete 的 bList（第 9 个参数）为 false 会在服务里弹模态界面卡死；
     // 为 true 而不先清货位则回「存货[..]已经指定了货位」。所以库存删除在事务里先 ClearPosition，再以 bList=true 删除
-    // （ClearOnDelete，u8-notes §8；库存删除与材料出库、产成品入库的删除 MfgGen.Delete 都走它）。修改时有货位的行只能改货位、
+    // （RunDelete，u8-notes §8；库存单据的删除都走它）。修改时有货位的行只能改货位、
     // 备注和自定义项（单货位行或已取消货位行改货位由 U8 Update 同步 InvPosition / InvPositionSum，并在提交前经 StockPosVerify 回读核对）。
     // InvPosition.cvouchtype 与库存单据类型短码一致，按 RdID + 短码查。
     internal static class StockPosGuard
@@ -29,13 +29,6 @@ namespace U8Co
         {
             ClearBins(ctx, co, at, kind, id);
             StockSnDel.Run(ctx, at, kind, id, delegate { StockCall.RunAt(ctx, co, at); });
-        }
-
-        // 在调用方的事务里删除时用（StockGenSalePart），调用方随后 RunIn。
-        public static void ClearOnDelete(WorkContext ctx, object co, StockAt at, VoucherKind kind, int id)
-        {
-            ClearBins(ctx, co, at, kind, id);
-            StockSnDel.Wrap(ctx, at, kind, id);
         }
 
         // 库存删除（StockCo.Delete）：Before 里有货位记录就 ClearPosition 并把 Delete 的 bList 改成 true，
@@ -114,7 +107,7 @@ namespace U8Co
             object[] args = new object[] { id.ToString(CultureInfo.InvariantCulture), "", kind.StType, ctx.Conn };
             try
             {
-                object ret = ComUtil.CallRef(co, "ClearPosition", args, new int[] { 1, 2, 3 });
+                object ret = StockCall.CallWrite(ctx, co, "ClearPosition", args, new int[] { 1, 2, 3 }, 1);
                 string err = Values.Text(args[1]).Trim();
                 if (!Values.Flag(ret) || err.Length > 0)
                 {

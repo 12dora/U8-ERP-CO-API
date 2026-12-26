@@ -93,12 +93,14 @@ namespace U8Co
                 + "]";
             AuditDraft draft = new AuditDraft();
             draft.Path = ComposeReq.Path;
+            draft.Auth = AuthCheck.Passed;
             WorkItem item = Requests.ForPath(cfg, ComposeReq.Path, BuildBytes("801", steps), draft);
             string[] keys = DocLocks.KeysOf(item);
             ComposeSelfTest.ExpectAll("valid parse",
                 item != null,
                 item.Action == ComposeReq.AuditOp,
                 draft.Op == ComposeReq.AuditOp,
+                WorkRun.DraftOf(item).Auth == AuthCheck.Passed,
                 item.Compose != null && item.Compose.Steps.Count == 3,
                 item.Compose.Steps[0].Item != null,
                 item.Compose.Steps[1].HasRefs && item.Compose.Steps[1].Item == null,

@@ -121,6 +121,7 @@ namespace U8Co
                 CheckDigits(e, digits, at);
                 CheckBatch(conn, batch, e, at);
                 CheckPosition(conn, e, at);
+                StockOpeningEai.ShelfDefaults(e, StockPurIn.InvOf(conn, e.Inv));
             }
             return digits;
         }

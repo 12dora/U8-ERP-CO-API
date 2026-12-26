@@ -41,6 +41,7 @@ namespace U8Co
             new string[] { "stock_check", "CheckVouchs d", "d.ID", "d.cInvCode" },
             new string[] { StockScrap.RecordName, "ScrapVouchs d", "d.ID", "d.cInvCode" },
             new string[] { StockScrap.DisposalName, "ScrapVouchs d", "d.ID", "d.cInvCode" },
+            new string[] { StockLimit.KindName, "MatchVouchs d", "d.ID", "d.cInvCode" },
             // 货位调整单：按调整行的存货。
             new string[] { "position_adjust", "AdjustPVouchs d", "d.ID", "d.cInvCode" },
             new string[] { MaterialApp.KindName, "MaterialAppVouchs d", "d.ID", "d.cInvCode" },

@@ -9,10 +9,12 @@ namespace U8Co
     // 事务里加更新锁再跑一遍（PuSettleMan，用锁住之后读到的数重算，防止闸门之后别人改了入库行 / 发票行；入库单、发票的表头同样加锁，
     // 已有结算行（PurSettleVouchs / PurSettleVouch，算已结算合计用）也加 updlock、holdlock，挡住并发新增的结算行）。
     // 入库行：存在、普通采购、已审核、数量与入库行同号且不超过未结算数量（iQuantity − iSQuantity）、入库日期不晚于结算日期。
-    // 发票行：存在、普通采购、本位币、非期初、非现付、已采购复核、未应付审核、01 / 02 发票、参照入库单开具（UpSoType 为 rd 或空）、
+    // 发票行：存在、普通采购、非期初、非现付、已采购复核、未应付审核、01 / 02 发票、参照入库单开具（UpSoType 为 rd 或空）、
     //   数量与发票行同号且不超过未结算数量（iPBVQuantity − 已结算合计）、发票日期不晚于结算日期。
-    // 同一发票行不混用红蓝发票对冲与配对（税额无法分摊，本单内 400、与已有结算 409）；配对行入库与发票是同一存货；全部入库单、发票同一供应商；红蓝入库对冲行、红蓝发票对冲行各按存货合计数量为 0；
+    // 同一发票行不混用红蓝发票对冲与配对（税额无法分摊，本单内 400、与已有结算 409）；配对行入库与发票是同一存货；全部入库单、发票同一供应商（发票行参照该入库行开具的除外）；红蓝入库对冲行、红蓝发票对冲行各按存货合计数量为 0；
     // 数量的小数位不超过账套的数量位数（PU_SettleWriteBKRDS 按它舍入已结算数量）。
+    // 不看币种：结算只按本币金额（发票、入库单保存时已按各自汇率折算，结算表没有原币列），U8 的自动结算配对、对冲也只按供应商和
+    // 存货匹配。
     internal static class PuSettleManGate
     {
         const string RdSql = "select convert(varchar(20), r.AutoID) as AutoID, convert(varchar(20), r.ID) as RdId, r.cInvCode,"
@@ -31,7 +33,7 @@ namespace U8Co
             + " convert(varchar(40), isnull(b.iTaxPrice,0)) as Tax, convert(varchar(40), isnull(b.iNum,0)) as Num,"
             + " upper(isnull(b.UpSoType, N'rd')) as UpSo, h.cPBVCode, h.cPBVBillType, h.cBusType, h.cVerifier, h.cPBVVerifier,"
             + " h.cVenCode, h.cDepCode, h.cPersonCode, h.cPTCode, h.cPBVMemo, convert(varchar(40), h.iPBVTaxRate) as HRate,"
-            + " isnull(h.cexch_name, N'') as Exch, convert(varchar(10), h.dPBVDate, 23) as BillDate,"
+            + " convert(varchar(20), b.RdsId) as SrcRdsId, convert(varchar(10), h.dPBVDate, 23) as BillDate,"
             + " convert(varchar(5), isnull(h.bPayment,0)) as Paid, convert(varchar(5), isnull(h.bFirst,0)) as First,"
             + " convert(varchar(5), isnull(h.bOriginal,0)) as Orig, convert(varchar(40), isnull(p.qty,0)) as PriorQty,"
             + " convert(varchar(40), isnull(p.money,0)) as PriorMoney, convert(varchar(40), isnull(p.tax,0)) as PriorTax,"
@@ -56,7 +58,7 @@ namespace U8Co
             }
             ManPlan plan = Build(ctx.Conn, lines, Day(ctx), false);
             PuSettleGate.RequireOpen(ctx, plan.Date);
-            MoDelete.CheckRows(perm, rule, PermRows(plan));
+            RequireData(perm, plan);
             return plan;
         }
 
@@ -80,7 +82,6 @@ namespace U8Co
             plan.QuanDec = IaEstimateLoad.Digits(conn, "iStrsQuanDecDgt");
             plan.CostDec = AccDefaults.PriceDigits(conn);
             plan.Lines = lines;
-            plan.Home = AccDefaults.Home(conn);
             PuSettleManRules.Check(plan, rds, bss);
             plan.Rows = PuSettleManPlan.Compute(lines, rds, bss, plan.CostDec);
             PickHead(plan);
@@ -203,7 +204,13 @@ namespace U8Co
             plan.Memo = first != null && CoRows.Col(src, "cPBVMemo").Length > 0 ? CoRows.Col(src, "cPBVMemo") : null;
         }
 
-        // 数据权限的行：表头的供应商、部门、业务员、采购类型 + 每行的存货、仓库（入库单的仓库；只有发票行时为空）。
+        // 数据权限：按算好的结算行逐行查。事务前的预算和事务里锁住后重算的结果都要过。
+        internal static void RequireData(PermContext perm, ManPlan plan)
+        {
+            MoDelete.CheckRows(perm, PermRegistry.ForKey(PuSettleManReq.CreateRule), PermRows(plan));
+        }
+
+        // 本次结算单的数据权限行（PuSettleGate.PermRows）：仓库取入库单的仓库，只有发票行时为空。
         internal static List<Dictionary<string, object>> PermRows(ManPlan plan)
         {
             Dictionary<string, object> head = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
@@ -218,16 +225,10 @@ namespace U8Co
                 Dictionary<string, object> line = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
                 line["cInvCode"] = row.Rd != null ? row.Rd.InvCode : row.Bs.InvCode;
                 line["cWhCode"] = row.Rd != null ? CoRows.Col(row.Rd.Row, "cWhCode") : "";
+                line["RdVen"] = row.Rd != null ? CoRows.Col(row.Rd.Row, "cVenCode") : "";
                 lines.Add(line);
             }
             return PuSettleGate.PermRows(head, lines);
-        }
-
-        // 币种为空按本位币。
-        internal static bool IsHome(string exch, string home)
-        {
-            string text = (exch ?? "").Trim();
-            return text.Length == 0 || text == home;
         }
     }
 
@@ -235,7 +236,6 @@ namespace U8Co
     internal sealed class ManPlan
     {
         public string Date;
-        public string Home;
         public int QuanDec;
         public int CostDec;
         public List<ManLine> Lines;

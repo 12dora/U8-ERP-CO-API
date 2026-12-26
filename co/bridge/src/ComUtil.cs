@@ -34,6 +34,23 @@ namespace U8Co
             }
         }
 
+        // 没有登记 ProgID 的组件按 CLSID 建；name 只用于报错。
+        public static object CreateId(Guid id, string name)
+        {
+            try
+            {
+                return Activator.CreateInstance(Type.GetTypeFromCLSID(id, true));
+            }
+            catch (Exception ex)
+            {
+                if (Unavailable(ex))
+                {
+                    throw new BridgeException(503, "com_unavailable", "组件无法创建 " + name);
+                }
+                throw;
+            }
+        }
+
         static bool Unavailable(Exception ex)
         {
             Exception cur = ex;

@@ -38,6 +38,34 @@ namespace U8Co
             return ops;
         }
 
+        // 请求行的数量在修改入口按 6 位小数取整一次（StockUnits.AskQty），之后的核对、金额、件数和货位都用取整后的数；
+        // 取整后为 0 的由数量校验拒绝。返回副本，请求本身不改。
+        internal static object[] AskLines(object[] lines)
+        {
+            object[] asked = new object[lines.Length];
+            for (int i = 0; i < lines.Length; i++)
+            {
+                Dictionary<string, object> line = lines[i] as Dictionary<string, object>;
+                asked[i] = line == null ? lines[i] : AskLine(line);
+            }
+            return asked;
+        }
+
+        static Dictionary<string, object> AskLine(Dictionary<string, object> line)
+        {
+            Dictionary<string, object> asked = new Dictionary<string, object>(line, line.Comparer);
+            foreach (KeyValuePair<string, object> kv in line)
+            {
+                decimal qty;
+                if ((Same(kv.Key, "iquantity") || Same(kv.Key, "itvquantity"))
+                    && StockUnits.Dec(Values.Text(kv.Value), out qty) && StockUnits.AskQty(qty) != qty)
+                {
+                    asked[kv.Key] = StockUnits.AskQty(qty).ToString("0.######", CultureInfo.InvariantCulture);
+                }
+            }
+            return asked;
+        }
+
         // 各操作的 positions：按请求行下标取，登记到同一个 StockPosEdit。
         static void TakeBins(EditJob job, List<EditOp> ops)
         {

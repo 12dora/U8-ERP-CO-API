@@ -231,7 +231,7 @@ namespace U8Co
         static void CheckWiring()
         {
             string[] all = VoucherCloseSpec.AllClosableTypes();
-            Expect("closable count", all.Length == 12);
+            Expect("closable count", all.Length == 13);
             foreach (VoucherKind k in Kinds.All())
             {
                 bool want = VoucherCloseSpec.IsClosable(k.Name);

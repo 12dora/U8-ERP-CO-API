@@ -19,6 +19,13 @@ namespace U8Co
         static readonly Regex TmpPattern = new Regex(
             "^u8co-\\d{8}\\.log\\.gz\\.tmp$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+        // 按日的审计日志文件名（压缩过的带 .gz）。
+        internal static bool DayFile(string name)
+        {
+            bool packed = name.EndsWith(".gz", StringComparison.OrdinalIgnoreCase);
+            return NamePattern.IsMatch(packed ? name.Substring(0, name.Length - 3) : name);
+        }
+
         public static void Load(BridgeConfig cfg, Dictionary<string, object> map)
         {
             cfg.AuditLogCompressAfterDays = BridgeConfig.OptionalInt(

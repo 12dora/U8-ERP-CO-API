@@ -293,6 +293,10 @@ namespace U8Co
                 throw BridgeException.BadField(FieldPath.Join(at, "quantity"), "缺少 quantity");
             }
             RequireQty(row["quantity"], FieldPath.Join(at, "quantity"), allowNegative);
+            if (kind != null && kind.Name == SalePins.SaleOut)
+            {
+                StockGen.DropNullWh(row);
+            }
             CheckMap(kind, Except(row, "source_line_id", "quantity"), at);
             return row;
         }

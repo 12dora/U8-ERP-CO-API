@@ -137,12 +137,12 @@ namespace U8Co
             Put(dom, row, schema, "ivouchrowno", no);
         }
 
-        // VoucherSave2(h, b, 2, curId) 引用 {3}。保存前在事务里锁住来源行、重读可退数量；保存后按 PuMoves 核对回写。
+        // VoucherSave2(h, b, 2, curId) 引用 {3}。保存前在事务里锁住来源行、按回写计划核对可退数量；保存后按 PuMoves 核对回写。
         static int SaveTran(RetJob job, object co, object[] doms)
         {
             WorkContext ctx = job.Ctx;
             PuEditCheck check = PuMoves.Of(job.Kind, null, doms[1]).Check(ctx.Item, job.Kind.Title,
-                delegate(object conn) { ReadLeft(conn, job); });
+                delegate(object conn, List<PuMoves.Cell> cells) { CheckRetCaps(conn, job.Kind, cells); });
             bool open = false;
             try
             {
