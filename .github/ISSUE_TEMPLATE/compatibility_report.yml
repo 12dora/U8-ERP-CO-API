@@ -1,0 +1,104 @@
+name: 兼容性报告
+description: 在某个 U8 版本、补丁或 Windows 版本上的运行情况 / Compatibility report
+title: "兼容性："
+labels: [compatibility]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: 组件
+      description: Component
+      multiple: true
+      options:
+        - 桥（Windows）
+        - API 服务
+        - 事件服务
+        - MCP 服务
+        - 客户端与命令行
+        - 安装程序
+        - 管理工具
+        - 文档
+    validations:
+      required: true
+  - type: input
+    id: release
+    attributes:
+      label: 本项目版本
+      description: Release version or commit. 安装包或镜像的版本号，或提交号。
+      placeholder: 0.2.0
+    validations:
+      required: true
+  - type: input
+    id: u8_version
+    attributes:
+      label: U8 版本
+      description: U8 version, e.g. V18.0.
+      placeholder: V18.0
+    validations:
+      required: true
+  - type: textarea
+    id: u8_patches
+    attributes:
+      label: U8 补丁
+      description: Installed U8 patches. 控制面板「程序和功能」中的补丁名称与版本。
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows 版本
+      description: Windows version of the U8 server (and of the API host if different).
+      placeholder: Windows Server 2019
+    validations:
+      required: true
+  - type: textarea
+    id: signatures
+    attributes:
+      label: --check-signatures 的输出
+      description: Run `u8co-bridge.exe --check-signatures` on the U8 server. 在 U8 服务器上运行后粘贴输出。
+      render: json
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: 结论
+      description: Result
+      options:
+        - 用到的功能全部正常
+        - 部分功能异常
+        - 无法启动或无法登录
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: 试过的操作
+      description: Operations tried (on a test account set). 在测试账套上试过哪些读写操作。
+    validations:
+      required: true
+  - type: textarea
+    id: compat
+    attributes:
+      label: --check-compat 的输出
+      description: Optional output of `u8co-bridge.exe --check-compat`, with database names removed.
+      render: json
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: 异常的复现步骤
+      description: Steps for the failing operations.
+    validations:
+      required: false
+  - type: checkboxes
+    id: scrubbed
+    attributes:
+      label: 提交前确认
+      description: Company data must be removed before posting.
+      options:
+        - label: 本条内容（含附件、日志、截图）不含公司、客户、供应商、人员的名称和编码，不含单据号、金额、账套号、服务器地址、口令和密钥。
+          required: true
+        - label: 这不是安全漏洞。安全漏洞请走私密漏洞报告（见 SECURITY.md）。
+          required: true

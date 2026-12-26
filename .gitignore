@@ -33,7 +33,12 @@ obj/
 
 # 编辑器与系统
 .idea/
-.vscode/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
 *.swp
 .DS_Store
 Thumbs.db
+
+# 开发命令 dev run 的密钥和状态
+.dev/

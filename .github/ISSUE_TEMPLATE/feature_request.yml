@@ -1,0 +1,77 @@
+name: 功能建议
+description: 新增单据、操作或配置 / Feature request
+title: "建议："
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: 组件
+      description: Component
+      multiple: true
+      options:
+        - 桥（Windows）
+        - API 服务
+        - 事件服务
+        - MCP 服务
+        - 客户端与命令行
+        - 安装程序
+        - 管理工具
+        - 文档
+    validations:
+      required: true
+  - type: input
+    id: u8_version
+    attributes:
+      label: U8 版本
+      description: U8 version.
+      placeholder: V18.0
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows 版本
+      description: Windows version.
+      placeholder: Windows Server 2019
+    validations:
+      required: false
+  - type: textarea
+    id: problem
+    attributes:
+      label: 要解决的问题
+      description: Problem to solve.
+    validations:
+      required: true
+  - type: textarea
+    id: u8_steps
+    attributes:
+      label: U8 客户端里的对应操作
+      description: Menu path and steps in the U8 client. 菜单路径和操作步骤；客户端做不到的请写明。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议的接口或行为
+      description: Proposed API or behaviour.
+    validations:
+      required: false
+  - type: textarea
+    id: signatures
+    attributes:
+      label: --check-signatures 的输出
+      description: Output of `u8co-bridge.exe --check-signatures`.
+      render: json
+    validations:
+      required: false
+  - type: checkboxes
+    id: scrubbed
+    attributes:
+      label: 提交前确认
+      description: Company data must be removed before posting.
+      options:
+        - label: 本条内容（含附件、日志、截图）不含公司、客户、供应商、人员的名称和编码，不含单据号、金额、账套号、服务器地址、口令和密钥。
+          required: true
+        - label: 这不是安全漏洞。安全漏洞请走私密漏洞报告（见 SECURITY.md）。
+          required: true

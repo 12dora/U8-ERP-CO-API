@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 代码异味门禁：Ruff（Python）、文件与函数长度、PowerShell AST、C#（lizard）、SQL（ScriptDom 解析并对照库结构快照）。
+# 代码异味门禁：Ruff（Python）、文件与函数长度、PowerShell AST、C#（lizard）、SQL（ScriptDom 解析并对照库结构快照），
+# 以及版本号与第三方组件声明的一致性。
 # 任一失败则以非 0 退出。没有基线，超限就是失败。仓库带有霰弹工具（api/tools/quality_gates）时另查跨文件重复。
 # 已有 uv 缓存、pwsh 和 ScriptDom 时不再访问网络。
 set -euo pipefail
@@ -17,8 +18,8 @@ usage() {
 用法: scripts/check-quality.sh [--changed]
 
   检查 Python 异味（Ruff）、文件 / 函数长度、PowerShell 的解析和圈复杂度，
-  co/**/*.cs 的文件行数和 lizard 函数度量，以及源码里 SQL 的语法、对象、列和危险写法；
-  仓库带有霰弹工具时另查生产 Python 的跨文件重复。
+  co/**/*.cs、api/windows/src/*.cs 的文件行数和 lizard 函数度量，以及源码里 SQL 的语法、对象、列和危险写法；
+  仓库带有霰弹工具时另查生产 Python 的跨文件重复；核对版本号和第三方组件声明。
   --changed    只检查相对 HEAD 有改动的文件（含未跟踪文件）
 EOF
 }
@@ -84,12 +85,13 @@ is_app_py() {
   is_vendored "$1" && return 1
   [[ "$1" == api/* || "$1" == co/* || "$1" == events/* || "$1" == mcp/* ]] && return 0
   [[ "$1" == scripts/scan-public.py || "$1" == scripts/docs/*.py || "$1" == scripts/tests/* \
-    || "$1" == scripts/compat_cs.py || "$1" == scripts/quality/sql/*.py ]]
+    || "$1" == scripts/compat_cs.py || "$1" == scripts/dev/*.py || "$1" == scripts/quality/sql/*.py \
+    || "$1" == scripts/quality/check_version.py || "$1" == scripts/quality/notices*.py ]]
 }
 
-# 与 cs_metrics.py 一致：co/ 下的 C#（co/bridge 等）和 SQL 门禁自己的 C#。各项检查都按目录遍历，缺少的目录直接跳过。
+# 与 cs_metrics.py 一致：co/ 下的 C#（co/bridge 等）、API 的 Windows 宿主程序和 SQL 门禁自己的 C#。各项检查都按目录遍历，缺少的目录直接跳过。
 is_co_cs() {
-  [[ "$1" == co/*.cs || "$1" == scripts/quality/sql/*.cs ]]
+  [[ "$1" == co/*.cs || "$1" == api/windows/src/*.cs || "$1" == scripts/quality/sql/*.cs ]]
 }
 
 # SQL 段会受影响的文件：带 SQL 的源码、门禁本身和库结构快照。
@@ -319,6 +321,12 @@ else
   shotgun_status=$?
 fi
 
+echo "======== 版本与声明 ========"
+# 版本号以仓库根的 VERSION 为准，第三方组件声明与锁文件一致；与改动范围无关，每次都查。
+release_status=0
+python3 -B "$ROOT/scripts/quality/check_version.py" || release_status=1
+python3 -B "$ROOT/scripts/quality/notices.py" --check || release_status=1
+
 label() {
   if [[ "$1" -eq 0 ]]; then
     echo "通过"
@@ -334,7 +342,9 @@ echo "PowerShell  $(label "$ps_status")"
 echo "C#          $(label "$cs_status")"
 echo "SQL         $(label "$sql_status")"
 echo "霰弹        $(label "$shotgun_status")"
-if [[ "$ruff_status" -eq 0 && "$size_status" -eq 0 && "$ps_status" -eq 0 && "$cs_status" -eq 0 && "$sql_status" -eq 0 && "$shotgun_status" -eq 0 ]]; then
+echo "版本与声明  $(label "$release_status")"
+if [[ "$ruff_status" -eq 0 && "$size_status" -eq 0 && "$ps_status" -eq 0 && "$cs_status" -eq 0 && "$sql_status" -eq 0 && "$shotgun_status" -eq 0 \
+  && "$release_status" -eq 0 ]]; then
   echo "通过"
   exit 0
 fi

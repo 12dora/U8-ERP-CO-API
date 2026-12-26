@@ -1,6 +1,6 @@
 # 账套准备脚本
 
-把一个刚建好的空 U8 账套补齐到能跑自动回归（`co/e2e`，见 [`docs/testing.md`](../../docs/testing.md) 第 4 节）的状态。完整流程和每一步怎么核对见 [`docs/getting-started.md`](../../docs/getting-started.md) 第 7 节。脚本只是没有 U8 界面可用时的替代：**U8 自己能做的（建立年度账、系统启用、工作日历、审批流设计、单据编号设置）优先在 U8 里做。**
+把一个刚建好的空 U8 账套补齐到能跑自动回归（`co/e2e`，见 [`docs/testing.md`](../../docs/testing.md) 第 4 节）的状态。完整流程和每一步怎么核对见 [`docs/getting-started.md`](../../docs/getting-started.md) 「账套准备」。脚本只是没有 U8 界面可用时的替代：**U8 自己能做的（建立年度账、系统启用、工作日历、审批流设计、单据编号设置）优先在 U8 里做。**
 
 每做完一步，用账套体检 `reports/account_readiness` 复查。体检每一项的 `docs_anchor` 指向指南里对应的小节。准备好之后，基础档案和单据用 `python -m co.e2e.seed` 造（`docs/testing.md` 第 4.6 节）。
 

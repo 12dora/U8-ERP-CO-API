@@ -3,6 +3,7 @@
 页面路径都是 docs/ 下的相对路径（如 ref/sales/sale-order.md）。相对链接：
 - 指向站点页面（.md 或 .html）：HTML 里改成 .html，Markdown 原文里保持 .md；锚点必须存在。
 - 指向仓库里的其他文件（docs/ 之外，或 docs/ 下不发布的文件）：改成仓库地址下的 blob 链接，没有仓库地址时只留文字。
+- 图片（<img src>）：须是 docs/images/ 下存在的文件，HTML 与 Markdown 原文都保持相对地址，构建时整个目录复制到站点。
 - 目标不存在：构建错误。绝对地址、mailto、// 开头的原样保留。
 """
 
@@ -19,6 +20,8 @@ from docsite.text import Problems, fence_lines
 
 SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 HTML_LINK_RE = re.compile(r'<a\b([^>]*?)\bhref="([^"]*)"([^>]*)>(.*?)</a>', re.DOTALL)
+HTML_IMAGE_RE = re.compile(r'<img\b[^>]*?\bsrc="([^"]*)"')
+IMAGE_DIR = "images"
 MD_LINK_RE = re.compile(r'(?<!!)\[([^\]]*)\]\(([^)\s]+)((?:\s+"[^"]*")?)\)')
 CODE_SPAN_RE = re.compile(r"(`+)(.+?)\1")
 SITE_FILES = frozenset({"openapi.json", "llms.txt", "catalog.json", "search-index.json"})
@@ -91,6 +94,17 @@ def rewrite_html(body: str, source: str, links: SiteLinks, problems: Problems, s
         return f'<a{before}href="{html.escape(new)}"{after}>{text}</a>'
 
     return HTML_LINK_RE.sub(repl, body)
+
+
+def check_images(body: str, source: str, links: SiteLinks, problems: Problems, src_text: str = "") -> None:
+    """本站图片须在 docs/images/ 下且存在，否则站点上显示不出来。"""
+    for match in HTML_IMAGE_RE.finditer(body):
+        src = html.unescape(match.group(1))
+        if src.startswith("//") or SCHEME_RE.match(src):
+            continue
+        target = posixpath.normpath(posixpath.join(posixpath.dirname(source), src))
+        if not target.startswith(IMAGE_DIR + "/") or not links.exists("docs/" + target):
+            problems.add("docs/" + source, _line_of(src_text, src), f"图片不存在或不在 docs/images/ 下：{src}")
 
 
 def _html_target(href: str, source: str, links: SiteLinks, problems: Problems, src_text: str) -> str | None:

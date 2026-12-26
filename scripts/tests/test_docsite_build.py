@@ -135,6 +135,28 @@ class RenderTest(SiteCase):
             self.build("h")
         self.assertIn("docs/guide/writes.md:10: 锚点不存在：conventions.md#nope", caught.exception.problems)
 
+    def add_image(self, src: str) -> None:
+        (self.docs / "images").mkdir(exist_ok=True)
+        (self.docs / "images/page.png").write_bytes(b"png")
+        page = self.docs / "guide/writes.md"
+        page.write_text(page.read_text(encoding="utf-8") + f"\n![示例图]({src})\n", encoding="utf-8")
+
+    def test_images_are_copied(self):
+        self.add_image("../images/page.png")
+        out = self.build("i")
+        self.assertEqual((out / "images/page.png").read_bytes(), b"png")
+        self.assertIn('src="../images/page.png"', (out / "guide/writes.html").read_text(encoding="utf-8"))
+        self.assertIn("](../images/page.png)", (out / "guide/writes.md").read_text(encoding="utf-8"))
+
+    def test_missing_image_fails(self):
+        for src in ("../images/nope.png", "images/page.png", "../site/site.css"):
+            with self.subTest(src=src):
+                self.docs.joinpath("guide/writes.md").write_text("# 写入\n", encoding="utf-8")
+                self.add_image(src)
+                with self.assertRaises(BuildError) as caught:
+                    self.build("j")
+                self.assertTrue(any(src in item and "图片" in item for item in caught.exception.problems))
+
 
 if __name__ == "__main__":
     unittest.main()

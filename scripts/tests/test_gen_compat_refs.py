@@ -60,8 +60,8 @@ KNOWN_CONCAT_SITES = {
     "SettingsFingerprintParts.cs": 1,
     # 保质期批次日期：结存表是 CurrentStock / InvPositionSum 两个常量。
     "StockLotKey.cs": 1,
-    # 库存单据读取：视图名来自 VoucherKind 常量。
-    "StockDomLoad.cs": 2,
+    # 库存单据读取和新增用的空白 DOM：视图名来自 VoucherKind 常量。
+    "StockDomLoad.cs": 3,
     "ArapAuditKm.cs": 2, "ArapAuditSql.cs": 5, "ArapAutoWriteoffSql.cs": 2, "ArapCoArch.cs": 1, "ArapCoSql.cs": 7,
     "ArapEdit.cs": 4, "ArapExGainSql.cs": 1, "ArapProcCancelSql.cs": 1, "ArapProcVoucherBack.cs": 4,
     "ArapTransferSql.cs": 6, "ArapUnwriteoffBill.cs": 1, "ArapUnwriteoffSql.cs": 1, "ArapVoucher.cs": 1,

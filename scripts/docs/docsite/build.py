@@ -12,7 +12,7 @@ from pathlib import Path
 
 from docsite.home import INTRO, home_body, not_found_body
 from docsite.layout import Frame, SiteInfo, render_frame, site_base
-from docsite.links import SiteLinks, rewrite_html, rewrite_md
+from docsite.links import IMAGE_DIR, SiteLinks, check_images, rewrite_html, rewrite_md
 from docsite.matrix import build_matrix
 from docsite.meta import Labels, Meta
 from docsite.openapi import Api
@@ -157,6 +157,7 @@ def _emit_pages(nav: Nav, prepared: dict, rendered: dict, ctx: tuple) -> dict[st
         source = Path(info.template_dir) / page.path
         src_text = source.read_text(encoding="utf-8") if source.exists() else page.body
         body = rewrite_html(result.html, page.path, links, problems, src_text)
+        check_images(result.html, page.path, links, problems, src_text)
         frame = Frame(page.html_path, page.title, summary, body, page.path, result.h2,
                       None if page.generated else "docs/" + page.path, page.path)
         _write(out_dir / page.html_path, render_frame(frame, info.site))
@@ -201,6 +202,8 @@ def _finish(opts: Options, nav: Nav, outs: dict[str, PageOut], site: SiteInfo) -
         target = opts.out / "assets" / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(opts.docs / "site" / name, target)
+    if (opts.docs / IMAGE_DIR).is_dir():
+        shutil.copytree(opts.docs / IMAGE_DIR, opts.out / IMAGE_DIR, dirs_exist_ok=True)
     home = Frame("index.html", nav.site, INTRO, home_body(nav))
     _write(opts.out / "index.html", render_frame(home, site))
     root = base or "./"

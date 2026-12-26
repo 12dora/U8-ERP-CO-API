@@ -156,6 +156,7 @@ class ProgIdTest(unittest.TestCase):
 
 # 成员所在对象没有 ProgID 或是系统组件（SigTable 只核对注册），按对象分组。
 UNREGISTERED_MEMBERS = {
+    "USERPVO 的分单字段集合（按 CLSID 建）": "VouchFormats",
     "ADO 的连接、命令、记录集、参数、字段、错误": """ActiveConnection Append BeginTrans Cancel Close CommandText CommandTimeout
         CommitTrans ConnectionTimeout Count CreateParameter CursorLocation Description EOF Errors Execute Fields Item MoveNext
         Name NativeError NextRecordset Open Parameters RecordCount RollbackTrans SQLState State Type Value""",
@@ -171,8 +172,8 @@ ALLOWED_MEMBERS = {word for words in UNREGISTERED_MEMBERS.values() for word in w
 # 成员名不是常量的调用点（文件: 个数），名字由 MEMBER_SOURCES 取出核对。
 DYNAMIC_MEMBER_SITES = {
     "ArapAudit.cs": 2, "ArapCoBo.cs": 1, "ArapExGainBill.cs": 1, "PuPrice.cs": 1, "PurchaseCo.cs": 1, "QmRejCo.cs": 1,
-    "QmWfModify.cs": 1, "ReturnsApplyTran.cs": 2, "SoSave.cs": 1, "StockCall.cs": 1, "StockCallGen.cs": 2,
-    "StockCallIn.cs": 1, "VoucherCloseRun.cs": 3, "WfLtm.cs": 2, "WfProxy.cs": 1,
+    "QmWfModify.cs": 1, "ReturnsApplyTran.cs": 2, "SoSave.cs": 1, "StockCallGen.cs": 2,
+    "StockCallIn.cs": 2, "VoucherCloseRun.cs": 2, "WfLtm.cs": 2, "WfProxy.cs": 1,
 }
 # 这些名字经变量传到调用点：（文件通配, 取法）。
 MEMBER_SOURCES = (

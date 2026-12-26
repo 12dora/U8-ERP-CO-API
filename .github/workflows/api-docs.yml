@@ -35,13 +35,13 @@ jobs:
       contents: read
       pages: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       # 仓库为 public 时读取 Pages 站点地址（base_url），用于 canonical、og:url 和 sitemap.xml。
       - name: 读取 Pages 站点地址
         id: pages
         if: ${{ github.event.repository.visibility == 'public' }}
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       # 导出 openapi.json；生成文档页（坏链接、未知路由、标记缺数据时失败），以及 sitemap.xml 等。
       # SITE_URL 为空（非 public）时省略绝对地址。
       - name: scripts/docs/build-api-site.sh
@@ -50,7 +50,7 @@ jobs:
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: bash scripts/docs/build-api-site.sh dist/api-site
       - name: 上传制品 api-reference
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: api-reference
           path: dist/api-site
@@ -59,7 +59,7 @@ jobs:
       # Pages 可选：仓库可见性为 public 时才打包。
       - name: 打包 Pages 制品
         if: ${{ github.event.repository.visibility == 'public' }}
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:
           path: dist/api-site
 
@@ -83,4 +83,4 @@ jobs:
     steps:
       - name: 部署
         id: deploy
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5

@@ -1,15 +1,18 @@
 name: ci
 
 on:
+  # 标签推送不在这里触发：发布流水线（release.yml）经 workflow_call 调用本工作流。
   push:
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -18,12 +21,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       # Ruff、文件与函数长度、PowerShell 解析与圈复杂度、C# lizard、SQL（ScriptDom 从 NuGet 下载）。
       # pwsh 优先用 PATH 里的；没有时 scripts/quality/pwsh.sh 会下载固定版本并校验 sha256。
+      # 另核对版本号与第三方组件声明。
       - name: scripts/check-quality.sh
         run: bash scripts/check-quality.sh
+      # 发布物里的 *.ps1 对 Windows PowerShell 5.1（2012 R2 起）和 PowerShell 7 的兼容性。
+      - name: scripts/ci/ps-compat.ps1
+        run: pwsh -NoProfile -File scripts/ci/ps-compat.ps1
 
   api-tests:
     name: API 单元测试
@@ -34,8 +41,8 @@ jobs:
       run:
         working-directory: api
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       - name: pytest
         run: uv run pytest -q -n auto
 
@@ -44,13 +51,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       # 离线：不连 U8 服务器、不连数据库。
       - name: unittest co/client/tests
         run: >-
           uv run --no-project --python 3.12 --with cryptography
           python -m unittest discover -s co/client/tests -t . -v
+      # 真实客户端经 HTTP 调模拟桥；API 调模拟桥的端到端测试在 api/tests/test_simbridge.py。
+      - name: unittest co/simbridge/tests
+        run: >-
+          uv run --no-project --python 3.12 --with cryptography
+          python -m unittest discover -s co/simbridge/tests -t . -v
 
   co-e2e-probe:
     name: co 单元测试 (${{ matrix.suite }})
@@ -61,8 +73,8 @@ jobs:
       matrix:
         suite: [e2e, probe]
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       # 全部离线：不连 U8 服务器、不连数据库。e2e 与 probe 的测试需要 cryptography。
       - name: unittest co/${{ matrix.suite }}/tests
         run: >-
@@ -74,8 +86,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       # 只用标准库，离线。
       - name: unittest mcp/tests
         run: uv run --no-project --python 3.10 python -m unittest discover -s mcp/tests -t mcp -v
@@ -88,18 +100,47 @@ jobs:
       run:
         working-directory: events
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       # 假桥、假 Redis，离线。pyproject 把仓库根加进 pythonpath（签名和口令加密用 co/client）。
       - name: pytest
         run: uv run pytest -q
+
+  windows-python:
+    name: API 与事件服务单元测试 (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      # 与安装包带的解释器同版本；源码与测试数据都是 UTF-8。
+      UV_PYTHON: "3.12"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - name: pytest api
+        working-directory: api
+        run: uv run --frozen pytest -q -n auto
+      - name: pytest events
+        working-directory: events
+        run: uv run --frozen pytest -q
+      - name: 启动冒烟（HTTP 与 HTTPS）
+        working-directory: api
+        shell: pwsh
+        run: ../scripts/ci/smoke-api.ps1
+      - name: 开发命令冒烟（dev.ps1 build-bridge、run）
+        shell: powershell
+        run: ./scripts/ci/smoke-dev.ps1
 
   leak-public:
     name: 公开仓库泄露扫描
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # 只用标准库，不带任何私有词表。先测扫描器本身，再扫全部已跟踪的文本文件。
       - name: unittest scripts/tests
         run: python3 -m unittest discover -s scripts/tests -v
@@ -113,22 +154,70 @@ jobs:
           python3 scripts/scan-public.py
 
   windows-build:
-    name: C# 编译（csc x86）并自检
-    runs-on: windows-latest
+    name: C# 编译（csc x86）并自检 (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # 用 .NET Framework 4 自带的 32 位 csc（C# 5）。不需要安装 U8。
       - name: scripts/ci/build-cs.ps1
         shell: pwsh
         run: ./scripts/ci/build-cs.ps1 -OutDir "$env:RUNNER_TEMP/u8co-build"
 
+  api-windows-service:
+    name: API 服务离线包与 Windows 宿主程序 (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      # shell: powershell 是 Windows PowerShell 5.1。
+      - name: api/windows/build-payload.ps1
+        shell: powershell
+        run: ./api/windows/build-payload.ps1
+      - name: scripts/ci/test-api-service.ps1
+        shell: powershell
+        run: ./scripts/ci/test-api-service.ps1
+
+  windows-installer:
+    name: Windows 安装程序构建与冒烟 (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - name: scripts/ci/build-windows.ps1
+        shell: pwsh
+        run: ./scripts/ci/build-windows.ps1 -OutDir "$env:RUNNER_TEMP/u8co-dist" -RequireAll
+      # 无人值守安装 API 服务和管理工具（不需要 U8）：安装、健康检查、更新、卸载。
+      - name: installer/tests/smoke.ps1
+        shell: powershell
+        run: |
+          $setup = @(Get-ChildItem -Path "$env:RUNNER_TEMP\u8co-dist\release" -Filter "U8-ERP-CO-API-setup-*.exe")[0].FullName
+          ./installer/tests/smoke.ps1 -Setup $setup
+
   probe-build:
-    name: comprobe 编译（csc x86）
-    runs-on: windows-latest
+    name: comprobe 编译（csc x86） (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # 与桥同一个 32 位 csc（C# 5）。
       - name: 编译 co/probe/comprobe
         shell: pwsh
@@ -151,3 +240,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "编译失败,退出码 $LASTEXITCODE" }
           Copy-Item -LiteralPath (Join-Path $probe "comprobe.exe.config") -Destination $dir -Force
           Write-Host "已生成 $out"
+
+  # 分支规则只要求这一项（名称见发布步骤）。新增任务时加进 needs。
+  ci-ok:
+    name: ci-ok
+    needs: [quality, api-tests, co-tests, co-e2e-probe, mcp-tests, events-tests, windows-python, leak-public, windows-build, api-windows-service, windows-installer, probe-build]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: 汇总各任务结果
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            [[ "$result" == success ]] || exit 1
+          done

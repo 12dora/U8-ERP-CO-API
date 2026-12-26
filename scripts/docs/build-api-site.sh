@@ -4,6 +4,7 @@
 #   index.html、*.html      docs/nav.json 列出的页面（scripts/docs/build_site.py，实现在 scripts/docs/docsite/）
 #   *.md                    每页的 Markdown 原文（生成器标记已展开），供 AI 代理读取
 #   assets/                 docs/site/site.css、site.js（全部本地，不走 CDN）
+#   images/                 docs/images/ 的图片
 #   llms.txt、catalog.json、search-index.json、404.html、robots.txt，以及有站点地址时的 sitemap.xml
 #
 # 环境变量（都可不设，CI 在构建时给出，文件里不写固定地址）：
@@ -24,7 +25,7 @@ OUT="${1:-${ROOT}/dist/api-site}"
 mkdir -p "${OUT}"
 OUT="$(cd "${OUT}" && pwd)"
 # 清掉上次的产物（输出目录可能是复用的）。
-rm -rf "${OUT}/guide" "${OUT}/ref" "${OUT}/assets" "${OUT}/docs"
+rm -rf "${OUT}/guide" "${OUT}/ref" "${OUT}/assets" "${OUT}/images" "${OUT}/docs"
 rm -f "${OUT}"/*.html "${OUT}"/*.md "${OUT}/openapi.json" "${OUT}/scalar.standalone.js" \
   "${OUT}/robots.txt" "${OUT}/sitemap.xml" "${OUT}/llms.txt" "${OUT}/catalog.json" "${OUT}/search-index.json"
 

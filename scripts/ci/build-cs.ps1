@@ -13,6 +13,7 @@ $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $false
 
 $RepoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "../.."))
+. (Join-Path $RepoRoot "co/Version.ps1")
 $CommonRefs = @("/reference:System.dll", "/reference:System.Core.dll", "/reference:System.Web.Extensions.dll")
 
 function Get-CscExe {
@@ -97,7 +98,8 @@ function Build-Bridge([string]$Csc, [string]$Dir) {
     $extra = @("/reference:System.ServiceProcess.dll", "/reference:System.Data.dll", "/reference:System.Transactions.dll")
     $extra += Get-SqlResourceArgs $bridge
     $extra += Get-TextResourceArgs $bridge
-    Invoke-Csc $Csc $out $extra (Get-CsSource (Join-Path $bridge "src"))
+    $sources = @(Get-CsSource (Join-Path $bridge "src")) + @(New-VersionSource (Join-Path $Dir "AssemblyVersion.g.cs"))
+    Invoke-Csc $Csc $out $extra $sources
     Copy-Item -LiteralPath (Join-Path $bridge "u8co-bridge.exe.config") -Destination $Dir -Force
     return $out
 }
