@@ -103,7 +103,7 @@ action: close, reopen
 部分完成：总账步骤失败时，本次请求里已提交的其他模块和更早的总账期间不回滚。
 
 - 状态码和错误码不变，`message` 末尾列出已结账（取消结账）的部分。
-- `detail.done`、`detail.pending` 是 `[{module, fiscal_year, period}]`。
+- 4xx 失败时另附 `detail.done`、`detail.pending`（`[{module, fiscal_year, period}]`）；504 `outcome_unknown` 不附 `detail`，已完成步骤仅在 `message` 中列出。
 - 排除原因后重发同一 `through` 请求，只结剩下的期间。
 
 预演是 `rollback` 模式：整个计划（总账也只改结账标志）在事务里执行后回滚，不调用 U8 应用服务（不做月末结账检查、不写 U8 的检查报告），`detail.periods` 是会结账的期间。所以 U8 月末结账检查的拒绝预演时查不出来。

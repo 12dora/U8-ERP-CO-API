@@ -170,7 +170,7 @@ doc = client.load_voucher(call, "sale_order")
 | `status`、`code`、`message` | HTTP 状态、错误码、说明 |
 | `field` | 出错字段路径 |
 | `hint` | 桥给出的提示；未给出时为空串 |
-| `detail` | 桥在 4xx 上给出的结构化补充（如存货核算记账拒绝时的 `uncosted`、`uncosted_total`）；没有时为 `None` |
+| `detail` | 桥在 4xx、502 `u8_fields_ignored` 及 503 `unavailable`（仅 `reason: "no_connection"`）上给出的结构化补充（如存货核算记账拒绝时的 `uncosted`、`uncosted_total`）；没有时为 `None` |
 
 - 常见错误码有对应子类，如 `U8CoStateMismatch`、`U8CoRejected`、`U8CoLoginFailed`、`U8CoBusy`。
 - 审批流的 `not_submitted`、`already_submitted`、`not_current_approver`、`workflow_disabled` 和 `stock_shortage` 各有子类。

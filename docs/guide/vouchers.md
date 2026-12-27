@@ -790,6 +790,7 @@ POST vouchers/generate
 | 目标 | 来源（`source_type`，第一个是缺省） |
 | --- | --- |
 | [`sale_invoice`](../ref/sales/sale-invoice.md#generate) | `dispatch`、`sale_return`（后者须开启 `allowMixedReturnInvoices`） |
+| [`dispatch`](../ref/sales/dispatch.md#generate-sources) | `sale_order` |
 | [`purchase_in`](../ref/stock/purchase-in.md#generate-sources) | `purchase_order`、`arrival`、`qm_incoming_check`、`purchase_return`、`qm_incoming_reject` |
 | [`arrival`](../ref/purchase/arrival.md#generate) | `purchase_order` |
 | [`purchase_return`](../ref/purchase/purchase-return.md#generate) | `arrival`、`purchase_order` |

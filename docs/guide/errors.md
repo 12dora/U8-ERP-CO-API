@@ -21,7 +21,7 @@ API 的错误体（桥的形状见[下文](#bridge-vs-api)）：
 | `retryable` | 仅 API，总有 | 布尔。`true` 表示请求没有执行，按 `Retry-After` 稍后重发；其余一律 `false`，`outcome_unknown` 也是 `false`，见[重试](#retry) |
 | `field` | 可定位具体字段时 | 出错字段在请求体中的路径。桥在 401 以外的 4xx 上均可能返回；API 在 400、409 及 403 `operator_forbidden` 上转出（409 如 `abbrname_taken` 的 `fields.abbrname`） |
 | `hint` | 可能省略 | 简短的中文处理建议。桥返回时优先使用桥的文本（最长 300 字符），否则 API 按错误码补充缺省值。401 和 500 不返回 |
-| `detail` | 可能省略 | 结构化补充（JSON 对象），由各路由自行定义键。API 仅在 4xx（401 除外）、504 `outcome_unknown` 和 502 `u8_fields_ignored` 上返回 |
+| `detail` | 可能省略 | 结构化补充（JSON 对象），由各路由自行定义键。API 仅在 4xx（401 除外）、504 `outcome_unknown`、503 `unavailable` 和 502 `u8_fields_ignored` 上返回 |
 | `step`、`path`、`rolled_back`、`warnings` | 仅[组合写入](writes.md#compose) | 出错步骤的下标和路由、是否已回滚、预演提醒码 |
 
 `field` 的写法：点号分隔，键名写法同调用方发来的（桥自己生成的路径用小写），数组下标从 0 开始，例如 `lines`、`head.ccuscode`、`lines.2.iquantity`（不知道下标时 `lines.iquantity`）、`fields.ccusname`（档案）、`items.0.archive`。只含字母、数字、`_`、`.`、`-`，最长 200。
@@ -29,11 +29,12 @@ API 的错误体（桥的形状见[下文](#bridge-vs-api)）：
 `detail` 的例子：
 
 - 存货核算记账 409：`uncosted`（`[{wh, inv, batch}]`，最多 20 项）和 `uncosted_total`。
+- 发货单参照多张销售订单、表头字段不同的 409：`reason=source_mismatch`、`fields`（不同的字段名）。
 - 新增、生单回读类型不符的 504 `outcome_unknown`：`reason=type_mismatch`、`id`。
 
 API 转出桥给的 `detail` 时：
 
-- 403 和 504 `outcome_unknown` 只保留标量值（字符串同 `message` 截断）。
+- 403 和 504 `outcome_unknown` 只保留标量值（字符串同 `message` 截断）；503 `unavailable` 仅保留已知的 `detail.reason`（当前为 `no_connection`）。
 - 不是对象、为空或序列化后超过 32 KiB 时丢掉；`cascade_incomplete` 的上限是 64 KiB。
 - 桥的整个错误响应超过 64 KiB 时返回 502 `bad_response`。
 
@@ -41,6 +42,24 @@ API 自身请求校验失败时：
 
 - 仍返回 400 `bad_request`，`message` 为「请求参数无效：<field>」；无法定位时为「请求参数无效」。
 - `field` 取校验器报告的首个错误位置（去掉开头的 `body`）；查询参数 `fields`、`compact` 出错时分别为 `fields` / `compact`。
+
+## 原因码（`detail.reason`） {#reasons}
+
+部分错误除 `code` 外，在 `detail.reason` 提供稳定的细分原因码。调用方按 `code`、`detail.reason` 和 `detail.current` 分支处理，不解析 `message` 文本。
+
+| `detail.reason` | 对应 `code` | 含义 | 调用方处理 |
+| --- | --- | --- | --- |
+| `by_line_unsupported` | `state_mismatch` | 当前账套核销方式不支持按行核销 | 改按整张核销或按行序依次分摊金额后重试 |
+| `zero_total` | `state_mismatch` | 待制单单据无剩余分录，或借贷绝对发生额合计为 0，无需制单 | 视为无需生成凭证，跳过制单流程 |
+| `period_closed` | `state_mismatch` | 所涉会计期间或模块月份已结账 | 核对目标期间，改用未结账期间或取消结账后重试 |
+| `year_missing` | `login_failed` | 账套中不存在登录日期对应的会计年度 | 核对登录日期，或先在 U8 中建立对应年度账套 |
+| `archive_missing` | `not_found` | 请求查询或引用的基础档案不存在 | 核对档案编码，或先新增对应档案后重试 |
+| `route_missing` | `not_found` | 请求路径未在桥中登记 | 核对接口路径及桥版本，升级桥后重试 |
+| `document_missing` | `not_found` | 请求查询的单据、凭证或票据不存在 | 核对类型与标识，确认目标单据是否已删除 |
+| `document_unreadable` | `not_found` | 该主键的记录仍存在，但不属于请求的类型，或 U8 组件、视图未返回单据 | 不可作为删除证据；请核对单据类型和数据 |
+| `no_connection` | `unavailable` | 目标账套尚无可用数据库连接 | 先执行一次该账套登录，或配置 `sql.json` 后重试 |
+
+下列接口在 `expect` 字段值比对不符并拒绝（`state_mismatch`）时，于 `detail.current` 返回当前值字典（调用方据此核对并刷新本地数据）：客户专管业务员、客户字段、客户收货地址、客户开票单位、人员业务员、销售订单自定义项、发货单表头修正、固定资产卡片修改、暂估成本录入。人员操作员对应接口不支持 `expect`，但在人员或操作员对应关系冲突（`state_mismatch`）时，同样于 `detail.current` 返回当前对应值（`person` 或 `user`，空串表示无对应）。基于哈希的并发校验不返回 `detail.current`（例如 `arap/voucher/redo` 的 `expect.rows_hash` 不符时返回 `detail.reason=stale` 与 `detail.rows_hash`）。
 
 ## 错误码表 {#codes}
 

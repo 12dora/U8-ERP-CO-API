@@ -225,7 +225,7 @@ POST dispatches/verify
 
 ## 参照生单 {#generate}
 
-参照已审核、未关闭的销售订单行生成发货单。
+参照一张或多张已审核、未关闭的销售订单，按行生成未审核的发货单。
 
 ```op
 POST vouchers/generate
@@ -254,6 +254,31 @@ type: dispatch
 - 表体扩展自定义项由接口按来源订单行 `iSOsID` 找到本次保存的发货单行后写入并逐项回读。保存的行与请求不一致（行数不等、某个请求行不是恰有一条数量相同的发货单行）时回滚并 409 `u8_rejected`「U8 保存的明细与请求不一致」。
 - 接口不保证订单行的 `cbdefineN` 带到发货单行，需要时在请求里给出。
 - 新单主键和单号的取法、类型不符的处理见[参照生单](../../guide/vouchers.md#generate)。
+
+### 多张销售订单 {#generate-sources}
+
+一张发货单参照多张销售订单时，用 `sources` 代替 `id` 和 `lines`：
+
+```json
+{"acc": "801", "operator": "op001", "password": "…", "type": "dispatch", "head": {"ddate": "2026-01-16"},
+ "sources": [{"id": 1000123, "lines": [{"source_line_id": 1000456, "quantity": 5, "cwhcode": "W01"}]},
+             {"id": 1000130, "lines": [{"source_line_id": 1000470, "quantity": 3, "cwhcode": "W01"}]}]}
+```
+
+| 项 | 规则 |
+| --- | --- |
+| 格式 | 通用规则见[多张来源](../../guide/vouchers.md#generate-sources)。每张来源的 `lines` 同单张订单，逐行核对剩余数量；表体行按 `sources` 的顺序排列 |
+| 一致性 | 各张订单的客户 `ccuscode`、币种 `cexch_name`、汇率 `iexchrate`、表头税率 `itaxrate`、业务类型 `cbustype`、销售类型 `cstcode`、现款结算标志 `bcashsale`、部门 `cdepcode`、开票单位 `cinvoicecompany`、付款条件 `cpaycode`、收付款协议 `cgatheringplan`、发运方式 `csccode`、收货地址编码 `caddcode`、收货地址 `ccusoaddress` 须与第一张相同 |
+| 不一致 | 409 `state_mismatch`，`field` 为 `sources.<i>`，`detail.reason` 为 `source_mismatch`，`detail.fields` 列出不同的字段名。请求的 `head` 给了其中的字段时同样核对 |
+| 表头 | 订单号 `csocode` 和 `head` 没有给的字段取第一张订单，包括业务员 `cpersoncode`、表头自定义项和联系人（各订单可以不同）；`head` 给了业务员时用给的；备注 `cmemo` 只取 `head`。哪张订单在前由调用方决定 |
+| 表体 | 每行的订单号、订单行号、价格和税率取自己的订单 |
+
+- 操作员须能读取每张来源订单（功能权限和数据权限，同 `vouchers/load`），否则 403 `no_permission`，`field` 为 `sources.<i>`。
+- U8 重算某一行的数量时拒绝，409 `u8_rejected`，`field` 为 `sources.<i>.lines.<j>`；保存后按来源行核对行数和数量，不一致时回滚并返回 409 `u8_rejected`。
+- 整张单据在一个事务里保存，保存前锁住各订单再核对一次：期间被关闭、弃审或发走而剩余不够时 409。各订单行的累计发货数量 `iFHQuantity` 分别回写；修改、变更、删除发货单时分别增减。
+- 由这张发货单生成的销售出库单，每行的 `iorderdid`、`iordercode` 是自己的订单。
+- 修改时新增行可以来自本单已有的任一张来源订单，不能新增其他订单的行。
+- `meta` 的 `features.dispatch_multi_source` 为 `true` 表示支持；没有这一项的版本不支持，返回 400。
 
 ## 变更已审核发货单 {#change}
 

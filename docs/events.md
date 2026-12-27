@@ -147,18 +147,18 @@ rowversion 无法感知删除（行已不存在）。服务每隔 `delete_scan_m
 
 **空扫描须逐张确认。** 未扫到任何单据而快照非空时，可能确已全部删除，也可能是账套或权限异常。服务按快照中的 `id` 逐张调用 `vouchers/load` 确认（最多 `empty_scan_confirm_max` 张，缺省 50）：
 
-- 每一张均得到桥明确返回的「单据不存在」（HTTP 404，错误体 JSON 中显式带 `"code": "not_found"`，且非「未知路径」），或「单据改属了另一个类型」（见下文）：视为均已不在该类型下，不存在的照常发送 `deleted`，改属的不发；清除快照，日志（INFO）记一条「主键扫描为空，逐张确认都已不存在」；
-- 读到第一张仍存在的，或读取返回其他错误（403、503、无法连接、未带 `code` 的 404——例如反向代理拦截了 `vouchers/load`、桥的「未知路径」404 等）：立即停止，视为列表或权限异常，本轮作废，`scan_error` 写明「至少 1 张（id=…）仍能读取」或读取错误，不发删除事件；
+- 每一张均得到桥明确返回的缺失证明（HTTP 404，错误体 JSON 中显式带 `"code": "not_found"`，且 `detail.reason` 命中对应路由的允许列表：`vouchers/load`、`notes/get`、`gl/vouchers/load` 仅认 `document_missing`，`archives/get` 认 `archive_missing` 或 `document_missing`；仅旧版桥响应不含 `detail.reason` 键时，退回排除消息文本「未知路径」的兼容规则），或「单据改属了另一个类型」（见下文）：视为均已不在该类型下，缺失的照常发送 `deleted`，改属的不发；清除快照，日志（INFO）记一条「主键扫描为空，逐张确认都已不存在」；
+- 读到第一张仍存在的，或读取返回其他错误（403、503、无法连接、未带 `code` 的 404——例如反向代理拦截了 `vouchers/load`、`detail.reason` 为 `route_missing` / `document_unreadable` / `null` 或其他未列入允许列表的值、旧版桥的「未知路径」404 等）：立即停止，视为列表或权限异常，本轮作废，`scan_error` 写明「至少 1 张（id=…）仍能读取」或读取错误，不发删除事件；
 - 快照多于 `empty_scan_confirm_max` 张，或它设为 0：不确认，这一轮作废（0 即不做逐张确认）；
 - 确认途中服务收到停止信号：立即停下，这一轮作废，不记错误。
 
-**离开类型范围不是删除。** 有些类型共用一张表，按红、蓝字分开：`dispatch`（蓝字发货单）与 `sale_return`（红字发货单），`arrival`（蓝字到货单）与 `purchase_return`（采购退货单）。
+**离开类型范围不是删除。** 有些类型共用一张表，按业务类型、收付方向或红、蓝字分开：例如 `dispatch`（蓝字发货单）与 `sale_return`（红字发货单），`arrival`（蓝字到货单）与 `purchase_return`（采购退货单），`shape_change` / `assembly` / `disassembly`，`scrap_record` / `scrap_disposal`，`ar_receipt` / `ap_payment` / `ar_refund` / `ap_refund`，`ar_bill` / `ap_bill`，质量单据，以及 `ar_note` / `ap_note`。
 
-桥的列表、搜索、读取都只认本类型的单据，读到同表另一个类型的单据时 `vouchers/load` 回 400 `bad_request`，`detail.reason` 是 `type_mismatch`（`detail.type` 是它实际所属的类型）。
+桥的列表、搜索、读取均只认本类型的单据：读到同表另一类型的单据时，发货单、退货单、到货单、采购退货单和到货拒收单返回 400 `bad_request`（`detail.reason` 为 `type_mismatch`，`detail.type` 为实际所属类型）；其余类型返回 404 `not_found`，`detail.reason` 为 `document_unreadable`，按「仍存在」处理。
 
 所以快照里记在某个类型下、扫描里不见了的单据，服务不直接发 `deleted`，而是逐张 `vouchers/load` 确认（同样最多 `empty_scan_confirm_max` 张，0 表示不确认）：
 
-- 回答 `type_mismatch`：单据还在，只是不属于这个类型。服务清掉这个类型的快照，不发 `deleted`；它在所属类型下有自己的事件。
+- 回答 `type_mismatch` 或 `document_unreadable`：单据还在，只是不属于这个类型或按本类型无法读取。服务清掉这个类型的快照，不发 `deleted`；它在所属类型下有自己的事件。
 - 其他回答（不存在、仍能读取、别的错误）：发 `deleted`。
 
 这条规则不依赖具体类型，任何一对同表类型都一样；水位倒退后的整轮重读也同样处理。
@@ -216,7 +216,7 @@ rowversion 无法感知删除（行已不存在）。服务每隔 `delete_scan_m
 其他规则：
 
 - 首次运行：有时间戳的档案按水位、没有时间戳的按第一次整表比对，只记快照，不发 `created`（`backfill_events=true` 时发，只限状态库全新时就开着的档案，见「首次运行」）。
-- 编码扫描或整表比对未读到任何记录、而快照非空时，按编码逐条调用 `archives/get` 确认，规则同上文「删除」（同一个 `empty_scan_confirm_max` 上限，仅认「档案不存在」的 404）；`archives/get` 仅执行 SQL，不占点数。
+- 编码扫描或整表比对未读到任何记录、而快照非空时，按编码逐条调用 `archives/get` 确认，规则同上文「删除」（同一个 `empty_scan_confirm_max` 上限，仅认 `detail.reason` 为 `archive_missing` 或 `document_missing` 的 404，旧版桥不含 `detail.reason` 时退回排除「未知路径」的兼容规则）；`archives/get` 仅执行 SQL，不占点数。
 - 有时间戳的档案中任何列变更均会更新 `ufts`，事件仅含上述四项，获取全部字段须按 `code` 调用 `archives/get`。
   - 只改了 `ufts` 以外看不出差别的列也发 `modified`。
   - 若夜间任务或其他程序重写档案行，时间戳会变而事件字段不变，产生 `prev` 与 `curr` 相同的 `modified`；消费方应比较 `prev` / `curr`，勿把无字段变化的 `modified` 当作业务变更，或像档案缓存那样把同一批事件合成一次增量同步。

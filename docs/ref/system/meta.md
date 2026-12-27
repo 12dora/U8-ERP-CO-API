@@ -60,7 +60,7 @@ GET meta
 | `gl_field_refs` | 总账分录键到档案类型：`account` → `account`、`dept` → `department`、`person` → `person`、`customer` → `customer`、`supplier` → `vendor`、`item` → `project`、`settle` → `settle_style`、`currency` → `currency`、`sign` → `voucher_sign` |
 | `dry_run_routes` | 单据路由以外的写路由的预演模式，例如 `{"gl/vouchers/create": "validate", "archives/create": {"project": "rollback", "*": "validate"}, "arap/writeoff": "rollback"}`；值是模式名，或按档案类型分的对象（`*` 为其余类型）。不在表里的路由不支持预演，见 [写入](../../guide/writes.md#dry-run) |
 | `dry_run_routes_notes` | 依赖账套选项的预演模式补充说明，例如[常规五项核算设置](../period/ia.md#scope)以外的 `ia/post`、`ia/period_end`、`periods/close` 预演返回 `validate` |
-| `features` | 运行信息，例如 COM 签名自检 `signatures`（对象）、单据行数上限 `max_lines`（缺省 500，见[配置](../../configuration.md)），可能随时变化。各操作的上限以 `writable` 的 `lines_max` 为准 |
+| `features` | 运行信息，例如 COM 签名自检 `signatures`（对象）、单据行数上限 `max_lines`（缺省 500，见[配置](../../configuration.md)）、发货单能否参照多张销售订单 `dispatch_multi_source`，可能随时变化。各操作的上限以 `writable` 的 `lines_max` 为准 |
 | `read_only_accounts`、`read_only_exceptions` | 桥的只读账套和只读例外摘要，见 [健康检查](health.md#health-fields) |
 
 `routes` 每项（分派表里的路由和 `login-check` 按路径排序，之后是 `meta`、`compat/status`、`perm/check_operations`、`meta/accounts`，请按 `path` 查找）：
