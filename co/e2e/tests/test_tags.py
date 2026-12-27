@@ -176,6 +176,7 @@ EXCLUSIVE = [
     "archive-exchange-rate-floating",
     "report-customer-credit-flip",
     # 销售发票字段权限：临时改测试操作员本人的 07/cDefine10、07/iNatSum。
+    "dispatch-multi-order-perm",
     "sale-invoice-advance-cycle",
     "col-auth-mask-sale-invoice-taxno",
     "col-auth-mask-sale-invoice-amount",

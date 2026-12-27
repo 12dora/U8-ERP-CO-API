@@ -122,6 +122,7 @@ from co.e2e.casespec.invoice_credit_sql import invoice_credit_samples
 from co.e2e.casespec.dispatch_credit_sql import dispatch_credit_samples
 from co.e2e.casespec.return_credit_sql import return_credit_samples
 from co.e2e.casespec.dispatch_line_bdefine_sql import dispatch_bdefine_samples
+from co.e2e.casespec.dispatch_multi_order_sql import dispatch_multi_samples
 from co.e2e.casespec.return_apply_cycle_sql import return_apply_cycle_samples
 from co.e2e.casespec.sale_quote_cycle_sql import sale_quote_cycle_samples
 from co.e2e.casespec.arap_refund_sql import arap_refund_samples
@@ -257,7 +258,7 @@ def _round_samples_more() -> list[tuple[str, str]]:
     rows.extend(made_samples() + serials_samples() + serials_gen_samples() + serials_bins_samples())  # made_inv / mo_alloc；stock_serials
     rows.extend(sale_out_trim_samples())  # sale_out_trim
     rows.extend(sale_out_lines_samples())  # sale_out_lines
-    rows.extend(dispatch_add_samples() + voucher_change_samples() + red_invoice_edit_samples() + sale_edit_more_samples() + sale_out_invoiced_defines_samples() + recode_samples() + blue_red_samples() + tax_fix_samples() + invoice_multi_samples() + invoice_red_out_link_samples() + invoice_sum_samples() + invoice_rate_samples() + invoice_credit_samples() + dispatch_credit_samples() + return_credit_samples() + dispatch_bdefine_samples())  # dispatch_add / recode / sale_blue_red；invoice_multi / invoice_red_out_link / invoice_sum / invoice_rate / invoice_credit；dispatch_line_bdefine
+    rows.extend(dispatch_add_samples() + dispatch_multi_samples() + voucher_change_samples() + red_invoice_edit_samples() + sale_edit_more_samples() + sale_out_invoiced_defines_samples() + recode_samples() + blue_red_samples() + tax_fix_samples() + invoice_multi_samples() + invoice_red_out_link_samples() + invoice_sum_samples() + invoice_rate_samples() + invoice_credit_samples() + dispatch_credit_samples() + return_credit_samples() + dispatch_bdefine_samples())  # dispatch_add / recode / sale_blue_red；invoice_multi / invoice_red_out_link / invoice_sum / invoice_rate / invoice_credit；dispatch_line_bdefine
     rows.extend(sale_out_nosrc_update_samples())  # sale_out_nosrc_update
     rows.extend(sale_out_nosrc_samples())  # sale_out_nosrc
     rows.extend(chain_samples() + qm_wf_cycle_samples() + compose_sale_out_code_samples())  # chain_sale / chain_purchase / ar_bill_voucher；qm_wf_cycles

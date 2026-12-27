@@ -94,9 +94,9 @@ KNOWN_CONCAT_SITES = {
     "SqlRead.cs": 4,
     "StockCall.cs": 1, "StockCallGen.cs": 1, "StockCo.cs": 2, "StockCoDown.cs": 3, "StockDom.cs": 1,
     "StockEditSrc.cs": 1, "StockEditSrcCheck.cs": 2, "StockEditSrcMat.cs": 1, "StockEditSrcSale.cs": 2, "StockGen.cs": 1, "StockGenSale.cs": 2,
-    "StockMisc.cs": 4, "StockNewRows.cs": 1, "StockPosClearSql.cs": 3, "StockPosGuard.cs": 1, "StockSnRead.cs": 6,
+    "StockMisc.cs": 3, "StockNewRows.cs": 1, "StockPosClearSql.cs": 3, "StockPosGuard.cs": 1, "StockSnRead.cs": 6,
     "StockSnSave.cs": 3, "UapRun.cs": 1, "UapTable.cs": 12,
-    "VoucherAttach.cs": 2, "VoucherHeadFixDown.cs": 1, "VoucherScope.cs": 1, "VoucherSearchSql.cs": 1,
+    "VoucherAttach.cs": 2, "VoucherHeadFixDown.cs": 1, "VoucherScope.cs": 2, "VoucherSearchSql.cs": 1,
     "VoucherSoDefinesDown.cs": 2, "VoucherSoDefinesLinks.cs": 2, "VoucherViewSql.cs": 2, "WfSql.cs": 1,
     # 表名来自单据类型登记（Kinds、ListKinds、MfgSrcLock / PuSrcLock 的常量）、质检规格的视图常量，或本连接的临时表 #u8co_positions。
     "ListLineFilters.cs": 1, "ListSince.cs": 2, "ListSourceFilter.cs": 2, "QmMergeRead.cs": 1,

@@ -86,7 +86,8 @@ is_app_py() {
   [[ "$1" == api/* || "$1" == co/* || "$1" == events/* || "$1" == mcp/* ]] && return 0
   [[ "$1" == scripts/scan-public.py || "$1" == scripts/docs/*.py || "$1" == scripts/tests/* \
     || "$1" == scripts/compat_cs.py || "$1" == scripts/dev/*.py || "$1" == scripts/quality/sql/*.py \
-    || "$1" == scripts/quality/check_version.py || "$1" == scripts/quality/notices*.py ]]
+    || "$1" == scripts/quality/check_version.py || "$1" == scripts/quality/check_msg_decision.py \
+    || "$1" == scripts/quality/notices*.py ]]
 }
 
 # 与 cs_metrics.py 一致：co/ 下的 C#（co/bridge 等）、API 的 Windows 宿主程序和 SQL 门禁自己的 C#。各项检查都按目录遍历，缺少的目录直接跳过。
@@ -273,11 +274,7 @@ run_cs() {
   python3 "$ROOT/scripts/quality/cs_metrics.py"
 }
 
-if run_cs; then
-  cs_status=0
-else
-  cs_status=$?
-fi
+run_cs || cs_status=$?
 
 echo "======== SQL ========"
 run_sql() {
@@ -293,11 +290,7 @@ run_sql() {
   return "$status"
 }
 
-if run_sql; then
-  sql_status=0
-else
-  sql_status=$?
-fi
+run_sql || sql_status=$?
 
 echo "======== 霰弹 ========"
 run_shotgun() {
@@ -315,10 +308,14 @@ run_shotgun() {
     --config "$ROOT/scripts/quality/shotgun.json" --only-shotgun
 }
 
-if run_shotgun; then
-  shotgun_status=0
+run_shotgun || shotgun_status=$?
+
+echo "======== 消息判定 ========"
+msg_status=0
+if [[ "$CHANGED" -eq 1 ]]; then
+  python3 -B "$ROOT/scripts/quality/check_msg_decision.py" --subset "${CHANGED_FILES[@]}" || msg_status=$?
 else
-  shotgun_status=$?
+  python3 -B "$ROOT/scripts/quality/check_msg_decision.py" || msg_status=$?
 fi
 
 echo "======== 版本与声明 ========"
@@ -342,9 +339,10 @@ echo "PowerShell  $(label "$ps_status")"
 echo "C#          $(label "$cs_status")"
 echo "SQL         $(label "$sql_status")"
 echo "霰弹        $(label "$shotgun_status")"
+echo "消息判定    $(label "$msg_status")"
 echo "版本与声明  $(label "$release_status")"
 if [[ "$ruff_status" -eq 0 && "$size_status" -eq 0 && "$ps_status" -eq 0 && "$cs_status" -eq 0 && "$sql_status" -eq 0 && "$shotgun_status" -eq 0 \
-  && "$release_status" -eq 0 ]]; then
+  && "$msg_status" -eq 0 && "$release_status" -eq 0 ]]; then
   echo "通过"
   exit 0
 fi

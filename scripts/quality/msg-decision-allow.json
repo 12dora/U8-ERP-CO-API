@@ -1,0 +1,120 @@
+{
+  "max_count": 23,
+  "entries": [
+    {
+      "file": "co/bridge/src/GlFxNet.cs",
+      "contains": "text.IndexOf(\"余额为零\"",
+      "reason": "U8 BalanceRule 余额为零异常暂无类型化错误号，待实测替换"
+    },
+    {
+      "file": "co/bridge/src/GlFxSave.cs",
+      "contains": "body.IndexOf(\"token失效\"",
+      "reason": "U8 应用服务 AuthFilterOutside 可返回 HTTP 200 令牌失效文本，待实测确认结构化信号"
+    },
+    {
+      "file": "co/bridge/src/GlOpsSvc.cs",
+      "contains": "body.IndexOf(\"token失效\"",
+      "reason": "U8 应用服务 AuthFilterOutside 可返回 HTTP 200 令牌失效文本，待实测确认结构化信号"
+    },
+    {
+      "file": "co/bridge/src/GlPnlNet.cs",
+      "contains": "FirstLine(ex.Message).IndexOf(\"余额为零\"",
+      "reason": "U8 BalanceRule 余额为零异常暂无类型化错误号，待实测替换"
+    },
+    {
+      "file": "co/bridge/src/GlSaveCheck.cs",
+      "contains": "rejected.IndexOf(\"线索号\"",
+      "reason": "回读事实无法证明凭证归属，需保留线索号文本兜底避免提交后失败被误判 409 导致重复保存"
+    },
+    {
+      "file": "co/bridge/src/GlSaveCheck.cs",
+      "contains": "body.IndexOf(\"token失效\"",
+      "reason": "U8 应用服务 AuthFilterOutside 可返回 HTTP 200 令牌失效文本，待实测确认结构化信号"
+    },
+    {
+      "file": "co/bridge/src/MoApi.cs",
+      "contains": "text.IndexOf(\"IPC\"",
+      "reason": "U8 U8ApiComBroker 返回远程调用 IPC 失败文本，待实测异常类型或 HResult"
+    },
+    {
+      "file": "co/bridge/src/PeriodGlSvc.cs",
+      "contains": "(body ?? \"\").IndexOf(\"token失效\"",
+      "reason": "U8 应用服务 AuthFilterOutside 可返回 HTTP 200 令牌失效文本，待实测确认结构化信号"
+    },
+    {
+      "file": "co/bridge/src/QmOthChk.cs",
+      "contains": "ex.Message.IndexOf(NoBodyRows",
+      "reason": "U8 AddVoucherByRef 无表体行拒绝暂无错误号，待实测 ErrBag 属性"
+    },
+    {
+      "file": "co/bridge/src/TaskIdClash.cs",
+      "contains": "message.IndexOf(\"UA_TaskLog\"",
+      "reason": "U8 COM 吞掉 SQL 错误号 2627 后仅返回文本，用于识别并映射可重试 503"
+    },
+    {
+      "file": "co/bridge/src/TaskIdClash.cs",
+      "contains": "message.IndexOf(\"PRIMARY KEY\"",
+      "reason": "U8 COM 吞掉 SQL 错误号 2627 后仅返回文本，用于识别并映射可重试 503"
+    },
+    {
+      "file": "co/bridge/src/U8Session.cs",
+      "contains": "text.IndexOf(LicenseRetry.FullMark",
+      "reason": "U8 clsLogin.ShareString 许可点数饱和文本判定，待实测登录错误号或租约计数"
+    },
+    {
+      "file": "co/bridge/src/WfProxy.cs",
+      "contains": "text.IndexOf(PluginDisagreeText",
+      "reason": "仅向人工附带终审插件不同意提示，不改变状态码、错误码与业务分支"
+    },
+    {
+      "file": "co/bridge/src/WorkContext.cs",
+      "contains": "ex.Message.IndexOf(token",
+      "reason": "仅检查异常消息是否含会话令牌以便擦除，非业务判定"
+    },
+    {
+      "file": "co/manager/src/Core/EventsJson.cs",
+      "contains": "problem.StartsWith(HeadProblem",
+      "reason": "管理工具兼容旧版事件推送服务 /healthz problems 文本条目"
+    },
+    {
+      "file": "co/manager/src/Core/EventsJson.cs",
+      "contains": "problem.IndexOf(FailedMark",
+      "reason": "管理工具兼容旧版事件推送服务 /healthz 出箱首条错误文本提取"
+    },
+    {
+      "file": "co/manager/src/Core/EventsJson.cs",
+      "contains": "Named.Match(problem)",
+      "reason": "管理工具解析事件推送服务 /healthz problems 文本中的账套与类型"
+    },
+    {
+      "file": "co/manager/src/Core/EventsJson.cs",
+      "contains": "problem.EndsWith(Stale",
+      "reason": "管理工具兼容旧版事件推送服务 /healthz 轮询停滞文本去重"
+    },
+    {
+      "file": "api/u8co_api/co_bridge.py",
+      "contains": "exc.message == AUTH_FAILED",
+      "reason": "setup --check 区分桥 401 认证失败与其他 503 不可达错误"
+    },
+    {
+      "file": "api/u8co_api/co_mgmt_core.py",
+      "contains": "any(m in message for m in _UNKNOWN_FIELD)",
+      "reason": "旧版桥未返回 error.field 时仅返回通用 bad_request，用于向后兼容重试"
+    },
+    {
+      "file": "api/u8co_api/co_mgmt_sales_ic.py",
+      "contains": "\"ic_customers\" in message",
+      "reason": "旧版桥未返回 error.field 时无版本或能力信号，仅兜底识别上限拒绝"
+    },
+    {
+      "file": "api/u8co_api/setup_check.py",
+      "contains": "exc.message == NO_CONNECTION",
+      "reason": "旧版桥未返回 detail.reason 时退回原消息区分无可用连接与其他 503 错误"
+    },
+    {
+      "file": "events/u8co_events/bridge.py",
+      "contains": "text == _UNKNOWN_ROUTE",
+      "reason": "旧版桥未返回 detail.reason 时退回原消息排除未知路径"
+    }
+  ]
+}

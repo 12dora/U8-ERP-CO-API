@@ -174,6 +174,7 @@ from co.e2e.casespec.invoice_credit import invoice_credit_cases
 from co.e2e.casespec.dispatch_credit import dispatch_credit_cases
 from co.e2e.casespec.return_credit import return_credit_cases
 from co.e2e.casespec.dispatch_line_bdefine import dispatch_bdefine_cases
+from co.e2e.casespec.dispatch_multi_order import dispatch_multi_cases
 from co.e2e.casespec.stock_arc_bundle import stock_arc_cases
 from co.e2e.casespec.gl_unpost import gl_unpost_cases
 from co.e2e.casespec.write_policy import write_policy_cases
@@ -353,7 +354,7 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     # 发货单修改新增参照来源订单的行（自建订单、发货单，本步删除）、红冲蓝字销售发票与销售发票税额拆分修正（自建订单到
     # 蓝字发票，发票删不掉时留给快照还原），与写预演等合一条语句（PLR0915）。
     # 已审核发货单、销售订单、采购订单变更（voucher_change，自建自删）与月底改码链路（recode）并入同一句。
-    later += dispatch_add_cases() + voucher_change_cases() + sale_edit_more_cases() + recode_cases() + blue_red_cases() + red_invoice_edit_cases() + tax_fix_cases() + invoice_multi_cases() + invoice_red_out_link_cases() + invoice_sum_cases() + invoice_rate_cases() + invoice_credit_cases() + dispatch_credit_cases() + return_credit_cases() + dispatch_bdefine_cases() + dry_suite_cases() + taxno_cases() + compose_chain_cases() + compose_sale_out_cases() + compose_sale_out_code_cases() + arap_gl_edit_cases() + arap_zd_engine_cases()  # 写预演、名称解析、幂等结果查询、结构化错误、应付自动核销与制单（失败时 DRY_SUITE_CLEANUP 补偿）；数电号搜索、核销筛选与销售发票字段权限遮蔽；组合写入业务链路；AR/AP 制单重做坏账与总账修改冲销结转；U8 制单引擎（9P/外币9G/iJtStyle=4/合并bUnite*/现结XJ）
+    later += dispatch_add_cases() + dispatch_multi_cases() + voucher_change_cases() + sale_edit_more_cases() + recode_cases() + blue_red_cases() + red_invoice_edit_cases() + tax_fix_cases() + invoice_multi_cases() + invoice_red_out_link_cases() + invoice_sum_cases() + invoice_rate_cases() + invoice_credit_cases() + dispatch_credit_cases() + return_credit_cases() + dispatch_bdefine_cases() + dry_suite_cases() + taxno_cases() + compose_chain_cases() + compose_sale_out_cases() + compose_sale_out_code_cases() + arap_gl_edit_cases() + arap_zd_engine_cases()  # 写预演、名称解析、幂等结果查询、结构化错误、应付自动核销与制单（失败时 DRY_SUITE_CLEANUP 补偿）；数电号搜索、核销筛选与销售发票字段权限遮蔽；组合写入业务链路；AR/AP 制单重做坏账与总账修改冲销结转；U8 制单引擎（9P/外币9G/iJtStyle=4/合并bUnite*/现结XJ）
     # 整条业务链（订单到核销、购销一体、退货）：同一批自建单据逐步向前、逐步退回；与下面的权限核对等合一条语句（PLR0915）。
     # 存货核算记账与月末结账的真实写入：改整个账套的期间状态，独占、排在最后，各自还原（失败时尽力还原）。
     # 写入策略（write_policy_cases）：临时换本通道桥的策略文件（独占，退出时写回原文件），排在真写结账之前。

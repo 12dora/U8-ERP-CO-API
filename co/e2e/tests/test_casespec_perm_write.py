@@ -96,7 +96,7 @@ class PermWriteTests(unittest.TestCase):
     def test_sql_rejects_injection(self) -> None:
         bad = (
             lambda: grant_sql("op", "warehouse", "W'; DROP TABLE x--"),
-            lambda: grant_sql("op", "inventory", "W01"),
+            lambda: grant_sql("op", "vendor", "W01"),
             lambda: bus_set_sql("warehouse", "1; DROP TABLE x"),
             lambda: option_set_sql("position", "True'--"),
             lambda: other_pos_sql("W01", "A'--"),

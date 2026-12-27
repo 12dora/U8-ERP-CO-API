@@ -157,7 +157,7 @@ class ProgIdTest(unittest.TestCase):
 # 成员所在对象没有 ProgID 或是系统组件（SigTable 只核对注册），按对象分组。
 UNREGISTERED_MEMBERS = {
     "USERPVO 的分单字段集合（按 CLSID 建）": "VouchFormats",
-    "ADO 的连接、命令、记录集、参数、字段、错误": """ActiveConnection Append BeginTrans Cancel Close CommandText CommandTimeout
+    "ADO 的连接、命令、记录集、参数、字段、错误": """ActiveConnection Append BeginTrans Cancel Clear Close CommandText CommandTimeout
         CommitTrans ConnectionTimeout Count CreateParameter CursorLocation Description EOF Errors Execute Fields Item MoveNext
         Name NativeError NextRecordset Open Parameters RecordCount RollbackTrans SQLState State Type Value""",
     "MSXML 文档与节点": """appendChild async attributes baseName cloneNode createNode documentElement getAttribute item length

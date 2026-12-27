@@ -61,9 +61,12 @@ INFRA = (
     "ArapMixedVoucherSelfTest.cs",  # 发票 + 应收单合并制单的闸门、解析与预演组合自检，只在 --selftest 跑
     "AsciiIgnoreCase.cs",  # 只读例外的操作员比较规则（与 API 一致）
     "Rows*.cs",
+    "SqlNativeError*.cs",  # 按 SQL Server 错误号识别唯一键冲突和缺表
     "SqlRead.cs",
     "ViewReadSelfTest.cs",  # 视图读取的类型清单与语句自检，只在 --selftest 跑
     "Sta*.cs",
+    "LoginYearCheck.cs",  # U8 拒绝登录后核对年度是否存在，补 detail.reason
+    "Reasons*.cs",  # 错误原因代码的唯一定义，各类拒绝都用
     "OperatorPin*.cs",  # 写线程按操作员固定，每个要登录的任务都经它
     "Tpl*.cs",
     "U8*.cs",

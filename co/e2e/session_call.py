@@ -47,7 +47,7 @@ def _post(secret: str, suffix: str, fields: dict, operator: Operator) -> dict:
         return client._call("POST", "/" + suffix, body, True)
     except U8CoError as exc:
         error = {"ok": False, "status": exc.status, "code": exc.code, "message": exc.message}
-        for key in ("field", "hint"):
+        for key in ("field", "hint", "detail"):
             value = getattr(exc, key, None)
             if value:
                 error[key] = value

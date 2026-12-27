@@ -11,7 +11,8 @@ from co.e2e.casespec.perm_check_sql import nlit
 from co.e2e.casespec.stock_plus_sql import safe_lot
 
 # 对象号 →（模块，控制它的选项）。
-OPTIONS = {"warehouse": ("ST", "bWarehouseCheck"), "position": ("ST", "bPostionCheck"), "customer": ("SA", "bAuth_Cus")}
+OPTIONS = {"warehouse": ("ST", "bWarehouseCheck"), "position": ("ST", "bPostionCheck"), "customer": ("SA", "bAuth_Cus"),
+           "inventory": ("SA", "bAuth_Inv")}
 STOCK_OBJECTS = ("warehouse", "position")
 SALE_OBJECTS = ("customer",)
 
