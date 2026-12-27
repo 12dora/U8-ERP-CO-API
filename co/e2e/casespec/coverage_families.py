@@ -65,7 +65,7 @@ REPORT = ("report-",)
 LIST = ("list-", "stock-current-")
 META = ("meta-fields", "meta-accounts")
 IDEM = ("idempotency-",)
-AUDIT = ("account-foreign",)
+AUDIT = ("account-foreign", "refused-login")
 # U8 兼容性自检（compat/status、compat/check）：桥的自检引擎、签名自检。
 COMPAT = ("compat",)
 # 销售订单 / 采购订单锁定；锁定闸门挂在销售、采购的修改、删除、审核上。

@@ -230,7 +230,14 @@ FIXED_ROUTES = {"/v1/sale-orders/verify": "sale_order", "/v1/dispatches/verify":
 WF_WRITES = frozenset(("submit", "withdraw", "approve", "disagree", "return", "abandon", "resubmit"))
 GL_READS = frozenset(("load", "list"))
 GL_SIGNS = {"create_transfer": "转", "create_bank": "付"}
-SIMPLE_STEPS = {"audit": ("audit",), "health": ("meta",), "badsig": ("meta",), "accforeign": ("meta",), "login": ("login",)}
+SIMPLE_STEPS = {
+    "audit": ("audit",),
+    "health": ("meta",),
+    "badsig": ("meta",),
+    "accforeign": ("meta",),
+    "login": ("login",),
+    "loginrefused": ("login",),
+}
 CORE_LISTS = frozenset(("list_filter", "list_keys", "list_page", "list_mark", "list_since"))
 CUSTOM_FIXED = {
     "meta": ("meta",),

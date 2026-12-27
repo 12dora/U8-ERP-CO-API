@@ -61,6 +61,7 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `bad-signature` | 错误签名得 401 |
 | `account-foreign` | 名单外账套得 403，审计里没有操作员和年度 |
 | `login` | 登录检查 |
+| `refused-login-recovery` | 用不存在的年度登录得 422 `year_missing`，之后同一操作员马上能重新登录 |
 | `compat` | 兼容性自检 `compat/check`：COM 签名范围不是 `drift` 才通过；其余范围与基线的差异只记在说明里；桥没有这条路由（404）记 N/A |
 | `compat-drift` | 库结构变化的自检：在测试账套里改视图条件、被依赖的视图、列类型，加触发器，加一张项目大类表，`compat/check` 必须恰好报出前四处（依赖列在上层视图的 `#deps`），还原后差异与开始时相同。独占运行。通道的桥没有可比的基线，或已有差异超过 200 条时记 N/A，见「兼容性自检的手工演练」 |
 | `sale-verify` / `dispatch-verify` | 未审核的销售订单、蓝字发货单审核再弃审 |

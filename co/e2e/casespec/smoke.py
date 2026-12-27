@@ -68,6 +68,7 @@ def smoke_cases(bag: dict) -> list[CaseSpec]:
         CaseSpec("account-foreign", "名单外账套", (), (Step("accforeign"), Step("audit")), False),
         CaseSpec("login", "登录", (), (Step("login"),), False),
         *compat_cases(),  # 登录之后，进第 1 波；只读
+        CaseSpec("refused-login-recovery", "登录被拒后重新登录", (), (Step("loginrefused"),), False),
         _sale(),
         _dispatch(bag),
     ]

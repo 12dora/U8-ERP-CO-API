@@ -9,7 +9,12 @@ from co.e2e.calllog_io import pull_audit
 from co.e2e.cases import blocked_without_com, rows_since
 from co.e2e.casespec.assertutil import first_cell, judge_cell, judge_verifier
 from co.e2e.casespec.env import Env
-from co.e2e.casespec.login import check_bad_signature, check_foreign_account, try_login
+from co.e2e.casespec.login import (
+    check_bad_signature,
+    check_foreign_account,
+    check_login_after_refused,
+    try_login,
+)
 from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.perm_cache import remember
 from co.e2e.casespec.wiring import has_edit, edit_sql
@@ -123,6 +128,10 @@ def step_login(env: Env, _spec: CaseSpec, _step: Step) -> tuple[str, str]:
     env.ctx.operator_name = env.operator_name
     env.bag["login"] = "1"
     return "PASS", f"年度 {year} 姓名 {env.operator_name}"
+
+
+def step_login_refused(env: Env, _spec: CaseSpec, _step: Step) -> tuple[str, str]:
+    return check_login_after_refused(env.client, env.operator, env.year or env.operator.year, env.today)
 
 
 def step_audit(env: Env, _spec: CaseSpec, _step: Step) -> tuple[str, str]:
