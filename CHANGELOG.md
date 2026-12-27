@@ -5,6 +5,22 @@
 - 第一个带版本号发布的版本是 0.2.0。「开发阶段」各节是发布前的内部里程碑，没有对应的发布包。
 - 0.x 版本之间不保证旧写法继续可用。每一项不兼容的改动都写在本文件里，升级前先看目标版本的「升级须知」和「不兼容的改动」。
 
+## [0.6.0] - 2026-12-27
+
+### 新增
+
+- 一张发货单参照多张销售订单：`vouchers/generate` 的 `type=dispatch` 可用 `sources` 代替 `id` 和 `lines`。各张订单的客户、币种、汇率、税率、部门、付款与收货条件等须相同，否则 409，`detail.fields` 列出不同的字段；业务员可以不同，表头取第一张。操作员须能读取每张来源订单。桥审计日志的 `source_ids` 记全部来源。`meta` 的 `features.dispatch_multi_source` 报告是否支持。见[多张销售订单](docs/ref/sales/dispatch.md#generate-sources)。
+- 错误体的 `detail.reason` 新增稳定的原因代码：`by_line_unsupported`、`zero_total`、`period_closed`、`year_missing`、`archive_missing`、`document_missing`、`document_unreadable`、`route_missing`、`no_connection`；收货地址和发货单表头与 `expect` 不符时返回 `detail.current`。取值和处理方法见[错误码](docs/guide/errors.md#reasons)。HTTP 状态、错误码和提示文字不变。
+
+### 修复
+
+- 合并制单、凭证重做、凭证复制、分步结账和幂等重放在补充说明时丢失 `detail`。
+- 事件服务只在桥明确返回单据或档案不存在时，把空扫描中的单据视为删除；接口不存在、单据改属其他类型或暂时无法读取时不再可能误发 `deleted`。
+
+### 变更
+
+- 桥和接口不再按提示文字判断结果：存货核算月末结账按结账标志、质量单据按数据库记录、唯一键冲突和缺表按 SQL Server 错误号判断；无法确认时返回 504 `outcome_unknown`。U8 只提供文字的少数情形集中登记。
+
 ## [0.5.0] - 2026-12-27
 
 ### 新增
