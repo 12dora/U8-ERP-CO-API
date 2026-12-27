@@ -58,7 +58,7 @@ namespace U8Co
             Dictionary<string, object> head = Rows.One(ctx.Conn, sql, new object[] { id });
             if (head == null)
             {
-                throw new BridgeException(404, "not_found", "单据不存在");
+                throw Reasons.DocumentNotFound("单据不存在");
             }
             Strip(head);
             return head;
@@ -103,7 +103,7 @@ namespace U8Co
             Dictionary<string, object> row = CoRows.HeadRow(ctx.Conn, kind, id);
             if (row == null)
             {
-                throw new BridgeException(404, "not_found", "单据不存在");
+                throw Reasons.DocumentNotFound("单据不存在");
             }
             return CoRows.StateOf(row);
         }

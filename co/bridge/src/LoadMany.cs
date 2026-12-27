@@ -37,8 +37,6 @@ namespace U8Co
             ApiResult result;
             try
             {
-                // 同 vouchers/load 在 Dispatch 里经 StockMisc.Try 做的前置核对：形态转换单只认 cVouchType=15。
-                StockMisc.RefuseOtherAssem(ctx.Conn, kind, id);
                 result = VoucherRead.LoadOne(ctx, kind, id);
             }
             catch (BridgeException ex)

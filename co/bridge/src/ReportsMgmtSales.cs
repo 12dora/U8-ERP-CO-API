@@ -87,6 +87,7 @@ namespace U8Co
             try
             {
                 object[] args = new object[] { ctx.Item.Acc ?? "", year, from, to };
+                SqlNativeError.Clear(ctx.Conn);
                 List<Dictionary<string, object>> rows = Rows.Query(ctx.Conn, ReportsMgmtSalesSql.PeriodSql, args, 13);
                 string[] found = FromPeriods(rows, from, to);
                 if (found != null)
@@ -107,47 +108,10 @@ namespace U8Co
             return CalendarBounds(year, from, to);
         }
 
-        // 读系统库失败的 SQL Server 错误号：229 无权限、208 对象不存在、916 无权访问该库、4060 打不开该库。
-        static readonly int[] Unreadable = new int[] { 229, 208, 916, 4060 };
-
-        // 看 ADO 连接的 Errors 里有没有上面的错误号（读不到错误集合时按其他错误处理）。
+        // 看 ADO 连接的 Errors 里有没有系统库不可读的错误号（读不到错误集合时按其他错误处理）。
         internal static bool SysUnreadable(object conn)
         {
-            object errors = null;
-            try
-            {
-                errors = ComUtil.Get(conn, "Errors");
-                int count = Convert.ToInt32(ComUtil.Get(errors, "Count"), CultureInfo.InvariantCulture);
-                for (int i = 0; i < count; i++)
-                {
-                    if (Array.IndexOf(Unreadable, NativeError(errors, i)) >= 0)
-                    {
-                        return true;
-                    }
-                }
-                return false;
-            }
-            catch (COMException)
-            {
-                return false;
-            }
-            finally
-            {
-                ComUtil.ReleaseOne(errors);
-            }
-        }
-
-        static int NativeError(object errors, int index)
-        {
-            object item = ComUtil.Call(errors, "Item", new object[] { index });
-            try
-            {
-                return Convert.ToInt32(ComUtil.Get(item, "NativeError"), CultureInfo.InvariantCulture);
-            }
-            finally
-            {
-                ComUtil.ReleaseOne(item);
-            }
+            return SqlNativeError.Has(conn, SqlNativeError.SysUnreadableCodes);
         }
 
         internal static void AddWarning(Dictionary<string, object> body, string warning)

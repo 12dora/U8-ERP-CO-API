@@ -16,12 +16,12 @@ namespace U8Co
             Dictionary<string, object> snap = CoRows.HeadRow(ctx.Conn, kind, id);
             if (snap == null)
             {
-                throw new BridgeException(404, "not_found", "单据不存在");
+                throw Reasons.DocumentNotFound("单据不存在");
             }
             object[] doms = new object[2];
             try
             {
-                ViewRead.Load(ctx.Conn, kind, id, doms);
+                ViewRead.Load(ctx.Conn, kind, id, doms, delegate { return CoRows.HeadRow(ctx.Conn, kind, id) != null; });
                 return LoadColumns.Merge(ctx.Conn, kind, id, CoRows.Pack(kind, id, snap, doms));
             }
             finally

@@ -58,7 +58,7 @@ namespace U8Co
             Dictionary<string, object> head = Rows.One(ctx.Conn, HeadSql, new object[] { id, kind.BizObjectId });
             if (head == null)
             {
-                throw new BridgeException(404, "not_found", "单据不存在");
+                throw VoucherScope.NotFound(ctx.Conn, kind.Name, id, "单据不存在");
             }
             List<Dictionary<string, object>> lines = Rows.Query(ctx.Conn, LineSql, new object[] { id }, LineCap + 1);
             if (lines == null)

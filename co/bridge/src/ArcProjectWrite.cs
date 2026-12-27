@@ -99,7 +99,7 @@ namespace U8Co
                 ArcProjectSql.RequireNoSubTable(conn, table);
                 if (ArcProjectSql.Lock(conn, table, item) == null)
                 {
-                    throw new BridgeException(404, "not_found", "档案不存在");
+                    throw Reasons.ArchiveNotFound();
                 }
                 if (req.Fields.Has("citemccode"))
                 {

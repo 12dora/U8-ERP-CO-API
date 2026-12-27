@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from u8co_api.co_gen_dispatch import check_dispatch_sources
 from u8co_api.co_gen_mfg import mfg_sources
 from u8co_api.co_gen_order import check_order_sources
 from u8co_api.co_gen_purchase import check_invoice_sources
@@ -57,6 +58,7 @@ class GenTarget:
 
 
 SOURCE_TITLES = {
+    "sale_order": "销售订单",
     "dispatch": "发货单",
     "sale_return": "退货单",
     "purchase_in": "采购入库单",
@@ -80,6 +82,7 @@ GEN_SOURCE_TARGETS: dict[str, GenTarget] = {
         signed=("dispatch",),
         gate=allow_mixed_return_invoices,
     ),
+    "dispatch": GenTarget(title="发货单", sources=("sale_order",), check=check_dispatch_sources),
     # 红字入库单以负数量并入蓝字发票；全部是红字入库单、数量为正时生成红字发票。
     "purchase_invoice": GenTarget(
         title="采购发票",

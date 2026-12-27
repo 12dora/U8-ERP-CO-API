@@ -59,6 +59,7 @@ __all__ = [
     "mgmt_guard",
     "money",
     "ratio",
+    "field_matches",
     "rejected_field",
     "report_failures",
     "run_mgmt",
@@ -180,10 +181,25 @@ def run_mgmt(
 _UNKNOWN_FIELD = ("含未知字段", "不能设置字段")
 
 
-def rejected_field(result: FanResult) -> bool:
-    """旧桥因不认识新增的请求字段（ic_customers、sections）拒绝了请求。调用方只在自己加了那个字段时才据此去掉字段重试一次。"""
+def field_matches(field: str | None, expected: str) -> bool:
+    """桥返回的 error.field 是否指向 expected 本身或其数组下标路径（如 ic_customers.0）。"""
+    if field is None:
+        return False
+    if field == expected:
+        return True
+    prefix = f"{expected}."
+    return field.startswith(prefix) and field[len(prefix) :].isdigit()
+
+
+def rejected_field(result: FanResult, field: str) -> bool:
+    """旧桥因不认识新增的请求字段（ic_customers、sections）拒绝了请求。
+    桥返回了 error.field 时按字段名（或其数组下标路径）判断，不再看消息文本；仅旧桥未返回 field 时退回旧消息判断。"""
+    if result.ok or result.status != 400:
+        return False
+    if result.field is not None:
+        return field_matches(result.field, field)
     message = (result.error or {}).get("message")
-    return not result.ok and result.status == 400 and isinstance(message, str) and any(m in message for m in _UNKNOWN_FIELD)
+    return isinstance(message, str) and any(m in message for m in _UNKNOWN_FIELD)
 
 
 def account_error(result: FanResult) -> dict[str, Any]:

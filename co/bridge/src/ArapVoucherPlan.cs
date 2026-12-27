@@ -172,7 +172,7 @@ namespace U8Co
             }
             if (ordered.Count == 0)
             {
-                throw ArapVoucherDoc.Refuse("发票合计为 0，无需制单");
+                throw Reasons.State("发票合计为 0，无需制单", Reasons.ZeroTotal);
             }
             if (ordered.Count < 2 || ordered.Count > MaxEntries)
             {
@@ -196,7 +196,7 @@ namespace U8Co
             }
             if (gross == 0)
             {
-                throw ArapVoucherDoc.Refuse("发票合计为 0，无需制单");
+                throw Reasons.State("发票合计为 0，无需制单", Reasons.ZeroTotal);
             }
             if (debit != credit)
             {

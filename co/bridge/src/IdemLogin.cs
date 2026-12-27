@@ -65,7 +65,7 @@ namespace U8Co
             return probe;
         }
 
-        static void Check(ApiResult result)
+        internal static void Check(ApiResult result)
         {
             if (result == null)
             {
@@ -75,12 +75,34 @@ namespace U8Co
             {
                 return;
             }
-            object message = null;
-            if (result.Body != null)
+            string message = Requests.Field(result.Body, "message") as string ?? result.AuditMessage ?? "";
+            BridgeException ex = new BridgeException(result.Status, result.Code ?? "internal", message);
+            AttachExtras(result.Body, ex);
+            throw ex;
+        }
+
+        static void AttachExtras(System.Collections.Generic.Dictionary<string, object> body, BridgeException ex)
+        {
+            if (body == null)
             {
-                result.Body.TryGetValue("message", out message);
+                return;
             }
-            throw new BridgeException(result.Status, result.Code ?? "internal", message as string ?? result.AuditMessage ?? "");
+            string field = Requests.Field(body, "field") as string;
+            if (!string.IsNullOrEmpty(field))
+            {
+                ex.WithField(field);
+            }
+            string hint = Requests.Field(body, "hint") as string;
+            if (!string.IsNullOrEmpty(hint))
+            {
+                ex.WithHint(hint);
+            }
+            System.Collections.Generic.Dictionary<string, object> detail =
+                Requests.Field(body, "detail") as System.Collections.Generic.Dictionary<string, object>;
+            if (detail != null)
+            {
+                ex.WithDetail(detail);
+            }
         }
     }
 }

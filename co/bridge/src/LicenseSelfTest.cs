@@ -78,12 +78,7 @@ namespace U8Co
 
         static void CheckRetry()
         {
-            if (!LicenseRetry.Transient(new BridgeException(503, LicenseRetry.FullCode, "x"))
-                || !LicenseRetry.Transient(new BridgeException(422, "login_failed", LicenseRetry.StateMessage))
-                || LicenseRetry.Transient(new BridgeException(422, "login_failed", "口令不正确")))
-            {
-                throw new InvalidOperationException("license transient");
-            }
+            CheckTransient();
             if (LicenseRetry.Count(0) != 0 || LicenseRetry.Count(1) != 1 || LicenseRetry.Count(5) != 2)
             {
                 throw new InvalidOperationException("license retry count");
@@ -93,6 +88,17 @@ namespace U8Co
                 || LicenseRetry.Fits(now, 1, 13000))
             {
                 throw new InvalidOperationException("license retry budget");
+            }
+        }
+
+        static void CheckTransient()
+        {
+            if (!LicenseRetry.Transient(new BridgeException(503, LicenseRetry.FullCode, "x"))
+                || !LicenseRetry.Transient(LicenseRetry.StateError())
+                || LicenseRetry.Transient(new BridgeException(422, "login_failed", LicenseRetry.StateMessage))
+                || LicenseRetry.Transient(new BridgeException(422, "login_failed", "口令不正确")))
+            {
+                throw new InvalidOperationException("license transient");
             }
         }
 

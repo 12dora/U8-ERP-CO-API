@@ -82,9 +82,9 @@ namespace U8Co
             {
                 throw GlState.Refuse("总账没有 " + ask.Year.ToString(CultureInfo.InvariantCulture) + " 年第 " + ask.Period.ToString(CultureInfo.InvariantCulture) + " 期");
             }
-            Must(flag.Trim() == "0", "该期间总账已结账，不能取消记账");
+            Reasons.Require(flag.Trim() == "0", "该期间总账已结账，不能取消记账", Reasons.PeriodClosed);
             string later = Rows.Scalar(conn, GlUnpostSql.LaterClosedSql, yp);
-            Must(later == null, "后续期间（" + (later ?? "").Trim() + " 期）总账已结账，不能取消记账");
+            Reasons.Require(later == null, "后续期间（" + (later ?? "").Trim() + " 期）总账已结账，不能取消记账", Reasons.PeriodClosed);
             Rows.Scalar(conn, GlUnpostSql.LockRowsSql, yp);
             None(conn, GlUnpostSql.MissingSql, new object[] { ask.Year }, "最近一次记账的凭证已不存在：");
             None(conn, GlUnpostSql.UnpostedSql, yp, "最近一次记账的凭证已不是记账状态（可能已在 U8 里恢复）：");

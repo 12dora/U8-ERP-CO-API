@@ -136,6 +136,8 @@ namespace U8Co
             SalePinsSelfTest.Run();
             // 销售发票参照多张发货单（sources）与蓝字发票表体扩展自定义项 cbdefineN（SaleInvSourcesSelfTest）。
             SaleInvSourcesSelfTest.Run();
+            // 发货单参照多张销售订单（SaleGenSoSrcSelfTest）。
+            SaleGenSoSrcSelfTest.Run();
             // 多来源生单的通用声明（GenSourcesSelfTest）。
             GenSourcesSelfTest.Run();
             // 采购发票、到货单生单（PuInvSelfTest）。
@@ -286,6 +288,8 @@ namespace U8Co
             WedgedLoginSelfTest.Run();
             // U8MPool 全机串行锁（U8PoolGateSelfTest，进程内无名 Mutex 与假锁，不建 Global\ 互斥量、不建 COM）。
             U8PoolGateSelfTest.Run();
+            // 稳定原因码 detail.reason、detail.current 与透传（ReasonsSelfTest）。
+            ReasonsSelfTest.Run();
         }
 
         // 写闸门与写入策略的自检（从 Run 拆出，控制函数长度）。
@@ -325,6 +329,7 @@ namespace U8Co
             StockCallInSelfTest.Run();
             // 审批流闸门（WorkflowGateSelfTest）。
             WorkflowGateSelfTest.Run();
+            SqlNativeErrorSelfTest.Run();
             // 第二级写入路由矩阵：每条路由经 Requests.ForPath 的开关、测试账套、只读账套顺序（TestAccountRouteSelfTest）。
             TestAccountRouteSelfTest.Run();
             // 写入策略（WritePolicySelfTest）。

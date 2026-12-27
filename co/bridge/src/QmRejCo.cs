@@ -18,7 +18,6 @@ namespace U8Co
         const int AdUseClient = 3;
         const int AdOpenStatic = 3;
         const int AdLockBatchOptimistic = 4;
-        const string Missing = "指定单据不存在";
 
         readonly WorkContext _ctx;
         object _co;
@@ -219,15 +218,65 @@ namespace U8Co
             return Run("DelVoucher", new object[] { _ctx.Session.Login, _vo, System.Reflection.Missing.Value, detail }, 0);
         }
 
-        // 按 ID 载入已有单据（审核、弃审、删除之前）。U8「指定单据不存在或没有该单据数据权限」→ 404。
-        public void Load(int id)
+        // 按 ID 载入已有单据（修改、审核、弃审、删除之前）。仅在对应单据表头行不存在时返回 404，其余保持 U8 原拒绝 409。
+        public void Load(string headTable, int id)
         {
             QmOutcome o = Run("GetTheVoucher", new object[] { _ctx.Session.Login, _vo, id }, 0);
-            if (o.Error.IndexOf(Missing, StringComparison.Ordinal) >= 0)
+            if (o.Ok)
             {
-                throw new BridgeException(404, "not_found", o.Error);
+                return;
             }
-            Refuse(o);
+            bool exists = o.Lost != null || HeadExists(_ctx.Conn, headTable, id);
+            throw LoadError(o, exists);
+        }
+
+        // GetTheVoucher 失败后的异常映射：确认表头行不存在时返回 404，其余保持原拒绝（409）或通信异常。纯函数，--selftest 用。
+        internal static Exception LoadError(QmOutcome outcome, bool headExists)
+        {
+            if (outcome == null || outcome.Ok)
+            {
+                return null;
+            }
+            if (outcome.Lost != null)
+            {
+                return outcome.Lost;
+            }
+            if (!headExists)
+            {
+                return new BridgeException(404, "not_found", outcome.Error);
+            }
+            return new BridgeException(409, "u8_rejected", outcome.Error);
+        }
+
+        // VO 接口单据的表头存在性查询（仅接受质量三张固定表头表名）。纯函数，--selftest 用。
+        internal static string HeadExistsSql(string headTable)
+        {
+            if (string.Equals(headTable, "QMREJECTVOUCHER", StringComparison.OrdinalIgnoreCase))
+            {
+                return "select top 1 '1' from QMREJECTVOUCHER where ID=?";
+            }
+            if (string.Equals(headTable, "QMCHECKVOUCHER", StringComparison.OrdinalIgnoreCase))
+            {
+                return "select top 1 '1' from QMCHECKVOUCHER where ID=?";
+            }
+            if (string.Equals(headTable, "QMINSPECTVOUCHER", StringComparison.OrdinalIgnoreCase))
+            {
+                return "select top 1 '1' from QMINSPECTVOUCHER where ID=?";
+            }
+            throw new BridgeException(500, "internal", "未知的质量单据表名");
+        }
+
+        static bool HeadExists(object conn, string headTable, int id)
+        {
+            string sql = HeadExistsSql(headTable);
+            try
+            {
+                return Rows.Scalar(conn, sql, new object[] { id }) != null;
+            }
+            catch (Exception)
+            {
+                return true;
+            }
         }
 
         // AuditVoucher / UnAuditVoucher / DelVoucher，自己提交。

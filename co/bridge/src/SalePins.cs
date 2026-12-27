@@ -112,6 +112,7 @@ namespace U8Co
         // 蓝字销售发票：请求给的汇率，0 为没给；保存后核对各行本币列（SaleInvRate）。
         internal decimal InvRate;
         // 蓝字混开发票：保存前在事务内加锁重读退货行余量、保存后提交前核对退货行回写（SaleGenInvRed）。
+        // 发货单参照销售订单：保存前加锁重核各来源订单（SaleGenSoSrc.LockOrders）。
         internal StockCheck BeforeSave;
         internal FreshIdCheck AfterSave;
 

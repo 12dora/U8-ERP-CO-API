@@ -140,7 +140,7 @@ namespace U8Co
             Dictionary<string, object> row = Rows.One(ctx.Conn, sql.ToString(), args.ToArray());
             if (row == null)
             {
-                throw new BridgeException(404, "not_found", "档案不存在");
+                throw Reasons.ArchiveNotFound();
             }
             if (!PermHook.Allows(ctx, PermObj.Inventory, parts[0]))
             {

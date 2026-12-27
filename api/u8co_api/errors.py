@@ -28,13 +28,14 @@ RETRYABLE_CODES = frozenset(
     }
 )
 
-# 4xx（401 除外）以外也带结构化 detail 的码：结果未定（标量），档案已保存但 U8 没写某些列（列出这些列）。
+# 4xx（401 除外）以外也带结构化 detail 的码：结果未定（标量）、档案已保存但 U8 没写某些列（列出这些列）；
+# 503 unavailable 另仅透传已知 reason（见 co_bridge._UNAVAILABLE_REASONS）。
 _DETAIL_CODES = frozenset({"outcome_unknown", "u8_fields_ignored"})
 
 
 def carries_detail(status: int, code: str) -> bool:
     """这个错误响应是否带桥给的结构化 detail。"""
-    return (400 <= status < 500 and status != 401) or code in _DETAIL_CODES
+    return (400 <= status < 500 and status != 401) or code in _DETAIL_CODES or (status == 503 and code == "unavailable")
 
 
 _WAIT = "稍后重试（见 Retry-After）"
@@ -133,6 +134,8 @@ class ApiError(Exception):
         self.field = field
         self.hint: str | None = None
         self.detail: dict | None = None
+        # 桥原始响应的 detail 是否显式包含 reason 键（未知 reason 被过滤后供内部区分旧桥与新版桥，不序列化输出）。
+        self.has_reason: bool = False
         # 复合写入（/v1/co/transactions）出错的步骤下标（从 0 起）、步骤路由、是否已回滚与预演失败的提醒码；普通路由为 None。
         self.step: int | None = None
         self.path: str | None = None

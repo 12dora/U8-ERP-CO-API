@@ -150,6 +150,7 @@ namespace U8Co
         public string Code = "";
         public List<IaRow> Rows = new List<IaRow>();
         public string Skip = "";
+        public string SkipReason = "";
         // 制单单元：成对业务是「前两个字 + 业务单号」，同单元的 08、09 一起制单、一起跳过；其他单据空串（自成一个单元）。
         public string Unit = "";
 

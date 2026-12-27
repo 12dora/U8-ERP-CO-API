@@ -261,6 +261,7 @@ namespace U8Co
         {
             FreshSpec spec = Fresh("cDLCode", "DLID", "未生成发货单号", false, "dispatch");
             spec.Pins = pins;
+            spec.Before = pins == null ? null : pins.BeforeSave;
             return SaveFresh(ctx, co, doms, spec, out savedCode);
         }
 

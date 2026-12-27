@@ -32,7 +32,15 @@ from u8co_api.co_mgmt_core import (
     run_mgmt,
     serve,
 )
-from u8co_api.co_mgmt_sales_ic import ROW_MEASURES, ic_params, ic_refused, ic_totals_of, mark_rows, plan_partners
+from u8co_api.co_mgmt_sales_ic import (
+    ROW_MEASURES,
+    ic_params,
+    ic_refusal_warning,
+    ic_refused,
+    ic_totals_of,
+    mark_rows,
+    plan_partners,
+)
 from u8co_api.co_models_mgmt_reports import MgmtSalesIn
 
 SALES_PATH = MGMT_BRIDGE + "sales"
@@ -70,17 +78,21 @@ def sales_params(body: MgmtSalesIn, group_by: list[str] | None = None, top: int 
 
 
 def fetch_sales(run: MgmtRun, body: MgmtSalesIn, partners: dict[str, dict[str, str]]) -> tuple[dict, list[str]]:
-    """各账套的桥结果。带 ic_customers 的请求被旧桥拒绝时（见 ic_refused），对这些账套去掉它重试一次，
-    该账套 ic_totals 为 null 并提醒先升级桥。"""
+    """各账套的桥结果。带 ic_customers 的请求被桥拒绝时（见 ic_refused），对这些账套去掉它重试一次，
+    该账套 ic_totals 为 null 并附提醒。"""
     params = sales_params(body)
     results = run_mgmt(
         run.request, body, SALES_PATH, lambda login: ic_params(params, partners.get(login.acc, {})), run.ok_accs
     )
-    old = [acc for acc, result in results.items() if ic_refused(result, ic_params(params, partners.get(acc, {})))]
-    if not old:
+    refused = [
+        (acc, result)
+        for acc, result in results.items()
+        if ic_refused(result, ic_params(params, partners.get(acc, {})))
+    ]
+    if not refused:
         return results, []
-    results.update(run_mgmt(run.request, body, SALES_PATH, lambda _login: dict(params), old))
-    return results, [f"账套 {acc} 的桥版本过旧，不接受 ic_customers（请先升级桥），ic_totals 不可用" for acc in old]
+    results.update(run_mgmt(run.request, body, SALES_PATH, lambda _login: dict(params), [acc for acc, _ in refused]))
+    return results, [ic_refusal_warning(acc, result) for acc, result in refused]
 
 
 def compute_sales(run: MgmtRun, body: MgmtSalesIn, ic: bool = True) -> dict[str, Any]:

@@ -56,12 +56,12 @@ namespace U8Co
             List<string> classes = ArcProject.CategoryClasses(ctx.Conn, parts[0]);
             if (classes.Count == 0)
             {
-                throw new BridgeException(404, "not_found", "项目大类不存在");
+                throw Reasons.ArchiveNotFound("项目大类不存在");
             }
             Dictionary<string, object> row = Read(ctx.Conn, ArcProject.Table(classes[0]) + "class", parts[1], "");
             if (row == null)
             {
-                throw new BridgeException(404, "not_found", "档案不存在");
+                throw Reasons.ArchiveNotFound();
             }
             Dictionary<string, object> body = ArcRead.Head(req);
             body["project_class"] = classes[0];
@@ -74,7 +74,7 @@ namespace U8Co
             List<string> classes = ArcProject.CategoryClasses(ctx.Conn, req.ProjectClass);
             if (classes.Count == 0 && req.ProjectClass != null)
             {
-                throw new BridgeException(404, "not_found", "项目大类不存在");
+                throw Reasons.ArchiveNotFound("项目大类不存在");
             }
             List<Dictionary<string, object>> rows = new List<Dictionary<string, object>>();
             if (classes.Count > 0)
@@ -171,7 +171,7 @@ namespace U8Co
             }
             if (row == null)
             {
-                throw new BridgeException(404, "not_found", "档案不存在");
+                throw Reasons.ArchiveNotFound();
             }
             if (req.Op == "update")
             {

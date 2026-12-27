@@ -204,8 +204,8 @@ namespace U8Co
             return list;
         }
 
-        // 第 2 份起失败：前面的凭证已提交。保留原状态码和错误码（结果不明的仍是 504），消息列出已生成的凭证，
-        // 4xx 的 detail 带 period、sign、created。
+        // 第 2 份起失败：前面的凭证已提交。保留原状态码、错误码与已有 detail（结果不明的仍是 504），消息列出已生成的凭证，
+        // 4xx 的 detail 补充 period、sign、created。
         internal static BridgeException Partial(BridgeException ex, List<int> made, int n, GlKey target)
         {
             StringBuilder done = new StringBuilder();
@@ -217,11 +217,13 @@ namespace U8Co
                 + " 期），不要重复提交";
             string message = ex.Code == "outcome_unknown" || ex.Code == "internal" ? ex.Message + tail
                 : "第 " + GlCopyReq.Int(n) + " 份未生成（" + ex.Message + "）" + tail;
-            Dictionary<string, object> detail = new Dictionary<string, object>();
+            Dictionary<string, object> detail = ex.Detail != null
+                ? new Dictionary<string, object>(ex.Detail)
+                : new Dictionary<string, object>();
             detail["period"] = target.Period;
             detail["sign"] = target.Sign;
             detail["created"] = Created(made);
-            return new BridgeException(ex.Status, ex.Code, message).WithDetail(detail);
+            return ex.WithMessage(message).WithDetail(detail);
         }
     }
 }

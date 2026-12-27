@@ -8,6 +8,8 @@ namespace U8Co
     internal sealed class InvPinLine
     {
         internal int SrcLine;
+        // 该行在请求里的路径；null 时按全部请求行的顺序编号 lines.<i>。
+        internal string At;
         internal decimal Qty;
         // 蓝字发票请求的价税合计 isum；0 为没给（保存后核对 iSum，SumProblem）。
         internal decimal Sum;
@@ -24,7 +26,7 @@ namespace U8Co
     // 表头扩展自定义项 chdefineN 写进 SaleBillVouch_extradefine（按 SBVID），同样回读。
     // 扩展自定义项从不进 DOM（DomOnly 在 FillInvLine 之前去掉）。
     // 发货单参照销售订单生单的表体扩展自定义项 cbdefineN（DispatchLists_extradefine）同一套：按 iSOsID 找本次保存的发货单行
-    // iDLsID（行数、数量同样核对），只在请求给了表体扩展自定义项时才核对和补写（ForDispatch）；DomOnly 在 FillLine 之前去掉。
+    // iDLsID（行数、数量同样核对），请求用 sources 或给了表体扩展自定义项时核对（ForDispatch）；DomOnly 在 FillLine 之前去掉。
     internal sealed partial class SalePins
     {
         // 数量先转 decimal(38,6) 再转文本：float / real 列直接转 varchar 只保留 6 位有效数字（12.345678 成了 12.3457），
@@ -77,7 +79,7 @@ namespace U8Co
             for (int i = 0; i < pins.InvLines.Count; i++)
             {
                 int before = pins.Items.Count;
-                Take(pins, pins.InvLines[i].Fields, false, FieldPath.Item("lines", i), false);
+                Take(pins, pins.InvLines[i].Fields, false, pins.InvLines[i].At ?? FieldPath.Item("lines", i), false);
                 for (int k = before; k < pins.Items.Count; k++)
                 {
                     pins.Items[k].SrcLine = pins.InvLines[i].SrcLine;
@@ -85,12 +87,12 @@ namespace U8Co
             }
         }
 
-        // 发货单参照订单（--selftest 也用）：只有请求给了表体扩展自定义项才保留 InvLines（才在保存后核对行），
-        // 否则与没有表体核对字段时一样，不加新的 409。
-        internal static void TakeDispatchLines(SalePins pins, List<InvPinLine> lines)
+        // 发货单参照订单（--selftest 也用）：always（请求用 sources）时总是保留 InvLines，保存后逐行核对来源行和数量；
+        // 单张的 id + lines 只有请求给了表体扩展自定义项才保留，否则与没有表体核对字段时一样，不加新的 409。
+        internal static void TakeDispatchLines(SalePins pins, List<InvPinLine> lines, bool always)
         {
             TakeSrcLines(pins, lines);
-            if (!pins.Items.Exists(delegate(SalePin p) { return p.SrcLine > 0; }))
+            if (!always && !pins.Items.Exists(delegate(SalePin p) { return p.SrcLine > 0; }))
             {
                 pins.InvLines = new List<InvPinLine>();
             }
@@ -133,7 +135,7 @@ namespace U8Co
             return "";
         }
 
-        // 销售发票（全部行）、发货单（给了表体扩展自定义项时）：按来源行找本次保存的行，表头核对字段不动（SrcLine 为 0）。
+        // 销售发票（全部行）、发货单（请求用 sources，或给了表体扩展自定义项时）：按来源行找本次保存的行，表头核对字段不动（SrcLine 为 0）。
         void AssignBySource(object conn, WorkItem item)
         {
             string[] m = Kind != Invoice ? DispatchMatch : (ByBlue ? BlueRedMatch : InvoiceMatch);

@@ -146,6 +146,8 @@ _DETAIL_MAX = 32768
 # 200 张 30 个三字节字符的单号序列化约 35 KiB、四字节字符约 41 KiB，单列 64 KiB 上限以免整块 detail 被丢弃。
 _DETAIL_MAX_BY_CODE = {"cascade_incomplete": 65536}
 _OUTCOME_UNKNOWN = "outcome_unknown"
+_UNAVAILABLE = "unavailable"
+_UNAVAILABLE_REASONS = frozenset({"no_connection"})
 # 桥的 message 透传前去掉控制字符、截到 300 字符；拒绝类（403）和冲突类（409）还把一串编码
 # （5 个及以上用逗号、顿号、分号隔开的编码）折成「首项 等 N 项」：不把操作员看不到的客户、科目、单号清单原样回给调用方。
 _MESSAGE_MAX = 300
@@ -197,9 +199,14 @@ def to_api_error(
         error.hint = _hint(body)
     if error.hint is None and code == "not_found":
         error.hint = BRIDGE_NOT_FOUND_HINT
+    raw_detail = body.get("detail")
+    error.has_reason = isinstance(raw_detail, dict) and "reason" in raw_detail
     if carries_detail(error.status, code):
-        limit = _DETAIL_MAX_BY_CODE.get(code, _DETAIL_MAX)
-        error.detail = _detail(body, error.status, limit=limit, scalars=code == _OUTCOME_UNKNOWN)
+        if error.status == 503 and code == _UNAVAILABLE:
+            error.detail = _unavailable_detail(body)
+        else:
+            limit = _DETAIL_MAX_BY_CODE.get(code, _DETAIL_MAX)
+            error.detail = _detail(body, error.status, limit=limit, scalars=code == _OUTCOME_UNKNOWN)
     if bridge_path == COMPOSE_BRIDGE_PATH:
         _attach_compose(error, body)
     return error
@@ -280,6 +287,15 @@ def _hint(body: dict) -> str | None:
     if not hint or len(hint) > _HINT_MAX or _CONTROL.search(hint):
         return None
     return hint
+
+
+def _unavailable_detail(body: dict) -> dict | None:
+    """503 unavailable 仅透传已知的 detail.reason（当前为 no_connection），其余键一律丢弃。"""
+    detail = body.get("detail")
+    reason = detail.get("reason") if isinstance(detail, dict) else None
+    if isinstance(reason, str) and reason in _UNAVAILABLE_REASONS:
+        return {"reason": reason}
+    return None
 
 
 def _detail(body: dict, status: int = 400, scalars: bool = False, limit: int = _DETAIL_MAX) -> dict | None:

@@ -162,7 +162,7 @@ namespace U8Co
             QmOutcome outcome;
             using (QmRejCo co = spec.Open(ctx))
             {
-                co.Load(id);
+                co.Load(spec.HeadTable, id);
                 outcome = co.Act(method);
             }
             AfterCall(ctx);

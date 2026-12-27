@@ -170,6 +170,16 @@ namespace U8Co
             Expect("iv max text", All(IaText.MaxCode("CG0002", "cg0010") == "cg0010", IaText.MaxCode("", "01") == "01"));
             Refused("iv one line", new List<IaLine>(new IaLine[] { Line("1405", 10, 0) }));
             Refused("iv unbalanced", new List<IaLine>(new IaLine[] { Line("1405", 10, 0), Line("6401", 0, 9) }));
+            Expect("iv label", All(IaVoucherLines.WithLabel("", "x") == "x", IaVoucherLines.WithLabel("A", "x") == "单据 A：x"));
+            try
+            {
+                IaVoucherLines.Check(new List<IaLine>(new IaLine[] { Line("1405", 10, 0) }), "DEMO-001");
+                throw new InvalidOperationException("iv labeled check");
+            }
+            catch (BridgeException ex)
+            {
+                Expect("iv labeled check", All(ex.Status == 409, ex.Message.StartsWith("单据 DEMO-001：", StringComparison.Ordinal)));
+            }
         }
 
         // 单据闸门：已制单、差异、未算成本（调拨等成对业务不在单张单据上拒绝）。

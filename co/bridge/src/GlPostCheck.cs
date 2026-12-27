@@ -12,7 +12,6 @@ namespace U8Co
     {
         const string FirstOpenSql = "SELECT CONVERT(varchar(4), MIN(iperiod)) p FROM GL_mend"
             + " WHERE iyear=? AND iperiod>0 AND iperiod<=12 AND ISNULL(bflag,0)=0";
-        const string HasPeriodSql = "SELECT TOP 1 'x' x FROM GL_mend WHERE iyear=? AND iperiod=?";
         const string PriorOpenSql = "SELECT TOP 1 'x' x FROM GL_mend WHERE iyear=? AND iperiod>0 AND iperiod<=12"
             + " AND ISNULL(bflag,0)=0";
         const string MasterSql = "SELECT TOP 1 'x' x FROM gl_ltdata1 WHERE iyear=? AND iperiod=? AND isignseq=? AND ino_id=?"
@@ -39,30 +38,56 @@ namespace U8Co
         // 记 1 月时上年度（有这一年的话）必须已结账。
         static void Period(object conn, int year, int period)
         {
-            string text = Rows.Scalar(conn, FirstOpenSql, new object[] { year });
-            int first;
-            if (text == null || !int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out first))
+            int? first = ParsePeriod(Rows.Scalar(conn, FirstOpenSql, new object[] { year }));
+            PeriodState state = !first.HasValue || period < first.Value
+                ? PeriodFlag.Read(conn, PeriodFlag.Ledger, year, period, false) : PeriodState.Open;
+            BridgeException refusal = PeriodRefusal(year, period, first, state);
+            if (refusal != null)
             {
-                if (Rows.Scalar(conn, HasPeriodSql, new object[] { year, period }) == null)
-                {
-                    throw GlState.Refuse("总账没有 " + year.ToString(CultureInfo.InvariantCulture) + " 年第 "
-                        + period.ToString(CultureInfo.InvariantCulture) + " 期");
-                }
-                throw GlState.Refuse("该期间总账已结账");
-            }
-            if (period < first)
-            {
-                throw GlState.Refuse("该期间总账已结账");
-            }
-            if (period > first)
-            {
-                throw GlState.Refuse("上一会计期间未结账，不能记账（本年第一个未结账期间是 "
-                    + first.ToString(CultureInfo.InvariantCulture) + " 期）");
+                throw refusal;
             }
             if (period == 1 && Rows.Scalar(conn, PriorOpenSql, new object[] { year - 1 }) != null)
             {
                 throw GlState.Refuse("上一会计期间未结账，不能记账（上年度总账未结账）");
             }
+        }
+
+        static int? ParsePeriod(string text)
+        {
+            int parsed;
+            if (text != null && int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed))
+            {
+                return parsed;
+            }
+            return null;
+        }
+
+        // 纯判断（--selftest 直接测）：仅当请求期间在 GL_mend 实际存在已结账标志时附带 detail.reason=period_closed。
+        internal static BridgeException PeriodRefusal(int year, int period, int? firstOpen, PeriodState state)
+        {
+            if (!firstOpen.HasValue)
+            {
+                if (state == PeriodState.Missing)
+                {
+                    return GlState.Refuse("总账没有 " + year.ToString(CultureInfo.InvariantCulture) + " 年第 "
+                        + period.ToString(CultureInfo.InvariantCulture) + " 期");
+                }
+                return state == PeriodState.Closed
+                    ? Reasons.State("该期间总账已结账", Reasons.PeriodClosed)
+                    : GlState.Refuse("该期间总账已结账");
+            }
+            if (period < firstOpen.Value)
+            {
+                return state == PeriodState.Closed
+                    ? Reasons.State("该期间总账已结账", Reasons.PeriodClosed)
+                    : GlState.Refuse("该期间总账已结账");
+            }
+            if (period > firstOpen.Value)
+            {
+                return GlState.Refuse("上一会计期间未结账，不能记账（本年第一个未结账期间是 "
+                    + firstOpen.Value.ToString(CultureInfo.InvariantCulture) + " 期）");
+            }
+            return null;
         }
 
         static void Voucher(object conn, GlPostReq req, GlPostItem item)

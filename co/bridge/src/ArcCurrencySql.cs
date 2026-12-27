@@ -59,7 +59,7 @@ namespace U8Co
         {
             if (row == null)
             {
-                throw new BridgeException(404, "not_found", "档案不存在");
+                throw Reasons.ArchiveNotFound();
             }
             string flag = (ArcRead.Cell(row, "iotherused") ?? "").Trim();
             if (flag == "-1")

@@ -61,7 +61,7 @@ namespace U8Co
                 + spec.MendFlag + ",0)<>0";
             if (Rows.Scalar(conn, sql, new object[] { year, month }) != null)
             {
-                throw new BridgeException(409, "state_mismatch", (spec.Flag == "AR" ? "应收" : "应付") + "已结账");
+                throw Reasons.State((spec.Flag == "AR" ? "应收" : "应付") + "已结账", Reasons.PeriodClosed);
             }
         }
 

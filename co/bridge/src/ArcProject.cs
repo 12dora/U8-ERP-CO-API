@@ -27,13 +27,13 @@ namespace U8Co
             List<string> classes = Classes(conn, parts[0]);
             if (classes.Count == 0)
             {
-                throw new BridgeException(404, "not_found", "项目大类不存在");
+                throw Reasons.ArchiveNotFound("项目大类不存在");
             }
             string sql = "SELECT h.* FROM " + Table(classes[0]) + " h WHERE h.citemcode=?";
             Dictionary<string, object> row = Rows.One(conn, sql, new object[] { parts[1] });
             if (row == null)
             {
-                throw new BridgeException(404, "not_found", "档案不存在");
+                throw Reasons.ArchiveNotFound();
             }
             PermHook.Archive(ctx, classes[0] + ":" + parts[1]);
             Dictionary<string, object> body = ArcRead.Head(req);
@@ -49,7 +49,7 @@ namespace U8Co
             List<string> classes = Classes(conn, req.ProjectClass);
             if (classes.Count == 0 && req.ProjectClass != null)
             {
-                throw new BridgeException(404, "not_found", "项目大类不存在");
+                throw Reasons.ArchiveNotFound("项目大类不存在");
             }
             List<Dictionary<string, object>> rows = new List<Dictionary<string, object>>();
             if (classes.Count > 0)

@@ -93,7 +93,8 @@ namespace U8Co
             for (int i = 0; i < 70; i++) { deep.Append(')'); }
             bool matched;
             string reason;
-            Expect("cond depth reject", !SaleCardDefaultsExpr.EvalCondition(deep.ToString(), null, out matched, out reason));
+            Expect("cond depth reject", !SaleCardDefaultsExpr.EvalCondition(deep.ToString(), null, out matched, out reason)
+                && reason == "条件嵌套层数过多");
         }
 
         static void CheckClassifyAndOrder()

@@ -83,7 +83,7 @@ def _read_cash(run: MgmtRun, body: MgmtCashStockIn) -> tuple[dict[str, FanResult
     旧桥按总账规则放行，所以没有总账权限的操作员在旧桥上照样 403，不会多看到数据。"""
     params = cash_params(body)
     results = run_mgmt(run.request, body, CASH_PATH, lambda _login: dict(params), run.ok_accs)
-    old = [acc for acc, result in results.items() if "sections" in params and rejected_field(result)]
+    old = [acc for acc, result in results.items() if "sections" in params and rejected_field(result, "sections")]
     if not old:
         return results, []
     plain_params = {key: value for key, value in params.items() if key != "sections"}

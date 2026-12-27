@@ -84,7 +84,7 @@ namespace U8Co
             List<Dictionary<string, object>> rows = Rows.Query(conn, sql.ToString(), args.ToArray(), 2);
             if (rows.Count == 0)
             {
-                throw new BridgeException(404, "not_found", "档案不存在");
+                throw Reasons.ArchiveNotFound();
             }
             if (rows.Count > 1)
             {

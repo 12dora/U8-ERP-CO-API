@@ -11,7 +11,7 @@ namespace U8Co
             Dictionary<string, object> snap = CoRows.HeadRow(ctx.Conn, kind, id);
             if (snap == null)
             {
-                throw new BridgeException(404, "not_found", "单据不存在");
+                throw Reasons.DocumentNotFound("单据不存在");
             }
             object sys = null;
             object co = null;
@@ -175,18 +175,10 @@ namespace U8Co
             {
                 throw WorkflowGate.NoObject();
             }
-            try
+            return SqlNativeError.Guard(conn, delegate
             {
                 return Rows.Scalar(conn, RunningSql, new object[] { id, kind.HeadTable });
-            }
-            catch (Exception ex)
-            {
-                if (CoRows.MissingTable(ex))
-                {
-                    throw new BridgeException(409, "workflow_unknown", "审批流表不可用");
-                }
-                throw;
-            }
+            }, SqlNativeError.IsMissingObject, WorkflowGate.TableUnavailable);
         }
 
         static bool Scalar(object conn, string sql, int id)

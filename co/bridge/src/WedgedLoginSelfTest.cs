@@ -369,7 +369,7 @@ namespace U8Co
         {
             if (_fail)
             {
-                throw new BridgeException(422, "login_failed", LicenseRetry.StateMessage);
+                throw LicenseRetry.StateError();
             }
             return new U8Session();
         }

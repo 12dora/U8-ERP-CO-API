@@ -298,7 +298,8 @@ namespace U8Co
         {
             GlHead head = Voucher(conn, key, verb, true);
             Must(head.OutSys == ask.Flag, "凭证不是" + Side(ask.Flag) + "系统生成的（制单系统 " + head.OutSys + "）");
-            Must(!WriteoffSql.Closed(conn, ask.Flag, key.Year, key.Period), Side(ask.Flag) + "已结账（凭证所在月份）");
+            Reasons.Require(!WriteoffSql.Closed(conn, ask.Flag, key.Year, key.Period),
+                Side(ask.Flag) + "已结账（凭证所在月份）", Reasons.PeriodClosed);
             return head;
         }
 
@@ -314,7 +315,7 @@ namespace U8Co
             Must(head.Marks == 0, "凭证已做银行对账或往来两清");
             string closed = Rows.Scalar(conn, "select convert(varchar(1), isnull(bflag,0)) from GL_mend where iyear=? and iperiod=?",
                 new object[] { key.Year, key.Period });
-            Must(closed == null || closed.Trim() == "0", "此凭证所在期间已结账，不能" + verb);
+            Reasons.Require(closed == null || closed.Trim() == "0", "此凭证所在期间已结账，不能" + verb, Reasons.PeriodClosed);
             GlState.NotLocked(conn, key);
             GlState.NotReversed(conn, head);
             return head;
@@ -326,7 +327,8 @@ namespace U8Co
             string detail = WriteoffSql.Detail(ask.Flag);
             string sql = "select top 1 convert(varchar(10), d.iPeriod) from " + detail + " d inner join GL_mend m on m.iyear=year(d.dRegDate) "
                 + "and m.iperiod=d.iPeriod where d.cPZid=? and isnull(m." + (ask.Flag == "AP" ? "bflag_AP" : "bflag_AR") + ",0)<>0";
-            Must(Rows.Scalar(conn, sql, new object[] { ask.PzId }) == null, Side(ask.Flag) + "已结账（单据登记期间）");
+            Reasons.Require(Rows.Scalar(conn, sql, new object[] { ask.PzId }) == null,
+                Side(ask.Flag) + "已结账（单据登记期间）", Reasons.PeriodClosed);
         }
 
         // 来源核对：应收、应付两张往来明细里引用该外部业务号的每一行都必须是本方（cFlag=flag）上述 8 类单据的原始行

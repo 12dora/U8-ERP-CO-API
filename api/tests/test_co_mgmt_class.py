@@ -202,6 +202,44 @@ def test_old_bridge_limit_of_ic_customers_is_recognised(count: int, refused: boo
     assert ic_refused(result, {"ic_customers": [f"C{n}" for n in range(count)]}) is refused
 
 
+def test_ic_refused_decides_by_typed_field_when_bridge_reports_it() -> None:
+    from u8co_api.co_mgmt_core import rejected_field
+
+    codes = {"ic_customers": [f"C{n}" for n in range(21)]}
+    by_field = FanResult(False, 400, None, {"code": "bad_request", "message": "超出上限"}, field="ic_customers")
+    indexed = FanResult(False, 400, None, {"code": "bad_request", "message": "为空"}, field="ic_customers.0")
+    other_field = FanResult(False, 400, None, {"code": "bad_request", "message": "ic_customers"}, field="period_from")
+    other_unknown = FanResult(False, 400, None, {"code": "bad_request", "message": "含未知字段"}, field="class_grade")
+    assert ic_refused(by_field, codes) is True
+    assert ic_refused(indexed, codes) is True
+    assert ic_refused(other_field, codes) is False
+    assert ic_refused(other_unknown, codes) is False
+    assert rejected_field(other_unknown, "ic_customers") is False
+    assert rejected_field(other_unknown, "sections") is False
+    assert rejected_field(indexed, "ic_customers") is True
+    assert rejected_field(FanResult(False, 400, None, {"code": "bad_request", "message": "任意"}, field="sections.0"), "sections") is True
+    assert rejected_field(FanResult(False, 400, None, {"code": "bad_request", "message": "含未知字段"}, field="ic_customers.bad"), "ic_customers") is False
+    exc = bad_request("超出上限", "bad_request")
+    exc.field = "ic_customers"
+    assert FanResult.failed(exc).field == "ic_customers"
+    assert ic_refused(FanResult.failed(exc), codes) is True
+
+
+def test_indexed_ic_customer_rejection_warning_names_entry_not_old_bridge() -> None:
+    def reply(payload: dict) -> dict:
+        if "ic_customers" in payload:
+            raise bad_request("ic_customers.0 不能为空", "bad_request", field="ic_customers.0")
+        return _sales([_srow("C900001", 300, 200, 3)])
+
+    fake = ReportFake({("802", _B_SALES): reply})
+    data = _client_for(fake).post(_SALES, json=_periods(("802",))).json()
+    assert data["complete"] is True
+    assert data["by_account"]["802"]["ic_totals"] is None
+    assert ["ic_customers" in payload for payload in fake.sent(_B_SALES)] == [True, False]
+    assert any("802" in line and "ic_customers.0" in line for line in data["warnings"])
+    assert not any("版本过旧" in line or "升级桥" in line for line in data["warnings"])
+
+
 def test_other_bad_requests_are_not_retried() -> None:
     def reply(payload: dict) -> dict:
         raise bad_request("period_from 不能大于 period_to", "bad_request")

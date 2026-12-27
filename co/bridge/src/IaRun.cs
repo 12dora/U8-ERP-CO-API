@@ -42,6 +42,7 @@ namespace U8Co
             + " (SELECT COUNT(*) FROM IA_Summary WHERE iYear=? AND iMonth=? AND ISNULL(iPeriod,0)=1) p1,"
             + " (SELECT TOP 1 CONVERT(int, ISNULL(bflag_IA,0)) FROM GL_mend WHERE iyear=? AND iperiod=?) flag";
 
+        static readonly int[] ClosedNumbers = new int[] { 50003, 50020, 50030, 50040, 50051 };
         // 脚本拒绝编号 → 中文 409（{0} 是英文提示最后一个冒号后的期间或行数）。英文原文只进审计。
         static readonly Dictionary<int, string> Texts = BuildTexts();
 
@@ -372,7 +373,8 @@ namespace U8Co
             }
             if (number != 50061)
             {
-                return Refuse(pattern.Replace("{0}", Tail(text)));
+                BridgeException ex = Refuse(pattern.Replace("{0}", Tail(text)));
+                return Array.IndexOf(ClosedNumbers, number) >= 0 ? Reasons.WithReason(ex, Reasons.PeriodClosed) : ex;
             }
             Dictionary<string, object> detail = Uncosted(rows);
             int total = (int)detail["uncosted_total"];

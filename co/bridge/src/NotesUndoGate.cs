@@ -171,7 +171,7 @@ namespace U8Co
             int year = found != null ? found[0] : YearOf(first.RegDate);
             if (WriteoffSql.Closed(conn, plan.Ledger, year, first.Period))
             {
-                throw State(ArapProcCancelGate.Side(plan.Ledger) + "已结账，不能取消该期间的处理");
+                throw Reasons.State(ArapProcCancelGate.Side(plan.Ledger) + "已结账，不能取消该期间的处理", Reasons.PeriodClosed);
             }
         }
 

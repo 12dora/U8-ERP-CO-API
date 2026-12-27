@@ -252,7 +252,7 @@ namespace U8Co
             WorkItem item = Requests.ForPath(_cfg, draft.Path, body, draft);
             if (item == null)
             {
-                throw new BridgeException(404, "not_found", "未知路径");
+                throw Reasons.RouteNotFound();
             }
             if (WorkflowDown(draft.Path))
             {

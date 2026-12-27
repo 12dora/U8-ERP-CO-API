@@ -22,6 +22,7 @@ class FakeBridge:
         self.login_ok = True
         # 账套清单的 503 说明；空串为正常。
         self.failure = ""
+        self.failure_detail: dict | None = None
         self.health = {"ok": True, "version": "1"}
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), _handler(self))
         threading.Thread(target=self._server.serve_forever, args=(0.05,), daemon=True).start()
@@ -38,7 +39,10 @@ class FakeBridge:
         if path == "/u8co/v1/meta":
             return 200, {"ok": True}
         if path == "/u8co/v1/meta/accounts" and self.failure:
-            return 503, {"ok": False, "code": "unavailable", "message": self.failure}
+            reply: dict = {"ok": False, "code": "unavailable", "message": self.failure}
+            if self.failure_detail is not None:
+                reply["detail"] = self.failure_detail
+            return 503, reply
         if path == "/u8co/v1/meta/accounts":
             rows = [
                 {"acc": a, "name": self.names.get(a, ""), "read_only": a in self.read_only}

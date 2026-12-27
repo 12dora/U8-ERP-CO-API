@@ -163,19 +163,21 @@ namespace U8Co
             foreach (List<IaBill> unit in Units(job.Bills))
             {
                 IaBill culprit = null;
-                string problem = unit[0].Skip.Length > 0 ? null : Stray(conn, job, unit, out culprit);
+                string reason = "";
+                string problem = unit[0].Skip.Length > 0 ? null : Stray(conn, job, unit, out culprit, out reason);
                 if (problem != null)
                 {
-                    IaVoucherLoad.SkipUnit(unit, culprit, problem);
+                    IaVoucherLoad.SkipUnit(unit, culprit, problem, reason);
                     skipped++;
                 }
             }
             return skipped;
         }
 
-        static string Stray(object conn, IaJob job, List<IaBill> unit, out IaBill culprit)
+        static string Stray(object conn, IaJob job, List<IaBill> unit, out IaBill culprit, out string reason)
         {
             int last = IaVoucherPlan.Month(job.Date);
+            reason = "";
             foreach (IaBill bill in unit)
             {
                 culprit = bill;
@@ -191,6 +193,7 @@ namespace U8Co
                     }
                     if (IaVoucherLoad.Closed(conn, row.Year, row.Month))
                     {
+                        reason = Reasons.PeriodClosed;
                         return "记账月份（" + IaVoucherLoad.Int(row.Month) + " 月）存货核算已结账，成对业务整单跳过";
                     }
                 }

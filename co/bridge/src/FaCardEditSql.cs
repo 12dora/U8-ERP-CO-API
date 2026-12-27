@@ -40,7 +40,7 @@ namespace U8Co
             List<Dictionary<string, object>> rows = Load(conn, req.Code, Lock);
             if (rows.Count == 0)
             {
-                throw new BridgeException(404, "not_found", "档案不存在");
+                throw Reasons.ArchiveNotFound();
             }
             plan.Versions = rows.Count;
             FaCardSql.Dept(ctx, req.Code);

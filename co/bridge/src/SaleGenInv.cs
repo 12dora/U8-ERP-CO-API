@@ -402,6 +402,8 @@ namespace U8Co
             public bool IsReturn;
             public decimal Qty;
             public string OrderRow;
+            // 发货单参照销售订单：该行所属订单的订单号（SaleGenSoSrc）；没有时用表头的。
+            public string SoCode;
             public Dictionary<string, object> Fields;
             // 销售发票：该行所属的来源发货单 / 退货单（SaleGenInvPlan）。
             public int DlId;

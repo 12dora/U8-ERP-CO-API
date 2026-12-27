@@ -178,7 +178,7 @@ namespace U8Co
             // 组合写入时外层事务已经打开，检查之后、提交之前另有人结账，这里拦不住。
             if (PeriodFlag.Read(ctx.Conn, PeriodFlag.Sale, period[0], period[1], false) == PeriodState.Closed)
             {
-                throw new BridgeException(409, "state_mismatch", "销售管理该月已结账");
+                throw Reasons.State("销售管理该月已结账", Reasons.PeriodClosed);
             }
         }
 

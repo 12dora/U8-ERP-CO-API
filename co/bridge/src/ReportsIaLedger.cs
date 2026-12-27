@@ -14,7 +14,7 @@ namespace U8Co
             Dictionary<string, object> inv = Rows.One(ctx.Conn, ReportsIaSql.InvSql, new object[] { q.Inv });
             if (inv == null)
             {
-                throw new BridgeException(404, "not_found", "存货不存在");
+                throw Reasons.ArchiveNotFound("存货不存在");
             }
             PermHook.Code(ctx, PermObj.Inventory, q.Inv);
             IaBalance opening = ReportsIaBook.Opening(ctx, q);

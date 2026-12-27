@@ -18,6 +18,8 @@ namespace U8Co
         public string Operator;
         public bool HasId;
         public int Id;
+        // 多来源生单（请求体 sources）的全部来源 id，按请求顺序（GenSources.AuditIds）；其他请求为 null，审计行不写 source_ids。
+        public object[] SourceIds;
         public string Action;
         public bool Audited;
         public bool Responded;
@@ -96,7 +98,7 @@ namespace U8Co
             Append(cfg.AuditLog, Row(cfg, draft, outcome, message, secret, duration));
         }
 
-        static Dictionary<string, object> Row(
+        internal static Dictionary<string, object> Row(
             BridgeConfig cfg,
             AuditDraft draft,
             string outcome,
@@ -112,6 +114,10 @@ namespace U8Co
             row["year"] = Text(draft.Year);
             row["operator"] = Text(draft.Operator);
             row["id"] = draft.HasId ? (object)draft.Id : null;
+            if (draft.SourceIds != null)
+            {
+                row["source_ids"] = draft.SourceIds;
+            }
             row["action"] = Text(draft.Action);
             row["outcome"] = Text(outcome);
             string maintSecret = cfg.AccountOps != null ? cfg.AccountOps.SecretHex : null;

@@ -31,7 +31,7 @@ namespace U8Co
                 List<Dictionary<string, object>> rows = Rows.Query(conn, Select(key, 0, true), Args(key, 0), MaxRows);
                 if (rows.Count == 0)
                 {
-                    throw new BridgeException(404, "not_found", "档案不存在");
+                    throw Reasons.ArchiveNotFound();
                 }
                 Gate(conn, req, key);
                 if (req.Op == "delete")
@@ -72,8 +72,8 @@ namespace U8Co
             if (PeriodFlag.Read(conn, PeriodFlag.Ledger, key.Year, key.Period, false) == PeriodState.Closed)
             {
                 string what = req.Op == "create" ? "新增" : req.Op == "delete" ? "删除" : "修改";
-                throw ArcGuard.State("总账 " + key.Year.ToString(CultureInfo.InvariantCulture) + " 年第 "
-                    + key.Period.ToString(CultureInfo.InvariantCulture) + " 期已结账，不能" + what + "汇率");
+                throw Reasons.State("总账 " + key.Year.ToString(CultureInfo.InvariantCulture) + " 年第 "
+                    + key.Period.ToString(CultureInfo.InvariantCulture) + " 期已结账，不能" + what + "汇率", Reasons.PeriodClosed);
             }
         }
 

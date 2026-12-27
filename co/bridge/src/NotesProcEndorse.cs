@@ -16,7 +16,7 @@ namespace U8Co
             string ven = TransferSql.PartnerName(conn, "AP", ask.Vendor);
             if (ven == null)
             {
-                throw new BridgeException(404, "not_found", "供应商 " + ask.Vendor + " 不存在");
+                throw Reasons.ArchiveNotFound("供应商 " + ask.Vendor + " 不存在");
             }
             plan.Vendor = ask.Vendor;
             plan.VendorName = ven.Length > 0 ? ven : ask.Vendor;

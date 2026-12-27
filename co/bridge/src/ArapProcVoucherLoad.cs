@@ -146,7 +146,7 @@ namespace U8Co
                     + row.Period.ToString(CultureInfo.InvariantCulture);
                 if (open.Add(key) && WriteoffSql.Closed(conn, row.Ledger, row.RegYear, row.Period))
                 {
-                    throw ArapVoucherDoc.Refuse(Side(row.Ledger) + "已结账（批次 " + row.CancelNo + " 的处理登记期间）");
+                    throw Reasons.State(Side(row.Ledger) + "已结账（批次 " + row.CancelNo + " 的处理登记期间）", Reasons.PeriodClosed);
                 }
             }
         }
@@ -230,7 +230,7 @@ namespace U8Co
                     ledgers.Add(row.Ledger);
                     if (WriteoffSql.Closed(conn, row.Ledger, day.Year, day.Month))
                     {
-                        throw ArapVoucherDoc.Refuse(Side(row.Ledger) + "已结账（制单日期所在月份）");
+                        throw Reasons.State(Side(row.Ledger) + "已结账（制单日期所在月份）", Reasons.PeriodClosed);
                     }
                 }
             }

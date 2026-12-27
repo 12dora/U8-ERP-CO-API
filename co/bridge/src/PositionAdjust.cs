@@ -70,7 +70,7 @@ namespace U8Co
             Dictionary<string, object> head = Rows.One(ctx.Conn, "select * from AdjustPVouch where Id=?", new object[] { id });
             if (head == null)
             {
-                throw new BridgeException(404, "not_found", "单据不存在");
+                throw Reasons.DocumentNotFound("单据不存在");
             }
             List<Dictionary<string, object>> lines = Rows.Query(ctx.Conn,
                 "select * from AdjustPVouchs where ID=? order by irowno, autoID", new object[] { id }, 501);

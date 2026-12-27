@@ -184,7 +184,8 @@ namespace U8Co
             {
                 return new BridgeException(500, "internal", "汇兑损益脚本拒绝 " + number.ToString(CultureInfo.InvariantCulture));
             }
-            return ArapWriteoffGate.State(string.Format(CultureInfo.InvariantCulture, text, tail.Length > 0 ? "：" + tail : ""));
+            BridgeException ex = ArapWriteoffGate.State(string.Format(CultureInfo.InvariantCulture, text, tail.Length > 0 ? "：" + tail : ""));
+            return number == 50020 || number == 50035 ? Reasons.WithReason(ex, Reasons.PeriodClosed) : ex;
         }
 
         // 英文提示最后一个冒号后的部分（处理号），没有冒号为空。

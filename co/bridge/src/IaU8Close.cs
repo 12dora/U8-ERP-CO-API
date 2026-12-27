@@ -27,18 +27,20 @@ namespace U8Co
         const int MaxAuditLen = 300;
 
         public const string UnendedText = "本月尚未执行期末处理，请先执行期末处理（ia/period_end）";
-        public const string CondFailedText = "U8 拒绝：不满足 U8 月末结账条件，请在 U8 月末结账的月结检查里查看";
-        public const string PeriodMismatchText = "存货核算月结登录期间与目标期间不一致";
         public const string GenericRejectText = "U8 拒绝：存货核算月末结账未通过，请在 U8 月末结账的月结检查里查看";
+        public const string UnknownText = "已调用存货核算月末结账组件，未能确认结账状态，请先用 reports/close_status 核对";
         public const string RpaFailedText = "存货核算月末结账组件调用出错";
+
+        const string FlagSql = "SELECT TOP 1 CONVERT(varchar(10), CONVERT(int, ISNULL(bflag_IA,0)))"
+            + " FROM GL_mend WHERE iyear=? AND iperiod=?";
 
         const string UnendedSql = "SELECT TOP 1 'x' FROM IA_Summary"
             + " WHERE iYear=? AND iMonth=? AND ISNULL(iDirect,0)=0 AND ISNULL(iPeriod,0)<>1";
 
-        const string ReadSql = "SELECT"
-            + " (SELECT TOP 1 CONVERT(int, ISNULL(bflag_IA,0)) FROM GL_mend WHERE iyear=? AND iperiod=?) flag,"
-            + " (SELECT COUNT(*) FROM IA_Summary WHERE iYear=? AND iMonth=?) sm,"
-            + " (SELECT COUNT(*) FROM IA_Summary WHERE iYear=? AND iMonth=?) sn";
+        const string ReadSql = "SELECT TOP 1 CONVERT(varchar(10), CONVERT(int, ISNULL(bflag_IA,0))) AS flag,"
+            + " (SELECT COUNT(*) FROM IA_Summary WHERE iYear=? AND iMonth=?) AS sm,"
+            + " (SELECT COUNT(*) FROM IA_Summary WHERE iYear=? AND iMonth=?) AS sn"
+            + " FROM GL_mend WHERE iyear=? AND iperiod=?";
 
         // 这一步走 U8IARPASrv（在请求事务之后执行，事务里不写 GL_mend）。纯函数，--selftest 用。
         internal static bool ByRpa(PeriodRun run, int[] step)
@@ -176,6 +178,11 @@ namespace U8Co
         {
             Watchdog.Restore();
             string at = PeriodGate.At(PeriodModules.Ia, year, period);
+            BridgeException pre = CheckBefore(ReadFlag(ctx.Conn, year, period), year, period);
+            if (pre != null)
+            {
+                throw pre;
+            }
             U8Session extra = OpenPeriodLogin(ctx, run.Ask.Through, year, period);
             object rpa = null;
             object dom = null;
@@ -193,10 +200,11 @@ namespace U8Co
                 rpa = CreateOrThrow(RpaProgId);
                 dom = CreateOrThrow("MSXML2.DOMDocument");
                 ComUtil.Call(dom, "loadXML", new object[] { BuildRpaParamXml() });
-                ComUtil.CallRef(rpa, "RPAExecute", new object[] { login, RpaTaskId, RpaPrimeXml }, new int[] { 0, 1, 2 });
-                object[] args = new object[] { dom, RpaMsgId, PeriodGate.N(year), PeriodGate.N(period) };
-                string xml = Values.Text(ComUtil.CallRef(rpa, "DoActionT10", args, new int[] { 0 }));
-                IaRpaReply reply = MapResult(xml);
+                string xml = CallComponent(ctx.Item, rpa, dom, login, year, period);
+                bool unended;
+                Dictionary<string, object> counts;
+                int after = ReadAfter(ctx, year, period, out unended, out counts);
+                IaRpaReply reply = MapResult(xml, after, unended);
                 if (!reply.Ok)
                 {
                     if (reply.AuditRaw.Length > 0)
@@ -205,7 +213,7 @@ namespace U8Co
                     }
                     throw new BridgeException(reply.Status, reply.Code, at + reply.Message);
                 }
-                run.IaCounts[year * 100 + period] = ReadCounts(ctx.Conn, year, period);
+                run.IaCounts[year * 100 + period] = counts;
             }
             finally
             {
@@ -215,6 +223,52 @@ namespace U8Co
                 {
                     extra.Dispose();
                 }
+            }
+        }
+
+        static string CallComponent(WorkItem item, object rpa, object dom, object login, int year, int period)
+        {
+            string callErr;
+            string xml = InvokeSafe(delegate
+            {
+                ComUtil.CallRef(rpa, "RPAExecute", new object[] { login, RpaTaskId, RpaPrimeXml }, new int[] { 0, 1, 2 });
+                object[] args = new object[] { dom, RpaMsgId, PeriodGate.N(year), PeriodGate.N(period) };
+                return Values.Text(ComUtil.CallRef(rpa, "DoActionT10", args, new int[] { 0 }));
+            }, out callErr);
+            if (callErr.Length > 0)
+            {
+                CoRows.Note(item, "IA RPA err: " + callErr);
+            }
+            return xml;
+        }
+
+        // 调用组件前核对 GL_mend.bflag_IA：0 放行；1 按期间已结账（带 period_closed）拒绝；缺行按期间不存在拒绝，均不调用组件。纯函数，--selftest 用。
+        internal static BridgeException CheckBefore(int before, int year, int period)
+        {
+            if (before == 0)
+            {
+                return null;
+            }
+            string at = PeriodGate.At(PeriodModules.Ia, year, period);
+            if (before == 1)
+            {
+                return Reasons.State(at + PeriodGate.AlreadyClosedText, Reasons.PeriodClosed);
+            }
+            return new BridgeException(409, "state_mismatch", at + PeriodGate.MissingText(year, period));
+        }
+
+        // 调用组件并捕获异常（原文只进审计日志），随后一律由新连接回读定性。纯函数包装，--selftest 用。
+        internal static string InvokeSafe(Func<string> call, out string err)
+        {
+            err = "";
+            try
+            {
+                return call();
+            }
+            catch (Exception ex)
+            {
+                err = GlPostTx.FirstLine(ex.Message);
+                return "";
             }
         }
 
@@ -262,34 +316,97 @@ namespace U8Co
             return PeriodCloseChecks.Shift(year, period, 1);
         }
 
-        // 解析 DoActionT10 返回 XML 并映射到固定安全中文文案，原文只进 AuditRaw（审计）。纯函数，--selftest 用。
-        internal static IaRpaReply MapResult(string xml)
+        // 解析 GL_mend.bflag_IA：仅 0、1 有效，缺失或异常值为 -1（状态不明）。纯函数，--selftest 用。
+        internal static int ParseFlag(string raw)
         {
-            string ctext;
-            string audit = ExtractAudit(xml, out ctext);
-            if (ctext.IndexOf("月结成功", StringComparison.Ordinal) >= 0)
+            string text = (raw ?? "").Trim();
+            if (text == "0")
+            {
+                return 0;
+            }
+            if (text == "1")
+            {
+                return 1;
+            }
+            return -1;
+        }
+
+        static int ReadFlag(object conn, int year, int period)
+        {
+            return ParseFlag(Rows.Scalar(conn, FlagSql, new object[] { year, period }));
+        }
+
+        // 调用 DoActionT10 后在新连接上单条查询同时读回 GL_mend.bflag_IA 与 IA_Summary 计数；仍为 0 补查 UnendedSql；读失败或无行返回 -1。
+        static int ReadAfter(WorkContext ctx, int year, int period, out bool unended, out Dictionary<string, object> counts)
+        {
+            unended = false;
+            counts = null;
+            object fresh = null;
+            try
+            {
+                fresh = ctx.OpenFresh();
+                int[] next = NextPeriod(year, period);
+                Dictionary<string, object> row = Rows.One(
+                    fresh, ReadSql, new object[] { year, period, next[0], next[1], year, period });
+                int after = ParseReadRow(row, out counts);
+                if (after == 0)
+                {
+                    unended = PeriodCloseChecks.Has(fresh, UnendedSql, year, period);
+                }
+                return after;
+            }
+            catch (Exception ex)
+            {
+                CoRows.Note(ctx.Item, "IA RPA readback: " + GlPostTx.FirstLine(ex.Message));
+                return -1;
+            }
+            finally
+            {
+                AdoXml.Close(fresh);
+            }
+        }
+
+        // 解析单条回读行：返回同行的 bflag_IA（0 / 1 / -1），为 1 时同时产出与该标志一致的计数。纯函数，--selftest 用。
+        internal static int ParseReadRow(Dictionary<string, object> row, out Dictionary<string, object> counts)
+        {
+            counts = null;
+            if (row == null)
+            {
+                return -1;
+            }
+            int flag = ParseFlag(CoRows.Col(row, "flag"));
+            if (flag == 1)
+            {
+                counts = new Dictionary<string, object>();
+                counts["bflag_IA"] = 1L;
+                counts["summary_M"] = (long)GlSql.Int(row, "sm");
+                counts["summary_Mplus1"] = (long)GlSql.Int(row, "sn");
+                counts["engine"] = "u8_rpa";
+            }
+            return flag;
+        }
+
+        // 按调用后单条回读的 GL_mend.bflag_IA 与 UnendedSql 判定结果；U8 返回文本只进 AuditRaw 供人工查看，不参与分支判定。纯函数，--selftest 用。
+        internal static IaRpaReply MapResult(string xml, int after, bool unended)
+        {
+            string audit = ExtractAudit(xml);
+            if (after == 1)
             {
                 return BuildReply(true, 200, "ok", "月结成功。", audit);
             }
-            if (audit.IndexOf("未期末处理", StringComparison.Ordinal) >= 0)
+            if (after == 0)
             {
-                return BuildReply(false, 409, "state_mismatch", UnendedText, audit);
+                return unended
+                    ? BuildReply(false, 409, "state_mismatch", UnendedText, audit)
+                    : BuildReply(false, 409, "u8_rejected", GenericRejectText, audit);
             }
-            if (audit.IndexOf("不符合结账条件", StringComparison.Ordinal) >= 0)
-            {
-                return BuildReply(false, 409, "u8_rejected", CondFailedText, audit);
-            }
-            if (audit.IndexOf("期间不一致", StringComparison.Ordinal) >= 0)
-            {
-                return BuildReply(false, 500, "internal", PeriodMismatchText, audit);
-            }
-            return BuildReply(false, 409, "u8_rejected", GenericRejectText, audit);
+            return BuildReply(false, 504, "outcome_unknown", UnknownText, audit);
         }
 
-        static string ExtractAudit(string xml, out string ctext)
+        static string ExtractAudit(string xml)
         {
             string raw = (xml ?? "").Trim();
-            ctext = raw.Length > 0 ? ReadNode(raw, "ctext") : "";
+            string ctext = raw.Length > 0 ? ReadNode(raw, "ctext") : "";
             string msg = raw.Length > 0 ? ReadNode(raw, "msg") : "";
             string audit = ctext.Length > 0 ? ctext : (msg.Length > 0 ? msg : raw);
             return audit.Length > MaxAuditLen ? audit.Substring(0, MaxAuditLen) : audit;
@@ -320,19 +437,6 @@ namespace U8Co
             {
                 return "";
             }
-        }
-
-        static Dictionary<string, object> ReadCounts(object conn, int year, int period)
-        {
-            int[] next = NextPeriod(year, period);
-            Dictionary<string, object> row = Rows.One(
-                conn, ReadSql, new object[] { year, period, year, period, next[0], next[1] });
-            Dictionary<string, object> counts = new Dictionary<string, object>();
-            counts["bflag_IA"] = (long)GlSql.Int(row, "flag");
-            counts["summary_M"] = (long)GlSql.Int(row, "sm");
-            counts["summary_Mplus1"] = (long)GlSql.Int(row, "sn");
-            counts["engine"] = "u8_rpa";
-            return counts;
         }
 
         static object CreateOrThrow(string progId)

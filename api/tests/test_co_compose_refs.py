@@ -280,6 +280,8 @@ def test_bridge_ado_open_only_in_allowed_owners() -> None:
                 "ArapZdSweep.cs:SweepOneSql",
                 # 账套清单：只读系统库，不登录 U8，不参与组合写入。
                 "MetaAccounts.cs:Read",
+                # 登录被 U8 拒绝之后核对年度：只读系统库，不参与组合写入。
+                "LoginYearCheck.cs:Query",
                 # 账套名称缓存：后台线程只读系统库，不参与组合写入。
                 "AccountNames.cs:Query",
             },

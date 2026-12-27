@@ -229,7 +229,7 @@ namespace U8Co
             }
             if (PuInv.PeriodClosed(ctx.Conn, period))
             {
-                throw State("结算日期所在期间采购已结账");
+                throw Reasons.State("结算日期所在期间采购已结账", Reasons.PeriodClosed);
             }
         }
 

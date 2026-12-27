@@ -458,7 +458,7 @@ namespace U8Co
             {
                 if (WriteoffSql.Closed(conn, ledger, year, plan.Period))
                 {
-                    throw State(Side(ledger) + "已结账，不能取消该期间的处理");
+                    throw Reasons.State(Side(ledger) + "已结账，不能取消该期间的处理", Reasons.PeriodClosed);
                 }
             }
         }

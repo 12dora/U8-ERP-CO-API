@@ -344,7 +344,7 @@ namespace U8Co
             int year = CoRows.AsId(CoRows.Col(row, "ry"));
             if (WriteoffSql.Closed(conn, doc.Flag, year, period))
             {
-                throw Refuse((doc.Flag == "AP" ? "应付" : "应收") + "已结账（单据登记期间）");
+                throw Reasons.State((doc.Flag == "AP" ? "应付" : "应收") + "已结账（单据登记期间）", Reasons.PeriodClosed);
             }
         }
 
@@ -364,7 +364,7 @@ namespace U8Co
             GlState.PeriodOpen(conn, day.Year, day.Month);
             if (WriteoffSql.Closed(conn, doc.Flag, day.Year, day.Month))
             {
-                throw Refuse((doc.Flag == "AP" ? "应付" : "应收") + "已结账（制单日期所在月份）");
+                throw Reasons.State((doc.Flag == "AP" ? "应付" : "应收") + "已结账（制单日期所在月份）", Reasons.PeriodClosed);
             }
         }
 

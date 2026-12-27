@@ -51,7 +51,7 @@ namespace U8Co
                 Dictionary<string, object> row = Rows.One(conn, LockSql, key);
                 if (row == null)
                 {
-                    throw new BridgeException(404, "not_found", "档案不存在");
+                    throw Reasons.ArchiveNotFound();
                 }
                 if (req.Op == "delete")
                 {

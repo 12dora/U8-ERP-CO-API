@@ -61,7 +61,7 @@ namespace U8Co
             }
             if (WriteoffSql.Closed(conn, plan.Flag, period[0], period[1]))
             {
-                throw ArapMergePlan.State(plan.Side + "已结账");
+                throw Reasons.State(plan.Side + "已结账", Reasons.PeriodClosed);
             }
             plan.Year = period[0];
             plan.Period = period[1];

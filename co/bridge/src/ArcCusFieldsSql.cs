@@ -21,29 +21,15 @@ namespace U8Co
         // 预演（DryRunDone）原样上抛。
         public static ApiResult Run(WorkContext ctx, ArcCusFieldsAsk ask)
         {
-            try
-            {
-                return ArcCustomerRow.Transact(ctx, "customer_fields " + ask.Code,
-                    delegate(object conn) { return Apply(conn, ctx, ask); });
-            }
-            catch (DryRunDone)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                if (AbbrCollision(ask, ex))
-                {
-                    throw AbbrTaken(ask);
-                }
-                throw;
-            }
+            return ArcCustomerRow.Transact(ctx, "customer_fields " + ask.Code,
+                delegate(object conn) { return Apply(conn, ctx, ask); });
         }
 
-        // 重复键且请求 fields 里有简称：才按 abbrname_taken。
-        internal static bool AbbrCollision(ArcCusFieldsAsk ask, Exception ex)
+        // 重复键（在回滚清空 ADO Errors 之前读取 NativeError）且请求 fields 里有简称：才按 abbrname_taken。
+        internal static bool AbbrCollision(ArcCusFieldsAsk ask, object conn, Exception ex)
         {
-            return ask != null && ask.Fields != null && ask.Fields.ContainsKey(ArcCusFields.Abbr) && ArcGl.DuplicateKey(ex);
+            return ask != null && ask.Fields != null && ask.Fields.ContainsKey(ArcCusFields.Abbr)
+                && SqlNativeError.IsDuplicateKey(conn, ex);
         }
 
         internal static BridgeException AbbrTaken(ArcCusFieldsAsk ask)
@@ -176,7 +162,18 @@ namespace U8Co
                     }
                 }
             }
-            ArcCustomerRow.Update(conn, ctx, string.Join(", ", sets.ToArray()), args.ToArray(), ask.Code, ts);
+            string setList = string.Join(", ", sets.ToArray());
+            object[] argArr = args.ToArray();
+            SqlNativeError.Guard(conn, delegate
+            {
+                ArcCustomerRow.Update(conn, ctx, setList, argArr, ask.Code, ts);
+            }, delegate(object c, Exception ex)
+            {
+                return AbbrCollision(ask, c, ex);
+            }, delegate
+            {
+                return AbbrTaken(ask);
+            });
         }
 
         // 列名只来自声明表；表外的键是内部错误。空值清空写 NULL，其余值走参数。

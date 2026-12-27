@@ -59,6 +59,8 @@ namespace U8Co
             internal string SoCode;
             internal string Card;
             internal SalePins Pins;
+            // 发货单参照销售订单：保存前在事务里锁住来源订单重核（SaleGenSoSrc.LockOrders）；退货单为 null，由 SaveReturn 自己核对。
+            internal StockCheck Before;
             // 退货单参照销售订单时非空（表头 breturnflag=1、bneedbill 按 Invoiced）。
             internal RetJob Red;
         }

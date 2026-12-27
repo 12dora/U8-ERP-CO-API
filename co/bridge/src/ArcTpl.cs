@@ -15,7 +15,7 @@ namespace U8Co
             Dictionary<string, string> row = ArcRead.Row(conn, req.Kind, req.Template);
             if (row == null)
             {
-                throw new BridgeException(404, "not_found", "模板档案不存在：" + req.Template);
+                throw Reasons.ArchiveNotFound("模板档案不存在：" + req.Template);
             }
             Copy(req, row, bag, true);
         }

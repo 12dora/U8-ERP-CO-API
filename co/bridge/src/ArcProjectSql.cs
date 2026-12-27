@@ -42,7 +42,7 @@ namespace U8Co
             string stored = Rows.Scalar(conn, ClassSql, new object[] { cls });
             if (stored == null || !ArcProject.IsClass(stored) || string.Equals(stored, "ch", StringComparison.OrdinalIgnoreCase))
             {
-                throw new BridgeException(404, "not_found", "项目大类不存在：" + cls);
+                throw Reasons.ArchiveNotFound("项目大类不存在：" + cls);
             }
             return ArcProject.Table(stored);
         }

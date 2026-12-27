@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from u8co_api.co_gen_sources import GEN_SOURCE_TARGETS
 from u8co_api.co_line_cap import SOURCES_MAX, VOUCHER_LINES_MAX
 
 UPDATE_TYPE_HELP = (
@@ -26,8 +27,8 @@ GENERATE_HEAD_HELP = (
 )
 GENERATE_LINES_HELP = f"来源明细，1 到 {VOUCHER_LINES_MAX} 行；每行要有 source_line_id 和大于 0 的 quantity（参照限额领料单时负数是退料），其余键随目标类型，见接口页"
 GENERATE_SOURCES_HELP = (
-    f"参照多张来源单据，每项 {{id, lines}}，1 到 {SOURCES_MAX} 项；与 id、lines 互斥。用于销售发票、采购订单、采购发票、采购入库单、到货单、采购退货单、到货拒收单、材料出库单、产成品入库单，"
-    "各张须能合成一张单据，可用的来源和条件见接口页"
+    f"参照多张来源单据，每项 {{id, lines}}，1 到 {SOURCES_MAX} 项；与 id、lines 互斥。"
+    f"用于{'、'.join(target.title for target in GEN_SOURCE_TARGETS.values())}，各张须能合成一张单据，可用的来源和条件见接口页"
 )
 GENERATE_SOURCE_IDS_HELP = "来料、产品检验单合并检验：2 到 20 个报检单表体行 AUTOID，不重复；代替 id，lines 可省略"
 GENERATE_MERGE_RULES_HELP = "合并检验的合并规则编码，一项，只与 source_ids 一起给，缺省 [\"0\"]；各来源这一项须相同"

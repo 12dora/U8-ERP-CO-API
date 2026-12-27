@@ -177,7 +177,7 @@ namespace U8Co
             }
             if (WriteoffSql.Closed(conn, ask.Flag, found[0], found[1]))
             {
-                throw ArapWriteoffGate.State(Side(ask.Flag) + "该期间已结账，不能处理汇兑损益");
+                throw Reasons.State(Side(ask.Flag) + "该期间已结账，不能处理汇兑损益", Reasons.PeriodClosed);
             }
             ArapExGainSql.CheckCurrency(conn, ask.Currency);
             decimal adjust = ask.Rate > 0 ? 0m : ArapExGainSql.AdjustRate(conn, ask.Currency, found[0], found[1]);

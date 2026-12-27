@@ -57,8 +57,9 @@ namespace U8Co
             {
                 return ex;
             }
-            return new BridgeException(ex.Status, ex.Code, "ids 第 " + ArapVoucherView.Int(index + 1) + " 张（id "
-                + ArapVoucherView.Int(id) + "）：" + ex.Message, FieldPath.Item("ids", index));
+            string prefix = "ids 第 " + ArapVoucherView.Int(index + 1) + " 张（id "
+                + ArapVoucherView.Int(id) + "）：";
+            return ex.WithPrefix(prefix).WithField(FieldPath.Item("ids", index));
         }
 
         internal static bool UseEngineDocLoader(WorkItem item)

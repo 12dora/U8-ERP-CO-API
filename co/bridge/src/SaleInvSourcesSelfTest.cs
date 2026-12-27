@@ -102,11 +102,11 @@ namespace U8Co
             ((Dictionary<string, object>)((ArrayList)noQty["lines"])[0]).Remove("quantity");
             Bad("src line field", "sources.0.lines.0.quantity", delegate { GenSources.Parse(Sources(noQty), inv, true); });
             CheckCapRejects(inv);
-            WorkItem disp = new WorkItem();
-            disp.Type = Kinds.Find("dispatch");
+            WorkItem order = new WorkItem();
+            order.Type = Kinds.Find("sale_order");
             Dictionary<string, object> body = new Dictionary<string, object>();
             body[GenSources.Field] = Sources(Source(5, Line(1, 1)));
-            Bad("src other kind", "sources", delegate { GenSources.Apply(body, disp, null); });
+            Bad("src other kind", "sources", delegate { GenSources.Apply(body, order, null); });
             WorkItem item = new WorkItem();
             item.Type = Kinds.Find("sale_invoice");
             body["id"] = 5;

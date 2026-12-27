@@ -205,35 +205,14 @@ namespace U8Co
 
         static Dictionary<string, object> TakeSnap(object conn, VoucherKind kind, int id)
         {
-            Dictionary<string, object> snap = null;
-            bool fallback = false;
-            try
+            Dictionary<string, object> snap;
+            if (!CoRows.TryHeadRow(conn, kind, id, out snap))
             {
-                snap = CoRows.HeadRow(conn, kind, id);
+                snap = Rows.One(conn, SnapSql(kind), new object[] { id });
             }
-            catch (BridgeException ex)
-            {
-                if (ex.Status == 400 && ex.Message == "该单据类型不支持")
-                {
-                    fallback = true;
-                }
-                else
-                {
-                    throw;
-                }
-            }
-            if (!fallback)
-            {
-                if (snap == null)
-                {
-                    throw new BridgeException(404, "not_found", "单据不存在");
-                }
-                return snap;
-            }
-            snap = Rows.One(conn, SnapSql(kind), new object[] { id });
             if (snap == null)
             {
-                throw new BridgeException(404, "not_found", "单据不存在");
+                throw Reasons.DocumentNotFound("单据不存在");
             }
             return snap;
         }

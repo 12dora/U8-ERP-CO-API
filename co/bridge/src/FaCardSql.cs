@@ -127,7 +127,7 @@ namespace U8Co
             List<Dictionary<string, object>> rows = Rows.Query(ctx.Conn, CardSql, new object[] { cardNum }, 3);
             if (rows.Count == 0)
             {
-                throw new BridgeException(404, "not_found", "档案不存在");
+                throw Reasons.ArchiveNotFound();
             }
             Dept(ctx, cardNum);
             Dictionary<string, object> row = rows[0];

@@ -45,12 +45,12 @@ namespace U8Co
             string cus = TransferSql.PartnerName(conn, "AR", ask.Customer);
             if (cus == null)
             {
-                throw new BridgeException(404, "not_found", "客户 " + ask.Customer + " 不存在");
+                throw Reasons.ArchiveNotFound("客户 " + ask.Customer + " 不存在");
             }
             string ven = TransferSql.PartnerName(conn, "AP", ask.Vendor);
             if (ven == null)
             {
-                throw new BridgeException(404, "not_found", "供应商 " + ask.Vendor + " 不存在");
+                throw Reasons.ArchiveNotFound("供应商 " + ask.Vendor + " 不存在");
             }
             plan.Digest = Digest(ask, cus, ven);
             return plan;
@@ -92,7 +92,7 @@ namespace U8Co
                 }
                 if (WriteoffSql.Closed(conn, side, plan.Year, plan.Period))
                 {
-                    throw State("转账日期所在期间" + title + "已结账");
+                    throw Reasons.State("转账日期所在期间" + title + "已结账", Reasons.PeriodClosed);
                 }
             }
         }

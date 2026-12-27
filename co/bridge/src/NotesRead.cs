@@ -85,7 +85,11 @@ namespace U8Co
             {
                 throw new BridgeException(403, "no_permission", PermCheck.DeniedData);
             }
-            throw new BridgeException(404, "not_found", "票据不存在");
+            if (ask.Code == null)
+            {
+                throw VoucherScope.NotFound(ctx.Conn, ask.Type, ask.Id, "票据不存在");
+            }
+            throw Reasons.DocumentNotFound("票据不存在");
         }
 
         // SELECT TOP 1 … FROM AP_Note h WHERE <cFlag 条件> AND (Auto_ID | cVouchID) = ? [数据权限] ORDER BY h.Auto_ID

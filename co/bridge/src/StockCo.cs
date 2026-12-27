@@ -16,16 +16,16 @@ namespace U8Co
             RequireSt(kind);
             if (ReadHead(ctx.Conn, kind, id, false, false) == null)
             {
-                throw new BridgeException(404, "not_found", "单据不存在");
+                throw VoucherScope.NotFound(ctx.Conn, kind.Name, id, "单据不存在");
             }
             StockLoaded loaded = new StockLoaded();
             try
             {
-                StockDomLoad.Read(ctx.Conn, kind, id, loaded);
+                ReadDom(ctx, kind, id, loaded);
                 List<Dictionary<string, object>> heads = Rows.FromDom(loaded.Head, 1);
                 if (heads.Count == 0)
                 {
-                    throw new BridgeException(404, "not_found", "单据不存在");
+                    throw VoucherScope.NotFound(ctx.Conn, kind.Name, id, "单据不存在");
                 }
                 List<Dictionary<string, object>> lines = Rows.FromDom(loaded.Body, 501);
                 // 有货位记录的行并入 positions（StockPosRead）。
@@ -42,6 +42,19 @@ namespace U8Co
                 ComUtil.Final(loaded.Pos);
                 ComUtil.Final(loaded.Body);
                 ComUtil.Final(loaded.Head);
+            }
+        }
+
+        // 视图读取返回 404 时回查表头主表，区分不存在（document_missing）与不可读（document_unreadable）。
+        static void ReadDom(WorkContext ctx, VoucherKind kind, int id, StockLoaded loaded)
+        {
+            try
+            {
+                StockDomLoad.Read(ctx.Conn, kind, id, loaded);
+            }
+            catch (BridgeException ex)
+            {
+                throw Reasons.ClassifyEmptyLoad(ex, delegate { return VoucherScope.HasRow(ctx.Conn, kind.Name, id, false); });
             }
         }
 

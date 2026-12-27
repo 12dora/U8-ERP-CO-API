@@ -52,7 +52,7 @@ namespace U8Co
 
     // vouchers/generate 的多来源形状：sources = [{id, lines: [...]}, ...]，与单张的 id + lines 互斥；单张的 id + lines
     // 是 n = 1 的同一条路径（Of）。来源 1 到 200 张、id 不重复，各行合计 1 到 LineCap.MaxLines 行，行形状同 Json.GenerateLines。
-    // 审计、幂等和失败时的单据 id 取第一张来源。每张来源按声明加锁，另锁 "new:<目标类型>"（DocLocks.GenerateKeys）。
+    // 审计、幂等和失败时的单据 id 取第一张来源；审计另有 source_ids 记全部来源（AuditIds）。每张来源按声明加锁，另锁 "new:<目标类型>"（DocLocks.GenerateKeys）。
     internal static class GenSources
     {
         internal const string Field = "sources";
@@ -100,6 +100,7 @@ namespace U8Co
             {
                 draft.HasId = true;
                 draft.Id = item.Id;
+                draft.SourceIds = AuditIds(item);
             }
         }
 
@@ -362,6 +363,12 @@ namespace U8Co
             return ids;
         }
 
+        // 审计行的 source_ids：请求用 sources 时是全部来源 id（id 只是第一张）；否则为 null，不写。
+        internal static object[] AuditIds(WorkItem item)
+        {
+            return item == null || item.GenSources == null ? null : Ids(item.GenSources);
+        }
+
         // 逐张来源执行：请求用 sources 时，错误的 field 补上 sources.<i>；单张的 id + lines 原样抛出。
         // 表头字段（head.x）不属于某一张来源，不补。
         internal static void Each(WorkItem item, GenSource[] sources, Action<GenSource> act)
@@ -413,8 +420,13 @@ namespace U8Co
         }
 
         // 逐张来源接成一列时的第 flat 行出错：field 补上该行路径（多张来源带 sources.<i>）。
+        // 多张来源的 409（如 U8 拒绝重算）没有 field 时写该行路径；已有 field 的 409 和单张来源的不动。
         internal static BridgeException AtRow(WorkItem item, BridgeException ex, int flat)
         {
+            if (ex.Status == 409 && string.IsNullOrEmpty(ex.Field) && item != null && item.GenSources != null)
+            {
+                return ex.WithField(RowPath(item, flat));
+            }
             int at = SourceOf(item, ref flat);
             FieldPath.Index(ex, "lines", flat);
             return at < 0 ? ex : FieldPath.Under(ex, FieldPath.Item(Field, at));

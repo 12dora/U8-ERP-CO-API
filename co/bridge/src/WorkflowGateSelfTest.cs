@@ -62,7 +62,7 @@ namespace U8Co
                 && seen[1].IndexOf("AuditBizObjects o with(nolock)", StringComparison.Ordinal) > 0);
         }
 
-        // row：业务对象行存在；released：流程已发布；missing：发布表不存在（SQL Server 的原文）。
+        // row：业务对象行存在；released：流程已发布；missing：发布表不存在（NativeError 208 转换后的结果）。
         static WorkflowGate.RowProbe Fake(bool row, bool released, bool missing)
         {
             return delegate(string sql, string table)
@@ -73,7 +73,7 @@ namespace U8Co
                 }
                 if (missing)
                 {
-                    throw new InvalidOperationException("Invalid object name 'Table_WorkFlowRelease'.");
+                    throw WorkflowGate.TableUnavailable();
                 }
                 return released;
             };

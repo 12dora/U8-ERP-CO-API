@@ -74,7 +74,7 @@ namespace U8Co
             open.Period = found[1];
             if (WriteoffSql.Closed(conn, "AR", open.Year, open.Period))
             {
-                throw State(ClosedText(open.Year, open.Period));
+                throw Reasons.State(ClosedText(open.Year, open.Period), Reasons.PeriodClosed);
             }
             Dictionary<string, object> para = Rows.One(conn, ParaSql, new object[0]);
             string why = ParaRefusal(para, open.Year);
@@ -167,7 +167,8 @@ namespace U8Co
             {
                 return new BridgeException(500, "internal", "坏账处理脚本拒绝 " + number.ToString(CultureInfo.InvariantCulture));
             }
-            return State(string.Format(CultureInfo.InvariantCulture, text, tail.Length > 0 ? "：" + tail : ""));
+            BridgeException ex = State(string.Format(CultureInfo.InvariantCulture, text, tail.Length > 0 ? "：" + tail : ""));
+            return number == 50102 ? Reasons.WithReason(ex, Reasons.PeriodClosed) : ex;
         }
 
         static string Common(int number)

@@ -223,7 +223,7 @@ namespace U8Co
             plan.Open = ArapBad.Open(ctx, ask);
             if (TransferSql.PartnerName(conn, "AR", ask.Customer) == null)
             {
-                throw new BridgeException(404, "not_found", "客户 " + ask.Customer + " 不存在");
+                throw Reasons.ArchiveNotFound("客户 " + ask.Customer + " 不存在");
             }
             plan.Local = WriteoffSql.LocalCurrency(conn);
             plan.Currency = ask.Currency.Length == 0 ? plan.Local : ask.Currency;

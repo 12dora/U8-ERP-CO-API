@@ -198,6 +198,11 @@ namespace U8Co
             BridgeException inner = GlCopy.Partial(new BridgeException(500, "internal", "第 3 份保存时出现内部错误，结果不明"),
                 Made(), 3, Target());
             Expect("partial 500", inner.Status == 500 && inner.Message.Contains("20、21") && !inner.Message.Contains("未生成"));
+            BridgeException closed = GlCopy.Partial(Reasons.State("该期间总账已结账", Reasons.PeriodClosed).WithHint("换期间"),
+                Made(), 3, Target());
+            Expect("partial keeps reason", closed.Status == 409 && closed.Hint == "换期间"
+                && (string)closed.Detail["reason"] == Reasons.PeriodClosed
+                && ((List<object>)closed.Detail["created"]).Count == 2);
         }
 
         static void CheckRegistered()

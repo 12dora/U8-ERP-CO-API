@@ -49,6 +49,27 @@ namespace U8Co
             return new BridgeException(400, "bad_request", "该单据不是" + rows[0][2]).WithDetail(detail);
         }
 
+        // 按类型读不到时的 404：该主键的行仍在（属于同表的别的类型，或组件、视图没有返回）为 document_unreadable，
+        // 确实没有行才是 document_missing。不说明是哪个类型，也不必另核对权限；只在 404 路径上多查一次。
+        internal static BridgeException NotFound(object conn, string type, int id, string message)
+        {
+            return Reasons.DocumentOrUnreadable(HasRow(conn, type, id, false), message);
+        }
+
+        // 该主键的行是否在表头表里；own 为 true 时还要符合本类型的条件。没有列表定义的类型返回 false。
+        internal static bool HasRow(object conn, string type, int id, bool own)
+        {
+            string sql = RowSql(type, own);
+            return sql != null && Rows.One(conn, sql, new object[] { id }) != null;
+        }
+
+        internal static string RowSql(string type, bool own)
+        {
+            ListKind kind = ListKinds.Find(type);
+            return kind == null ? null : "SELECT TOP 1 1 AS x FROM " + kind[ListKind.Head] + " h WHERE h." + kind[ListKind.Id] + "=?"
+                + (own ? " AND (" + kind[ListKind.Cond] + ")" : "");
+        }
+
         // 一行：本类型条件、各个同表类型的条件各算一列（other、other2…）；表头表、主键、条件都来自 ListKinds 的常量表。
         internal static string Sql(List<string[]> rows)
         {

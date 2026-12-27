@@ -120,9 +120,10 @@ namespace U8Co
                 return new BridgeException(500, "internal", "计提坏账准备脚本拒绝 " + number.ToString(CultureInfo.InvariantCulture));
             }
             string tail = ArapExGainSql.TailOf(refusal.Message);
-            return ArapWriteoffGate.State(string.Format(CultureInfo.InvariantCulture, text,
+            BridgeException ex = ArapWriteoffGate.State(string.Format(CultureInfo.InvariantCulture, text,
                 year.ToString(CultureInfo.InvariantCulture), period.ToString(CultureInfo.InvariantCulture),
                 tail.Length > 0 ? " " + tail : ""));
+            return number == 50161 ? Reasons.WithReason(ex, Reasons.PeriodClosed) : ex;
         }
 
         // 新连接上读当年那一行（提交后回读，不加 NOLOCK）；没有返回 null。

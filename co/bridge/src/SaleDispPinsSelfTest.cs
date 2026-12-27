@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // --selftest 的发货单参照销售订单表体扩展自定义项 cbdefineN（DispatchLists_extradefine）：收集（按来源订单行 iSOsID 记下）、
-    // 不给表体扩展自定义项时不核对行（InvLines 为空）、不进 DOM、保存后发货单行核对（SalePins.MatchDispatch）、补写 SQL 形状。不连库。
+    // 单张来源不给表体扩展自定义项时不核对行（InvLines 为空），请求用 sources 时总是核对、不进 DOM、保存后发货单行核对（SalePins.MatchDispatch）、补写 SQL 形状。不连库。
     internal static class SaleDispPinsSelfTest
     {
         public static void Run()
@@ -176,7 +176,7 @@ namespace U8Co
         static void CheckCollect()
         {
             SalePins pins = SalePins.Collect(SalePins.Dispatch, Map("caddcode", "A01"), null, false);
-            SalePins.TakeDispatchLines(pins, Lines());
+            SalePins.TakeDispatchLines(pins, Lines(), false);
             Expect("disp pins count", pins.Items.Count == 4 && pins.InvLines.Count == 3);
             CheckCollectItems(pins);
         }
@@ -200,10 +200,13 @@ namespace U8Co
             List<InvPinLine> lines = new List<InvPinLine>();
             lines.Add(PinLine(31, 2m, Map("source_line_id", 31, "quantity", 2, "cwhcode", "01", "cbdefine5", "")));
             SalePins pins = SalePins.Collect(SalePins.Dispatch, Map("caddcode", "A01"), null, false);
-            SalePins.TakeDispatchLines(pins, lines);
+            SalePins.TakeDispatchLines(pins, lines, false);
             Expect("disp no line pins", pins.Items.Count == 1 && pins.InvLines.Count == 0);
+            SalePins multi = SalePins.Collect(SalePins.Dispatch, null, null, false);
+            SalePins.TakeDispatchLines(multi, lines, true);
+            Expect("disp multi keeps lines", multi.Items.Count == 0 && multi.InvLines.Count == 1 && multi.InvLines[0].Qty == 2m);
             SalePins none = SalePins.Collect(SalePins.Dispatch, null, null, false);
-            SalePins.TakeDispatchLines(none, null);
+            SalePins.TakeDispatchLines(none, null, false);
             Expect("disp null lines", none.Items.Count == 0 && none.InvLines.Count == 0);
         }
 
@@ -219,7 +222,7 @@ namespace U8Co
         static void CheckSql()
         {
             SalePins pins = SalePins.Collect(SalePins.Dispatch, null, null, false);
-            SalePins.TakeDispatchLines(pins, Lines());
+            SalePins.TakeDispatchLines(pins, Lines(), false);
             Expect("disp write sql", SalePins.WriteSql(pins.Items[0]).StartsWith(
                 "IF EXISTS (SELECT 1 FROM [DispatchLists_extradefine] WHERE [iDLsID]=?) UPDATE [DispatchLists_extradefine] SET [cbdefine5]=?",
                 StringComparison.Ordinal));

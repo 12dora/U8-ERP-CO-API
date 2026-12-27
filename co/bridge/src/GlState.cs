@@ -90,7 +90,7 @@ namespace U8Co
             }
             if (state == PeriodState.Closed)
             {
-                throw Refuse("该期间总账已结账");
+                throw Reasons.State("该期间总账已结账", Reasons.PeriodClosed);
             }
         }
 
@@ -167,7 +167,7 @@ namespace U8Co
             string side = head.OutSys.ToUpperInvariant();
             if (WriteoffSql.Closed(conn, side, key.Year, key.Period))
             {
-                throw Refuse((side == "AP" ? "应付" : "应收") + "已结账（凭证所在月份）");
+                throw Reasons.State((side == "AP" ? "应付" : "应收") + "已结账（凭证所在月份）", Reasons.PeriodClosed);
             }
         }
 

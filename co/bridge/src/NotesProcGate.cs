@@ -83,7 +83,7 @@ namespace U8Co
             }
             if (WriteoffSql.Closed(conn, side, plan.Year, plan.Period))
             {
-                throw State("处理日期所在期间" + title + "已结账");
+                throw Reasons.State("处理日期所在期间" + title + "已结账", Reasons.PeriodClosed);
             }
         }
 
@@ -242,7 +242,7 @@ namespace U8Co
             Dictionary<string, object> code = NotesProcSql.Code(conn, plan.Year, ask.BankCode);
             if (code == null)
             {
-                throw new BridgeException(404, "not_found", "科目 " + ask.BankCode + " 不存在");
+                throw Reasons.ArchiveNotFound("科目 " + ask.BankCode + " 不存在");
             }
             if (CoRows.Col(code, "bend") != "1")
             {

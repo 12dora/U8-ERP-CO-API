@@ -110,7 +110,7 @@ namespace U8Co
         {
             if (string.IsNullOrEmpty(path) || !path.StartsWith(JobsPrefix, StringComparison.Ordinal))
             {
-                throw new BridgeException(404, "not_found", "未知路径");
+                throw Reasons.RouteNotFound();
             }
             string id = path.Substring(JobsPrefix.Length);
             if (!AccountJobStore.IsValidJobId(id))
@@ -148,7 +148,7 @@ namespace U8Co
             {
                 return ParseAdopt(map);
             }
-            throw new BridgeException(404, "not_found", "未知路径");
+            throw Reasons.RouteNotFound();
         }
 
         static AccountOpRequest ParseCopy(Dictionary<string, object> map, AccountOpsConfig ops)

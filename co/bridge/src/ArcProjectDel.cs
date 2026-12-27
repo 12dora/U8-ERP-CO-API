@@ -31,7 +31,7 @@ namespace U8Co
                 int found = ArcProjectSql.Count(conn, table, item, true);
                 if (found == 0)
                 {
-                    throw new BridgeException(404, "not_found", "档案不存在");
+                    throw Reasons.ArchiveNotFound();
                 }
                 if (found > 1)
                 {

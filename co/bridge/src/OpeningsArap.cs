@@ -356,7 +356,7 @@ namespace U8Co
             if (!string.IsNullOrEmpty(hit))
             {
                 string module = side == "ar" ? "应收款管理" : "应付款管理";
-                throw new BridgeException(409, "state_mismatch", module + "启用的第一个月已经结账，不能修改期初单据");
+                throw Reasons.State(module + "启用的第一个月已经结账，不能修改期初单据", Reasons.PeriodClosed);
             }
         }
     }

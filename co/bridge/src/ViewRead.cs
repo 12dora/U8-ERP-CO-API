@@ -60,10 +60,17 @@ namespace U8Co
             return "set no_browsetable off; select *, '' as editprop from " + view + " where " + key + "=?";
         }
 
-        // doms[0]、doms[1] 换成表头、表体 DOM（同组件 GetVoucherDataById 的两个出参）。表头视图没有行是单据不存在。
-        internal static void Load(object conn, VoucherKind kind, int id, object[] doms)
+        // doms[0]、doms[1] 换成表头、表体 DOM（同组件 GetVoucherDataById 的两个出参）。表头视图无行时按 headExists 区分缺失与不可读。
+        internal static void Load(object conn, VoucherKind kind, int id, object[] doms, Func<bool> headExists)
         {
-            doms[0] = Read(conn, HeadSql(kind.Name), id, true);
+            try
+            {
+                doms[0] = Read(conn, HeadSql(kind.Name), id, true);
+            }
+            catch (BridgeException ex)
+            {
+                throw Reasons.ClassifyEmptyLoad(ex, headExists);
+            }
             doms[1] = Read(conn, BodySql(kind.Name), id, false);
         }
 

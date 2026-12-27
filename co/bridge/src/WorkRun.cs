@@ -154,6 +154,7 @@ namespace U8Co
             draft.Operator = item.Operator;
             draft.HasId = item.HasId;
             draft.Id = item.Id;
+            draft.SourceIds = GenSources.AuditIds(item);
             draft.Action = item.Action;
             draft.TranBefore = Text(item.TranBefore);
             draft.TranAfter = Text(item.TranAfter);

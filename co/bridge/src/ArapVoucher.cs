@@ -124,12 +124,7 @@ namespace U8Co
                 }
                 catch (BridgeException ex)
                 {
-                    if (!ask.Merge)
-                    {
-                        throw;
-                    }
-                    throw new BridgeException(ex.Status, ex.Code, "ids 第 " + ArapVoucherView.Int(i + 1) + " 张（id "
-                        + ArapVoucherView.Int(one.Id) + "）：" + ex.Message, FieldPath.Item("ids", i));
+                    throw ArapZdDocsRoute.WrapDocError(ask, i, one.Id, ex);
                 }
             }
             return docs;

@@ -113,21 +113,28 @@ namespace U8Co
             }
         }
 
-        // 已有步骤提交之后的失败：状态码、错误码不变，消息列出已做完的，detail 带 done、pending（{module, fiscal_year, period}）。
+        // 已有步骤提交之后的失败：状态码、错误码与已有 detail 不变，消息列出已做完的，detail 补充 done、pending（{module, fiscal_year, period}）。
         // 纯函数，--selftest 用。
         internal static BridgeException Partial(PeriodRun run, List<int[]> done, BridgeException ex)
         {
-            if (done.Count == 0 || ex.Detail != null)
+            if (done.Count == 0 || IsPartial(ex))
             {
                 return ex;
             }
             string verb = run.Ask.Close ? "结账" : "取消结账";
             string message = ex.Message + "。本次请求已" + verb + "并提交、不会回滚：" + Summary(done)
                 + "（见 detail.done，未完成的见 detail.pending）";
-            Dictionary<string, object> detail = new Dictionary<string, object>();
+            Dictionary<string, object> detail = ex.Detail != null
+                ? new Dictionary<string, object>(ex.Detail)
+                : new Dictionary<string, object>();
             detail["done"] = Items(done);
             detail["pending"] = Items(run.Steps.FindAll(delegate(int[] step) { return !done.Contains(step); }));
-            return new BridgeException(ex.Status, ex.Code, message, ex.Field, ex.Hint).WithDetail(detail);
+            return ex.WithMessage(message).WithDetail(detail);
+        }
+
+        static bool IsPartial(BridgeException ex)
+        {
+            return ex.Detail != null && ex.Detail.ContainsKey("done") && ex.Detail.ContainsKey("pending");
         }
 
         // 按模块合并：「采购管理 2026 年 8 期至 2026 年 9 期、总账 2026 年 8 期」。纯函数，--selftest 用。

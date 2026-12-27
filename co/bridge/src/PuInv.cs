@@ -176,7 +176,7 @@ namespace U8Co
             RequireStarted(ReportsOpening.StartDate(ctx, "pu"));
             if (PeriodClosed(ctx.Conn, new int[] { day.Year, day.Month }))
             {
-                throw new BridgeException(409, "state_mismatch", "发票日期所在期间采购已结账");
+                throw Reasons.State("发票日期所在期间采购已结账", Reasons.PeriodClosed);
             }
         }
 

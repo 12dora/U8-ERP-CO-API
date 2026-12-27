@@ -119,13 +119,20 @@ namespace U8Co
     // 月末结账的顺序闸门：返回拒绝原因（不含模块和期间的前缀），可以做时返回 null。
     internal static class PeriodGate
     {
+        internal const string AlreadyClosedText = "该期间已结账";
+
+        internal static string MissingText(int year, int period)
+        {
+            return "GL_mend 没有 " + N(year) + " 年第 " + N(period) + " 期，请在 U8 客户端处理";
+        }
+
         public static string Missing(PeriodMend m, int year, int period)
         {
             if (m.Has(year, period))
             {
                 return null;
             }
-            return "GL_mend 没有 " + N(year) + " 年第 " + N(period) + " 期，请在 U8 客户端处理";
+            return MissingText(year, period);
         }
 
         // 结账：本期未结账；是该年度第一个未结账期间；1 月时上年度（GL_mend 有这一年的话）12 期已结账。
@@ -133,7 +140,7 @@ namespace U8Co
         {
             if (m.Closed(mod, year, period))
             {
-                return "该期间已结账";
+                return AlreadyClosedText;
             }
             int first = m.FirstOpen(mod, year);
             if (first != period)
@@ -183,6 +190,31 @@ namespace U8Co
                 }
             }
             return null;
+        }
+
+        // 判断该步的拒绝是否由期间或依赖模块已结账导致（纯函数，--selftest 用）。
+        public static bool IsClosedCause(PeriodMend m, int mod, int year, int period, bool[] started, bool close)
+        {
+            if (close)
+            {
+                return m.Closed(mod, year, period);
+            }
+            if (!m.Closed(mod, year, period))
+            {
+                return false;
+            }
+            if (m.LaterClosed(mod, year, period))
+            {
+                return true;
+            }
+            foreach (int other in PeriodModules.Dependents(mod))
+            {
+                if (started != null && started[other] && m.Closed(other, year, period))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         // 拒绝原因的前缀：「总账 2026 年 9 期：」。

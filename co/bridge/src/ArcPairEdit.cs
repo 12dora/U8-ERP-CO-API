@@ -162,7 +162,7 @@ namespace U8Co
             int found = int.Parse(Rows.Scalar(conn, sql, key) ?? "0", System.Globalization.CultureInfo.InvariantCulture);
             if (found == 0)
             {
-                throw new BridgeException(404, "not_found", "档案不存在");
+                throw Reasons.ArchiveNotFound();
             }
             if (found > 1)
             {

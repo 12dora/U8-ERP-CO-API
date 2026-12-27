@@ -48,13 +48,17 @@ namespace U8Co
             return ApiResult.Ok(body);
         }
 
-        // 不存在 404；订单、客户、供应商等专用清单不支持，400。
+        // 不存在 404（仅表头主表 bom_bom 确无该行时为 document_missing，主表仍在但关联表缺失时为 document_unreadable）；
+        // 订单、客户、供应商等专用清单不支持，400。
         internal static Dictionary<string, object> Head(object conn, int id)
         {
             Dictionary<string, object> head = Rows.One(conn, HeadSql, new object[] { id });
             if (head == null)
             {
-                throw new BridgeException(404, "not_found", "单据不存在");
+                bool exists = Rows.Scalar(conn,
+                    "select top 1 convert(varchar(20), b.BomId) from bom_bom b where b.BomId=?",
+                    new object[] { id }) != null;
+                throw Reasons.DocumentOrUnreadable(exists, "单据不存在");
             }
             int type = BomSql.Int(CoRows.Col(head, "bom_type"));
             if (type != BomAsk.Standard && type != BomAsk.Alternate)

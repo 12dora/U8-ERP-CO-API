@@ -116,7 +116,7 @@ namespace U8Co
             }
             if (WriteoffSql.Closed(conn, flag, period[0], period[1]))
             {
-                throw State(side + "已结账");
+                throw Reasons.State(side + "已结账", Reasons.PeriodClosed);
             }
         }
 

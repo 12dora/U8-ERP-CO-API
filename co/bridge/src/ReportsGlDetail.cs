@@ -42,7 +42,7 @@ namespace U8Co
             Dictionary<string, object> account = Rows.One(ctx.Conn, CodeSql, new object[] { year, d.Code });
             if (account == null)
             {
-                throw new BridgeException(404, "not_found", "科目 " + d.Code + " 在 " + ReportsArap.Idx(year) + " 年度不存在");
+                throw Reasons.ArchiveNotFound("科目 " + d.Code + " 在 " + ReportsArap.Idx(year) + " 年度不存在");
             }
             object[] after = CursorValues(Reports.Uncursor(a.After, 5));
             decimal open = Opening(ctx, d, year);

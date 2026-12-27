@@ -119,18 +119,13 @@ namespace U8Co
         // 主键撞车（锁之外仍有别的写入抢先占号）按 409 处理，不当 500。
         static void Insert1(object conn, string sql, object[] args)
         {
-            try
+            SqlNativeError.Guard(conn, delegate
             {
                 GlSql.Exec(conn, sql, args);
-            }
-            catch (Exception ex)
+            }, SqlNativeError.IsDuplicateKey, delegate
             {
-                if (ArcGl.DuplicateKey(ex))
-                {
-                    throw new BridgeException(409, "u8_rejected", IdTakenText);
-                }
-                throw;
-            }
+                return new BridgeException(409, "u8_rejected", IdTakenText);
+            });
         }
 
         internal static object[] HeadArgs(ManPlan plan, int psvid, string maker)

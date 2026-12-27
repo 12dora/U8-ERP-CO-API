@@ -45,7 +45,7 @@ namespace U8Co
             OpenDay(conn, plan, ArapWriteoff.Day(plan.Date), ctx.Item.Acc);
             if (TransferSql.PartnerName(conn, plan.Flag, plan.Partner) == null)
             {
-                throw new BridgeException(404, "not_found", (plan.Flag == "AP" ? "供应商 " : "客户 ") + plan.Partner + " 不存在");
+                throw Reasons.ArchiveNotFound((plan.Flag == "AP" ? "供应商 " : "客户 ") + plan.Partner + " 不存在");
             }
             return plan;
         }
@@ -67,7 +67,7 @@ namespace U8Co
             }
             if (WriteoffSql.Closed(conn, plan.Flag, plan.Year, plan.Period))
             {
-                throw State("对冲日期所在期间" + title + "已结账");
+                throw Reasons.State("对冲日期所在期间" + title + "已结账", Reasons.PeriodClosed);
             }
         }
 

@@ -57,9 +57,21 @@ def test_check_explains_bridge_refusals(tmp_path, bridge, capsys, change, wanted
 
 def test_check_before_the_first_login_is_only_a_warning(tmp_path, bridge, capsys):
     _connect(tmp_path, bridge.url)
+    # 旧版桥不带 detail.reason，仍按原消息退回为警告。
     bridge.failure = setup_check.NO_CONNECTION
     assert _setup(tmp_path) == 0
     assert "[警告] 未核对账套名单" in capsys.readouterr().out
+    # 新版桥带 detail.reason=no_connection，消息打乱仍识别为警告。
+    bridge.failure = "打乱后的无连接提示"
+    bridge.failure_detail = {"reason": "no_connection"}
+    code, out = _checked(tmp_path, capsys)
+    assert code == 0 and "[警告] 未核对账套名单（打乱后的无连接提示）" in out
+    # 带了其他 reason 时不再按旧消息兜底。
+    bridge.failure = setup_check.NO_CONNECTION
+    bridge.failure_detail = {"reason": "other_reason"}
+    code, out = _checked(tmp_path, capsys)
+    assert code == 1 and "[失败] 无法读取账套清单:" in out
+    bridge.failure_detail = None
     bridge.failure = "读取账套清单失败"
     code, out = _checked(tmp_path, capsys)
     assert code == 1 and "[失败] 无法读取账套清单: 读取账套清单失败" in out

@@ -62,12 +62,12 @@ namespace U8Co
             return pins;
         }
 
-        // 发货单参照销售订单：收货地址须属于订单客户；表体扩展自定义项按来源订单行记下（TakeDispatchLines）。
+        // 发货单参照销售订单：收货地址须属于订单客户；表体扩展自定义项按来源订单行记下；always 见 TakeDispatchLines。
         internal static SalePins ForDispatch(object conn, string date, int sourceId, Dictionary<string, object> head,
-            List<InvPinLine> lines)
+            List<InvPinLine> lines, bool always)
         {
             SalePins pins = Collect(Dispatch, head, null, false);
-            TakeDispatchLines(pins, lines);
+            TakeDispatchLines(pins, lines, always);
             pins.Date = date;
             pins.Customer = Rows.Scalar(conn, OrderCusSql, new object[] { sourceId }) ?? "";
             pins.Check(conn);

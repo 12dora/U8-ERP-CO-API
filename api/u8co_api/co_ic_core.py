@@ -61,10 +61,11 @@ class FanResult:
     status: int
     body: dict | None = None
     error: dict | None = None
+    field: str | None = None
 
     @staticmethod
     def failed(exc: ApiError) -> FanResult:
-        return FanResult(False, exc.status, None, {"code": exc.code, "message": exc.message})
+        return FanResult(False, exc.status, None, {"code": exc.code, "message": exc.message}, exc.field)
 
 
 def ic_map_of(request) -> IcMap:

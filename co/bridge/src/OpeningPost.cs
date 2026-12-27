@@ -65,7 +65,16 @@ namespace U8Co
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(conn);
                 OpeningFlags flags = Load(conn, year, month);
-                Must(Refusal(ask.Post, flags, year));
+                string refusal = Refusal(ask.Post, flags, year);
+                if (refusal != null)
+                {
+                    BridgeException ex = Refuse(refusal);
+                    if (IsClosedRefusal(ask.Post, flags))
+                    {
+                        Reasons.WithReason(ex, Reasons.PeriodClosed);
+                    }
+                    throw ex;
+                }
                 if (!ask.Post)
                 {
                     UnpostChecks(conn, year);
@@ -153,6 +162,11 @@ namespace U8Co
                 return "采购期初未记账";
             }
             return f.ClosedFromStart ? "采购已有月份结账，不能取消期初记账" : null;
+        }
+
+        internal static bool IsClosedRefusal(bool post, OpeningFlags f)
+        {
+            return f.HasZero && (post ? !f.Zero : f.Zero) && f.ClosedFromStart;
         }
 
         // 已提交。新连接回读第 0 期；读不出来或不是目标状态都是 504 outcome_unknown（已提交，先核对，不要重投）。

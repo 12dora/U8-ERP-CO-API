@@ -104,6 +104,11 @@ namespace U8Co
         }
 
         // 报检单的来源类型（arrival / production_order），检验单的来源是对应的报检单类型。
+        public string HeadTable
+        {
+            get { return Inspect ? "QMINSPECTVOUCHER" : "QMCHECKVOUCHER"; }
+        }
+
         public string SourceKind()
         {
             if (Inspect)

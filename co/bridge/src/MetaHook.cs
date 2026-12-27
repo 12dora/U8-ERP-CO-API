@@ -35,6 +35,8 @@ namespace U8Co
             // 销售发票能力：由 config.json 的 allowMixedReturnInvoices 控制（缺省 false）。
             features["sale_invoice_mixed_return"] = SaleGen.MixedReturnEnabled;
             features["sale_invoice_red_sources"] = SaleGen.MixedReturnEnabled;
+            // 发货单可用 sources 参照多张销售订单（GenSourceTargets），供调用方判断桥是否支持。
+            features["dispatch_multi_source"] = GenSources.Find("dispatch") != null;
             // 单据表体行数上限：config.json 的 maxLines 实际生效值（缺省 500，LineCap）。
             features["max_lines"] = LineCap.MaxLines;
             return features;

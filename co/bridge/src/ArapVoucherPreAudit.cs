@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Globalization;
 
 namespace U8Co
 {
@@ -111,8 +110,7 @@ namespace U8Co
                     {
                         throw;
                     }
-                    throw new BridgeException(ex.Status, ex.Code, "ids 第 " + (i + 1).ToString(CultureInfo.InvariantCulture) + " 张（id "
-                        + id.ToString(CultureInfo.InvariantCulture) + "）：" + ex.Message, FieldPath.Item("ids", i));
+                    throw ArapZdDocsRoute.WrapDocError(ask, i, id, ex);
                 }
             }
         }

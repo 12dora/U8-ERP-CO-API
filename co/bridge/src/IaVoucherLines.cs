@@ -54,6 +54,7 @@ namespace U8Co
             public object Conn;
             public int Year;
             public Cache Cache;
+            public string Label = "";
             public List<IaLine> Merged = new List<IaLine>();
             public Dictionary<string, IaLine> ByKey = new Dictionary<string, IaLine>(StringComparer.Ordinal);
         }
@@ -64,6 +65,7 @@ namespace U8Co
             set.Conn = conn;
             set.Year = year;
             set.Cache = cache;
+            set.Label = IaVoucherPair.Units(plan.Bills).Count == 1 ? plan.Bills[0].Label() : "";
             foreach (IaBill bill in plan.Bills)
             {
                 foreach (IaRow row in bill.Rows)
@@ -85,7 +87,7 @@ namespace U8Co
                 }
             }
             kept.Sort(CompareLines);
-            Check(kept);
+            Check(kept, set.Label);
             return kept;
         }
 
@@ -94,7 +96,7 @@ namespace U8Co
         {
             string account = inv ? row.InHead : row.OppHead;
             bool debit = inv == row.Type.In;
-            Dictionary<string, object> acct = Account(set.Conn, set.Year, account, set.Cache);
+            Dictionary<string, object> acct = Account(set, account);
             GlLine probe = Aux(set.Conn, bill, row, acct, set.Cache);
             string person = Named(acct) ? row.Person : "";
             // 存货方和发出商品方（3201 的对方）U8 都锁科目（bcodeedit=0，生产数据核对），另成一组。
@@ -235,21 +237,21 @@ namespace U8Co
             return table.Equals("inventory", StringComparison.OrdinalIgnoreCase);
         }
 
-        static Dictionary<string, object> Account(object conn, int year, string code, Cache cache)
+        static Dictionary<string, object> Account(LineSet set, string code)
         {
             Dictionary<string, object> acct;
-            if (cache.Accounts.TryGetValue(code, out acct))
+            if (set.Cache.Accounts.TryGetValue(code, out acct))
             {
                 return acct;
             }
-            acct = Rows.One(conn, AccountSql, new object[] { year, code });
+            acct = Rows.One(set.Conn, AccountSql, new object[] { set.Year, code });
             string name = "科目 " + code;
-            Must(acct != null, name + " 不存在");
-            Must(GlSql.Bit(acct, "bend"), name + " 不是末级科目");
-            Must(!GlSql.Bit(acct, "bclose"), name + " 已封存");
-            Must(GlSql.Col(acct, "cexch_name").Length == 0, name + " 核算外币，外币制单暂不支持");
-            Must(GlSql.Col(acct, "defs") == "0", name + " 要求凭证自定义项，桥不搬单据的自定义项，请在 U8 客户端制单");
-            cache.Accounts[code] = acct;
+            Must(acct != null, WithLabel(set.Label, name + " 不存在"));
+            Must(GlSql.Bit(acct, "bend"), WithLabel(set.Label, name + " 不是末级科目"));
+            Must(!GlSql.Bit(acct, "bclose"), WithLabel(set.Label, name + " 已封存"));
+            Must(GlSql.Col(acct, "cexch_name").Length == 0, WithLabel(set.Label, name + " 核算外币，外币制单暂不支持"));
+            Must(GlSql.Col(acct, "defs") == "0", WithLabel(set.Label, name + " 要求凭证自定义项，桥不搬单据的自定义项，请在 U8 客户端制单"));
+            set.Cache.Accounts[code] = acct;
             return acct;
         }
 
@@ -288,6 +290,12 @@ namespace U8Co
         // 借贷相等、有发生额、行数 2 到 LineMax。
         internal static void Check(List<IaLine> lines)
         {
+            Check(lines, "");
+        }
+
+        // 逐张制单时拒绝原因前加单据名（成对业务带第一张）；汇总制单不加。
+        internal static void Check(List<IaLine> lines, string label)
+        {
             decimal debit = 0;
             decimal credit = 0;
             foreach (IaLine line in lines)
@@ -297,17 +305,22 @@ namespace U8Co
             }
             if (lines.Count < 2)
             {
-                throw IaVoucherLoad.Refuse("单据金额合计为 0，没有可生成的分录");
+                throw IaVoucherLoad.Refuse(WithLabel(label, "单据金额合计为 0，没有可生成的分录"));
             }
             if (lines.Count > LineMax)
             {
-                throw IaVoucherLoad.Refuse("凭证分录 " + lines.Count.ToString(CultureInfo.InvariantCulture) + " 行，超过 "
-                    + LineMax.ToString(CultureInfo.InvariantCulture) + " 行；请改为逐张制单或分批");
+                throw IaVoucherLoad.Refuse(WithLabel(label, "凭证分录 " + lines.Count.ToString(CultureInfo.InvariantCulture) + " 行，超过 "
+                    + LineMax.ToString(CultureInfo.InvariantCulture) + " 行；请改为逐张制单或分批"));
             }
             if (debit != credit)
             {
-                throw IaVoucherLoad.Refuse("拼出的凭证借贷不平（借 " + ArapVoucherAcct.Text(debit) + "，贷 " + ArapVoucherAcct.Text(credit) + "）");
+                throw IaVoucherLoad.Refuse(WithLabel(label, "拼出的凭证借贷不平（借 " + ArapVoucherAcct.Text(debit) + "，贷 " + ArapVoucherAcct.Text(credit) + "）"));
             }
+        }
+
+        internal static string WithLabel(string label, string message)
+        {
+            return string.IsNullOrEmpty(label) ? message : "单据 " + label + "：" + message;
         }
 
         static void Must(bool ok, string message)

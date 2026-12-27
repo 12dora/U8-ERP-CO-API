@@ -251,11 +251,7 @@ def rev_cogs_amounts(group: IcGroup, rule: IcElim, amounts: dict[str, Amounts], 
             message = (result.error or {}).get("message")
             return None, f"账套 {rule.seller} 的销售统计读取失败（{message}），合并利润表没有出具"
         if (result.body or {}).get("hidden"):
-            return None, (
-                f"账套 {rule.seller} 的销售统计有期间超过 {SALES_TOP} 个客户，其余并入「其他」，"
-                f"而桥不支持按客户单独读取（请先升级桥），"
-                f"对账套 {rule.buyer} 的内部收入成本无法完整抵销，合并利润表没有出具"
-            )
+            return None, _hidden_warning(rule, (result.body or {}).get("hidden_field"))
         rows = [row for row in _rows(result.body or {}) if customer_of(row) == code]
     problem = ""
     if use_sales and not rows:
@@ -274,6 +270,20 @@ def rev_cogs_amounts(group: IcGroup, rule: IcElim, amounts: dict[str, Amounts], 
         "_cogs": cogs,
     }
     return record, problem
+
+
+def _hidden_warning(rule: IcElim, rejected: object) -> str:
+    if isinstance(rejected, str) and rejected:
+        return (
+            f"账套 {rule.seller} 的销售统计有期间超过 {SALES_TOP} 个客户，其余并入「其他」，"
+            f"单独读取关联方客户时项 {rejected} 被桥拒绝，"
+            f"对账套 {rule.buyer} 的内部收入成本无法完整抵销，合并利润表没有出具"
+        )
+    return (
+        f"账套 {rule.seller} 的销售统计有期间超过 {SALES_TOP} 个客户，其余并入「其他」，"
+        f"而桥不支持按客户单独读取（请先升级桥），"
+        f"对账套 {rule.buyer} 的内部收入成本无法完整抵销，合并利润表没有出具"
+    )
 
 
 def _by_period(rows: list[dict], key: str) -> dict[int, Decimal]:

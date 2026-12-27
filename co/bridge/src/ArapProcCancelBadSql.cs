@@ -226,7 +226,8 @@ namespace U8Co
             {
                 return new BridgeException(500, "internal", "坏账取消脚本拒绝 " + number.ToString(CultureInfo.InvariantCulture));
             }
-            return ArapProcCancelGate.State(string.Format(CultureInfo.InvariantCulture, text, tail.Length > 0 ? "：" + tail : ""));
+            BridgeException ex = ArapProcCancelGate.State(string.Format(CultureInfo.InvariantCulture, text, tail.Length > 0 ? "：" + tail : ""));
+            return number == 50141 ? Reasons.WithReason(ex, Reasons.PeriodClosed) : ex;
         }
     }
 }

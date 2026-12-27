@@ -20,6 +20,12 @@ namespace U8Co
             // 没有同表的另一个类型的单据不核对（不碰连接）。
             Expect("scope other kinds", VoucherScope.Check(null, Kinds.Find("sale_order"), 1) == null
                 && VoucherScope.Check(null, null, 1) == null);
+            // 按主键回查：不带类型条件的一条，带本类型条件的一条。
+            string any = VoucherScope.RowSql("ar_receipt", false);
+            Expect("scope row sql", any == "SELECT TOP 1 1 AS x FROM Ap_CloseBill h WHERE h.iID=?");
+            Expect("scope own sql", VoucherScope.RowSql("ar_receipt", true).StartsWith(any + " AND (", StringComparison.Ordinal));
+            Expect("scope note sql", VoucherScope.RowSql("ar_note", false) == "SELECT TOP 1 1 AS x FROM AP_Note h WHERE h.Auto_ID=?");
+            Expect("scope unknown", VoucherScope.RowSql("no_such", false) == null && !VoucherScope.HasRow(null, "no_such", 1, false));
         }
 
         static void Expect(string name, bool ok)

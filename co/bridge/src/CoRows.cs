@@ -8,10 +8,32 @@ namespace U8Co
     {
         public static Dictionary<string, object> HeadRow(object conn, VoucherKind kind, int id)
         {
+            string extra = Extra(kind);
+            if (extra == null)
+            {
+                throw new BridgeException(400, "bad_request", "该单据类型不支持");
+            }
+            return QueryHeadRow(conn, kind, id, extra);
+        }
+
+        public static bool TryHeadRow(object conn, VoucherKind kind, int id, out Dictionary<string, object> row)
+        {
+            string extra = Extra(kind);
+            if (extra == null)
+            {
+                row = null;
+                return false;
+            }
+            row = QueryHeadRow(conn, kind, id, extra);
+            return true;
+        }
+
+        static Dictionary<string, object> QueryHeadRow(object conn, VoucherKind kind, int id, string extra)
+        {
             string sql = "select "
                 + VerifierCols(kind)
                 + Ident(kind.CodeColumn) + " as code, "
-                + Extra(kind)
+                + extra
                 + " from " + Ident(kind.HeadTable)
                 + " where " + Ident(kind.IdColumn) + "=?";
             return Rows.One(conn, sql, new object[] { id });
@@ -88,7 +110,7 @@ namespace U8Co
             {
                 return "iswfcontrolled as wf, csource as source";
             }
-            throw new BridgeException(400, "bad_request", "该单据类型不支持");
+            return null;
         }
 
         static bool DispatchTable(string name)
@@ -402,17 +424,6 @@ namespace U8Co
             catch (Exception)
             {
             }
-        }
-
-        public static bool MissingTable(Exception ex)
-        {
-            string text = ex == null ? "" : ex.ToString();
-            if (text.IndexOf("Invalid object name", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return true;
-            }
-            return text.IndexOf("对象名", StringComparison.Ordinal) >= 0
-                && text.IndexOf("无效", StringComparison.Ordinal) >= 0;
         }
     }
 }

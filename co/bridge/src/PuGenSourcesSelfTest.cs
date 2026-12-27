@@ -216,6 +216,12 @@ namespace U8Co
                 == "sources.0.lines.1.cposition");
             Expect("row of a single source", GenSources.AtRow(single, BridgeException.BadField("cposition", "x"), 1).Field
                 == "lines.1.cposition");
+            Expect("refused row of the second source", GenSources.AtRow(two, new BridgeException(409, "u8_rejected", "x"), 2).Field
+                == "sources.1.lines.0");
+            Expect("refused row keeps its field", GenSources.AtRow(two, new BridgeException(409, "u8_rejected", "x", "head.x"), 2).Field
+                == "head.x");
+            Expect("refused row of a single source",
+                string.IsNullOrEmpty(GenSources.AtRow(single, new BridgeException(409, "u8_rejected", "x"), 1).Field));
             Expect("row path", GenSources.RowPath(two, 2) == "sources.1.lines.0" && GenSources.RowPath(single, 1) == "lines.1");
             Expect("one order", StockGen.OnePo(new List<string> { "PO-1", "PO-1" }) == "PO-1"
                 && StockGen.OnePo(new List<string> { "PO-1", "PO-2" }) == "" && StockGen.OnePo(new List<string> { "PO-1", "" }) == "");

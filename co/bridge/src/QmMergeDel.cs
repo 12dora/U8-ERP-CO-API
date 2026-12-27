@@ -75,12 +75,12 @@ namespace U8Co
             return "";
         }
 
-        // VO 接口删除，自己提交。载入失败（U8 拒绝）409、找不到 404（QmRejCo.Load）。
+        // VO 接口删除，自己提交。载入失败（U8 拒绝）409、表头行不存在 404（QmRejCo.Load）。
         internal static QmOutcome Delete(WorkContext ctx, QmSpec spec, int id)
         {
             using (QmRejCo co = QmRejCo.OpenCheck(ctx, spec.ProgId, spec.Vt))
             {
-                co.Load(id);
+                co.Load(spec.HeadTable, id);
                 object detail = co.MergeDetail(id);
                 try
                 {

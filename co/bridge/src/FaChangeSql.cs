@@ -147,7 +147,7 @@ namespace U8Co
 
         static BridgeException NotFound()
         {
-            return new BridgeException(404, "not_found", "固定资产卡片不存在");
+            return Reasons.ArchiveNotFound("固定资产卡片不存在");
         }
 
         // 当前版本的使用部门（含折旧科目、项目）与资金来源比例。

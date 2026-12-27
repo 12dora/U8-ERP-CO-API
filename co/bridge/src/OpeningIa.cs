@@ -156,7 +156,8 @@ namespace U8Co
             {
                 text = "存货核算拒绝本次操作（编号 " + PeriodGate.N(number) + "）";
             }
-            return Refuse(text);
+            BridgeException ex = Refuse(text);
+            return number == 50115 ? Reasons.WithReason(ex, Reasons.PeriodClosed) : ex;
         }
 
         // 提交前核对脚本的计数（事务里，抛出即回滚）：先进先出 / 后进先出的期初行桥不写计价辅助表，拒绝；

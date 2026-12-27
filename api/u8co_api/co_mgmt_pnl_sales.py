@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from u8co_api.co_ic_core import FanResult
-from u8co_api.co_mgmt_core import ZERO, MgmtRun, dec, rejected_field, rows_of, run_mgmt
+from u8co_api.co_mgmt_core import ZERO, MgmtRun, dec, field_matches, rejected_field, rows_of, run_mgmt
 from u8co_api.co_mgmt_sales import SALES_PATH, customer_of, has_others
 from u8co_api.co_mgmt_sales_ic import ROW_MEASURES
 from u8co_api.co_models_mgmt import MgmtPnlIn
@@ -26,10 +26,12 @@ class _Found:
     failed: dict[str, FanResult] = field(default_factory=dict)
     # 有内部客户可能并在某期 others 里、又没能单独读到的账套。
     hidden: set[str] = field(default_factory=set)
+    # 单独读取被桥拒绝的数组项字段路径（如 ic_customers.0）；旧桥不支持整个字段时不在其中。
+    hidden_field: dict[str, str] = field(default_factory=dict)
 
 
 def seller_sales(run: MgmtRun, body: MgmtPnlIn, wanted: dict[str, list[str]]) -> dict[str, FanResult]:
-    """wanted：卖方账套 → 要抵销的内部客户编码。结果 body：items（按客户、期间的行）、hidden；任一期读取失败即失败。"""
+    """wanted：卖方账套 → 要抵销的内部客户编码。结果 body：items（按客户、期间的行）、hidden、hidden_field；任一期读取失败即失败。"""
     found = _Found({acc: [] for acc in wanted})
     for period in range(body.period_from, body.period_to + 1):
         if not set(wanted) - set(found.failed):
@@ -44,7 +46,11 @@ def seller_sales(run: MgmtRun, body: MgmtPnlIn, wanted: dict[str, list[str]]) ->
         missing = _read_period(run, body, params, wanted, found)
         _read_missing(run, body, params, missing, found)
     done = {
-        acc: FanResult(True, 200, {"items": rows, "hidden": acc in found.hidden})
+        acc: FanResult(
+            True,
+            200,
+            {"items": rows, "hidden": acc in found.hidden, "hidden_field": found.hidden_field.get(acc)},
+        )
         for acc, rows in found.rows.items()
         if acc not in found.failed
     }
@@ -93,12 +99,14 @@ def _read_missing(
 
 
 def _take_totals(found: _Found, acc: str, key: dict[str, Any], result: FanResult) -> None:
-    """单独读一个客户的结果：ic_totals 有发生额时记一行；桥不认识 ic_customers 或没给 ic_totals 时记 hidden。"""
+    """单独读一个客户的结果：ic_totals 有发生额时记一行；桥不认识 ic_customers、拒绝子项或没给 ic_totals 时记 hidden。"""
     totals = (result.body or {}).get("ic_totals") if result.ok else None
     if isinstance(totals, dict):
         if any(dec(totals.get(name)) != ZERO for name in ROW_MEASURES):
             found.rows[acc].append({**totals, **key})
-    elif result.ok or rejected_field(result):
+    elif result.ok or rejected_field(result, "ic_customers"):
         found.hidden.add(acc)
+        if result.field is not None and result.field != "ic_customers" and field_matches(result.field, "ic_customers"):
+            found.hidden_field[acc] = result.field
     else:
         found.failed[acc] = result

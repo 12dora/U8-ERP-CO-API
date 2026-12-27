@@ -52,7 +52,7 @@ namespace U8Co
             }
             catch (BridgeException ex)
             {
-                throw ArapVoucherDoc.Refuse("上次凭证重做未完成（凭证的来源列待补回），但" + ex.Message + "，请在 U8 客户端核对该凭证");
+                throw WrapVoucherError(ex);
             }
             work.Date = head.Date;
             List<int> ids = ArapVoucherRedoCheck.SourceIds(conn, work.Ask.Kind, work.Ask.PzId);
@@ -77,6 +77,12 @@ namespace U8Co
                 work.Repaired = true;
             }
             CoRows.Note(ctx.Item, (DryRun.Active ? "预演补回中断的凭证重做 " : "补回中断的凭证重做 ") + work.Key.Text());
+        }
+
+        // 保留原状态码、错误码与 detail（如 period_closed），加上补回上下文说明。纯函数，--selftest 用。
+        internal static BridgeException WrapVoucherError(BridgeException ex)
+        {
+            return ex.WithMessage("上次凭证重做未完成（凭证的来源列待补回），但" + ex.Message + "，请在 U8 客户端核对该凭证");
         }
 
         // repair: true：补回（预演时只在回滚的事务里补，响应 needs_repair）或什么也不做，返回凭证现状（after = before）。

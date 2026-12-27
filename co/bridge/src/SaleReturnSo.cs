@@ -35,7 +35,7 @@ namespace U8Co
             job.SourceId = sourceId;
             job.Head = WithoutInvoiced(head);
             job.DlCode = "";
-            string soCode = OpenOrder(ctx.Conn, sourceId);
+            string soCode = OpenOrder(ctx.Conn, HeadSql, sourceId);
             job.Lines = PlanReturn(ctx.Conn, sourceId, lines, true);
             RequireDistinct(job.Lines);
             for (int i = 0; i < job.Lines.Count; i++)

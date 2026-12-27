@@ -497,7 +497,7 @@
     {"id": "vouchers/delete:vendor_price_adjust", "by": "u8", "cases": ["vendor-price-adjust-cycle", "vendor-price-adjust-reverify"]},
     {"id": "vouchers/generate:arrival<-purchase_order", "by": "u8", "cases": ["arrival-generate", "arrival-update", "qm01-create-delete", "purchase-in-multi-order", "purchase-aux-chain", "purchase-aux-rounding", "purchase-qty-rounding"]},
     {"id": "vouchers/generate:arrival_reject<-arrival", "by": "u8", "cases": ["arrival-reject-cycle", "purchase-aux-chain", "purchase-red-multi-source", "purchase-aux-rounding", "purchase-qty-rounding"]},
-    {"id": "vouchers/generate:dispatch<-sale_order", "by": "u8", "cases": ["dispatch-generate", "dispatch-update", "sale-out-update", "sale-unit-float", "shelf-sale-gen-made"]},
+    {"id": "vouchers/generate:dispatch<-sale_order", "by": "u8", "cases": ["dispatch-generate", "dispatch-multi-order", "dispatch-update", "sale-out-update", "sale-unit-float", "shelf-sale-gen-made"]},
     {"id": "vouchers/generate:material_app<-production_order", "by": "u8", "cases": ["material-app-generate"]},
     {"id": "vouchers/generate:material_out<-limit_issue", "by": "u8", "cases": ["limit-issue-round", "limit-issue-split", "limit-issue-over", "limit-issue-withdraw", "limit-issue-red", "limit-issue-batch-aux", "limit-issue-project-mo", "limit-issue-bin", "limit-issue-serial"]},
     {"id": "vouchers/generate:material_out<-material_app", "by": "u8", "cases": ["material-app-generate"]},

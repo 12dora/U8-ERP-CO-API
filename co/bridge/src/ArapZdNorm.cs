@@ -395,7 +395,7 @@ namespace U8Co
             }
             if (gross == 0m)
             {
-                throw ArapVoucherDoc.Refuse("凭证合计为 0，无需制单");
+                throw Reasons.State("凭证合计为 0，无需制单", Reasons.ZeroTotal);
             }
             if (debit != credit)
             {

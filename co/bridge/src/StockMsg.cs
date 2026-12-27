@@ -1,35 +1,52 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Xml;
 
 namespace U8Co
 {
     // 现存量不足的 domMsg，以及库存单据的响应体。
     internal static class StockMsg
     {
+        const string FixedOnHand = "icurquantity";
+        const string FixedAvail = "iavaquantity";
+        const string FixedForecast = "iforquantity";
+
         public static string Shortage(object dom)
         {
             if (dom == null)
             {
                 return "";
             }
-            object outs = null;
             try
             {
-                Rows.UseXPath(dom);
-                outs = ComUtil.Call(dom, "selectNodes", new object[]
-                {
-                    "//*[local-name()='zeroout']"
-                });
-                return FromOuts(outs);
+                return ShortageXml(Values.Text(ComUtil.Get(dom, "xml")));
             }
             catch (Exception)
             {
                 return "";
             }
-            finally
+        }
+
+        // 解析 zeroout XML 并格式化库存短缺摘要；优先读固定属性名，缺失时才退回 zerocaption 标题匹配。纯函数，--selftest 用。
+        internal static string ShortageXml(string xml)
+        {
+            string raw = (xml ?? "").Trim();
+            if (raw.Length == 0)
             {
-                ComUtil.ReleaseOne(outs);
+                return "";
+            }
+            try
+            {
+                XmlDocument doc = new XmlDocument();
+                doc.XmlResolver = null;
+                doc.LoadXml(raw);
+                XmlNodeList outs = doc.SelectNodes("//*[local-name()='zeroout']");
+                return FromOuts(outs);
+            }
+            catch (Exception)
+            {
+                return "";
             }
         }
 
@@ -102,159 +119,115 @@ namespace U8Co
             return "";
         }
 
-        static string FromOuts(object outs)
+        static string FromOuts(XmlNodeList outs)
         {
             if (outs == null)
             {
                 return "";
             }
-            int count = Convert.ToInt32(ComUtil.Get(outs, "length"));
             StringBuilder buf = new StringBuilder();
             int left = 10;
-            for (int i = 0; i < count && left > 0; i++)
+            for (int i = 0; i < outs.Count && left > 0; i++)
             {
-                object node = null;
-                try
-                {
-                    node = ComUtil.Call(outs, "item", new object[] { i });
-                    left = AppendOut(buf, node, left);
-                }
-                finally
-                {
-                    ComUtil.ReleaseOne(node);
-                }
+                left = AppendOut(buf, outs[i], left);
             }
             return buf.ToString();
         }
 
-        static int AppendOut(StringBuilder buf, object zero, int left)
+        static int AppendOut(StringBuilder buf, XmlNode zero, int left)
         {
-            object caption = null;
-            object rows = null;
-            try
+            if (zero == null)
             {
-                caption = ComUtil.Call(zero, "selectSingleNode", new object[]
-                {
-                    ".//*[local-name()='zerocaption']"
-                });
-                Cols cols = new Cols();
-                cols.OnHand = Column(caption, "现存");
-                cols.Avail = Column(caption, "可用");
-                cols.Forecast = Column(caption, "预计可用");
-                rows = ComUtil.Call(zero, "selectNodes", new object[]
-                {
-                    ".//*[local-name()='row']"
-                });
-                return AppendRows(buf, rows, cols, left);
+                return left;
             }
-            finally
-            {
-                ComUtil.ReleaseOne(rows);
-                ComUtil.ReleaseOne(caption);
-            }
+            XmlNode caption = zero.SelectSingleNode(".//*[local-name()='zerocaption']");
+            Cols cols = new Cols();
+            cols.OnHand = Column(caption, "现存");
+            cols.Avail = Column(caption, "可用");
+            cols.Forecast = Column(caption, "预计可用");
+            cols.HasForecast = HasAttr(caption, FixedForecast) || cols.Forecast.Length > 0;
+            XmlNodeList rows = zero.SelectNodes(".//*[local-name()='row']");
+            return AppendRows(buf, rows, cols, left);
         }
 
-        // zeroout 行上要报的列（按 zerocaption 的中文标题找到的列名，没有为空）。
+        // zeroout 行上按 zerocaption 标题匹配到的兜底列（与固定属性名独立保存；行上优先取固定属性名，缺值时退回此处）。
         sealed class Cols
         {
             public string OnHand = "";
             public string Avail = "";
             public string Forecast = "";
+            public bool HasForecast;
         }
 
-        static int AppendRows(StringBuilder buf, object rows, Cols cols, int left)
+        static int AppendRows(StringBuilder buf, XmlNodeList rows, Cols cols, int left)
         {
             if (rows == null)
             {
                 return left;
             }
-            int count = Convert.ToInt32(ComUtil.Get(rows, "length"));
-            for (int i = 0; i < count && left > 0; i++)
+            for (int i = 0; i < rows.Count && left > 0; i++)
             {
-                object row = null;
-                try
+                if (buf.Length > 0)
                 {
-                    row = ComUtil.Call(rows, "item", new object[] { i });
-                    if (buf.Length > 0)
-                    {
-                        buf.Append('；');
-                    }
-                    buf.Append(Line(row, cols));
-                    left = left - 1;
+                    buf.Append('；');
                 }
-                finally
-                {
-                    ComUtil.ReleaseOne(row);
-                }
+                buf.Append(Line(rows[i], cols));
+                left = left - 1;
             }
             return left;
         }
 
-        // zerocaption 的属性名是列名，属性值是中文标题（如 icurquantity「现存数量」、iavaquantity「可用数量」、
-        // iforquantity「预计可用数量」）。按属性顺序取第一个标题以 label 开头的列。
-        static string Column(object caption, string label)
+        // zerocaption 的属性名是列名，属性值是标题（如 icurquantity「现存数量」、iavaquantity「可用数量」、
+        // iforquantity「预计可用数量」）。按属性顺序取第一个标题以 label 开头的列作为兜底。
+        static string Column(XmlNode caption, string label)
         {
-            if (caption == null)
+            if (caption == null || caption.Attributes == null)
             {
                 return "";
             }
-            object attrs = null;
-            try
+            foreach (XmlAttribute attr in caption.Attributes)
             {
-                attrs = ComUtil.Get(caption, "attributes");
-                if (attrs == null)
+                string val = (attr.Value ?? "").Trim();
+                if (val.StartsWith(label, StringComparison.Ordinal))
                 {
-                    return "";
+                    return attr.Name;
                 }
-                int count = Convert.ToInt32(ComUtil.Get(attrs, "length"));
-                for (int i = 0; i < count; i++)
-                {
-                    object attr = null;
-                    try
-                    {
-                        attr = ComUtil.Call(attrs, "item", new object[] { i });
-                        string attrName = Values.Text(ComUtil.Get(attr, "nodeName"));
-                        string text = Attr(caption, attrName);
-                        if (text.StartsWith(label, StringComparison.Ordinal))
-                        {
-                            return attrName;
-                        }
-                    }
-                    finally
-                    {
-                        ComUtil.ReleaseOne(attr);
-                    }
-                }
-                return "";
             }
-            catch (Exception)
-            {
-                return "";
-            }
-            finally
-            {
-                ComUtil.ReleaseOne(attrs);
-            }
+            return "";
         }
 
         // 审核时 U8 在 zeroout 行的「单据数量」(iquantity) 填 0，缺口看「预计可用数量」(现存 - 待出 + 待入，负数即短缺)：
         // 只在非 0 时报单据数量，预计可用有列就报。
-        static string Line(object row, Cols cols)
+        static string Line(XmlNode row, Cols cols)
         {
+            string onHand = RowValue(row, FixedOnHand, cols.OnHand);
+            string avail = RowValue(row, FixedAvail, cols.Avail);
+            string forecast = RowValue(row, FixedForecast, cols.Forecast);
             StringBuilder line = new StringBuilder();
-            line.Append("存货 ").Append(Named(row, "cinvcode")).Append(' ').Append(Named(row, "cinvname"));
-            line.Append(" 现存 ").Append(Named(row, cols.OnHand));
-            line.Append(" 可用 ").Append(Named(row, cols.Avail));
-            if (cols.Forecast.Length > 0)
+            line.Append("存货 ").Append(Attr(row, "cinvcode")).Append(' ').Append(Attr(row, "cinvname"));
+            line.Append(" 现存 ").Append(onHand);
+            line.Append(" 可用 ").Append(avail);
+            if (forecast.Length > 0 || cols.HasForecast)
             {
-                line.Append(" 预计可用 ").Append(Named(row, cols.Forecast));
+                line.Append(" 预计可用 ").Append(forecast);
             }
-            string qty = Named(row, "iquantity");
+            string qty = Attr(row, "iquantity");
             if (qty.Length > 0 && !IsZero(qty))
             {
                 line.Append(" 单据数量 ").Append(qty);
             }
             return line.ToString();
+        }
+
+        static string RowValue(XmlNode row, string fixedName, string fallbackCol)
+        {
+            string direct = Attr(row, fixedName);
+            if (direct.Length > 0)
+            {
+                return direct;
+            }
+            return fallbackCol.Length > 0 && !string.Equals(fallbackCol, fixedName, StringComparison.OrdinalIgnoreCase)
+                ? Attr(row, fallbackCol) : "";
         }
 
         static bool IsZero(string text)
@@ -264,70 +237,45 @@ namespace U8Co
                 System.Globalization.CultureInfo.InvariantCulture, out value) && value == 0m;
         }
 
-        static string Named(object node, string want)
+        static bool HasAttr(XmlNode node, string want)
         {
-            if (node == null || want == null || want.Length == 0)
+            if (node == null || node.Attributes == null || string.IsNullOrEmpty(want))
             {
-                return "";
+                return false;
             }
-            string direct = Attr(node, want);
-            if (direct.Length > 0)
+            if (node.Attributes[want] != null)
             {
-                return direct;
+                return true;
             }
-            return Scan(node, want);
+            foreach (XmlAttribute attr in node.Attributes)
+            {
+                if (string.Equals(attr.Name, want, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
-        static string Scan(object node, string want)
+        static string Attr(XmlNode node, string want)
         {
-            object attrs = null;
-            try
+            if (node == null || node.Attributes == null || string.IsNullOrEmpty(want))
             {
-                attrs = ComUtil.Get(node, "attributes");
-                if (attrs == null)
+                return "";
+            }
+            XmlAttribute direct = node.Attributes[want];
+            if (direct != null)
+            {
+                return (direct.Value ?? "").Trim();
+            }
+            foreach (XmlAttribute attr in node.Attributes)
+            {
+                if (string.Equals(attr.Name, want, StringComparison.OrdinalIgnoreCase))
                 {
-                    return "";
+                    return (attr.Value ?? "").Trim();
                 }
-                int count = Convert.ToInt32(ComUtil.Get(attrs, "length"));
-                for (int i = 0; i < count; i++)
-                {
-                    object attr = null;
-                    try
-                    {
-                        attr = ComUtil.Call(attrs, "item", new object[] { i });
-                        string attrName = Values.Text(ComUtil.Get(attr, "nodeName"));
-                        if (string.Equals(attrName, want, StringComparison.OrdinalIgnoreCase))
-                        {
-                            return Attr(node, attrName);
-                        }
-                    }
-                    finally
-                    {
-                        ComUtil.ReleaseOne(attr);
-                    }
-                }
-                return "";
             }
-            catch (Exception)
-            {
-                return "";
-            }
-            finally
-            {
-                ComUtil.ReleaseOne(attrs);
-            }
-        }
-
-        static string Attr(object node, string name)
-        {
-            try
-            {
-                return Values.Text(ComUtil.Call(node, "getAttribute", new object[] { name })).Trim();
-            }
-            catch (Exception)
-            {
-                return "";
-            }
+            return "";
         }
 
         static Dictionary<string, object> Base(VoucherKind kind, int id)

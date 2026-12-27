@@ -325,8 +325,9 @@ namespace U8Co
         static BridgeException Mismatch(string what, HeadFixField field, string current)
         {
             string shown = (current ?? "").Trim();
-            return new BridgeException(409, "state_mismatch", what + " 的 " + field.Key + " 当前是 "
-                + (shown.Length == 0 ? "空" : shown) + "，不是 expect 的 " + (field.Old.Length == 0 ? "空" : field.Old));
+            return Reasons.Current(what + " 的 " + field.Key + " 当前是 "
+                + (shown.Length == 0 ? "空" : shown) + "，不是 expect 的 " + (field.Old.Length == 0 ? "空" : field.Old),
+                field.Key, shown);
         }
     }
 }

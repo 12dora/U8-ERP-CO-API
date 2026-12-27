@@ -371,7 +371,7 @@ namespace U8Co
                 int period = CoRows.AsId(CoRows.Col(row, "p"));
                 if (period > 0 && WriteoffSql.Closed(conn, "AR", CoRows.AsId(CoRows.Col(row, "y")), period))
                 {
-                    throw ArapVoucherDoc.Refuse("应收已结账（坏账计提所在月份）");
+                    throw Reasons.State("应收已结账（坏账计提所在月份）", Reasons.PeriodClosed);
                 }
             }
         }

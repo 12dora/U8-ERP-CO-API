@@ -19,9 +19,9 @@ namespace U8Co
         static void CheckTable()
         {
             Expect("sale invoice declared", GenSources.Find("sale_invoice") != null);
-            Expect("others not declared", GenSources.Find("dispatch") == null && GenSources.Find((string)null) == null);
-            WorkItem item = Item("dispatch");
-            Refused("undeclared", "发货单不支持多来源生单", delegate { GenSources.Apply(Body(Line(1)), item, null); });
+            Expect("others not declared", GenSources.Find("sale_order") == null && GenSources.Find((string)null) == null);
+            WorkItem item = Item("sale_order");
+            Refused("undeclared", "销售订单不支持多来源生单", delegate { GenSources.Apply(Body(Line(1)), item, null); });
         }
 
         static void CheckDeclared()

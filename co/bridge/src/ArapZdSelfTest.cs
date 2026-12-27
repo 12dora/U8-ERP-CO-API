@@ -354,6 +354,11 @@ namespace U8Co
             BridgeException wrapped = ArapZdDocsRoute.WrapDocError(mergeAsk, 1, 42, raw403);
             Expect("zd merge 403 prefix and field", wrapped.Status == 403 && wrapped.Code == "no_permission"
                 && wrapped.Field == "ids.1" && wrapped.Message == "ids 第 2 张（id 42）：" + PermCheck.DeniedData);
+            BridgeException rawClosed = Reasons.State("应收已结账", Reasons.PeriodClosed).WithHint("换期间");
+            BridgeException wrappedClosed = ArapZdDocsRoute.WrapDocError(mergeAsk, 1, 42, rawClosed);
+            Expect("zd merge keeps detail and hint", wrappedClosed.Status == 409 && wrappedClosed.Field == "ids.1"
+                && wrappedClosed.Hint == "换期间" && wrappedClosed.Detail != null
+                && (string)wrappedClosed.Detail["reason"] == Reasons.PeriodClosed);
             VoucherAsk singleAsk = new VoucherAsk { Merge = false };
             Expect("zd single 403 unchanged", ReferenceEquals(ArapZdDocsRoute.WrapDocError(singleAsk, 0, 42, raw403), raw403));
         }

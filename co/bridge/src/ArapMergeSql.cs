@@ -177,7 +177,7 @@ namespace U8Co
             Dictionary<string, object> row = Rows.One(conn, flag == "AP" ? VendorSql : CustomerSql, new object[] { code });
             if (row == null)
             {
-                throw new BridgeException(404, "not_found", label + " " + code + " 不存在");
+                throw Reasons.ArchiveNotFound(label + " " + code + " 不存在");
             }
             string ended = CoRows.Col(row, "ended");
             if (date != null && ended.Length > 0 && string.CompareOrdinal(ended, date) <= 0)

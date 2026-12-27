@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace U8Co
 {
@@ -106,12 +107,17 @@ namespace U8Co
             Expect("abbr taken", ex.Status == 409 && ex.Code == "abbrname_taken" && ex.Field == "fields.abbrname"
                 && ex.Message.IndexOf("示例简称", StringComparison.Ordinal) > 0);
             Expect("abbr taken sql", ArcCusFieldsSql.AbbrTakenSql.IndexOf("WHERE cCusAbbName=? AND cCusCode<>?", StringComparison.Ordinal) > 0);
-            Exception dup = new InvalidOperationException("Cannot insert duplicate key row in object");
-            Expect("duplicate key", ArcGl.DuplicateKey(dup) && !ArcGl.DuplicateKey(ex));
-            Expect("dup with abbr", ArcCusFieldsSql.AbbrCollision(Ask(Fields("abbrname", "示例简称"), null), dup));
-            Expect("dup without abbr", !ArcCusFieldsSql.AbbrCollision(Ask(Fields("name", "示例客户"), null), dup));
-            Expect("abbr no dup", !ArcCusFieldsSql.AbbrCollision(Ask(Fields("abbrname", "示例简称"), null),
-                new InvalidOperationException("超时")));
+            Exception dup = new COMException("any error");
+            Exception managed = new InvalidOperationException("any error");
+            object dupConn = SqlNativeErrorSelfTest.FakeConn(SqlNativeError.UniqueIndex);
+            object pkConn = SqlNativeErrorSelfTest.FakeConn(SqlNativeError.PrimaryOrUnique);
+            object otherConn = SqlNativeErrorSelfTest.FakeConn(547);
+            Expect("duplicate key", SqlNativeError.IsDuplicateKey(dupConn, dup) && SqlNativeError.IsDuplicateKey(pkConn, dup)
+                && !SqlNativeError.IsDuplicateKey(dupConn, managed) && !SqlNativeError.IsDuplicateKey(dupConn, ex));
+            Expect("dup with abbr", ArcCusFieldsSql.AbbrCollision(Ask(Fields("abbrname", "示例简称"), null), dupConn, dup));
+            Expect("dup ignores managed", !ArcCusFieldsSql.AbbrCollision(Ask(Fields("abbrname", "示例简称"), null), dupConn, managed));
+            Expect("dup without abbr", !ArcCusFieldsSql.AbbrCollision(Ask(Fields("name", "示例客户"), null), dupConn, dup));
+            Expect("abbr no dup", !ArcCusFieldsSql.AbbrCollision(Ask(Fields("abbrname", "示例简称"), null), otherConn, dup));
         }
 
         static BridgeException GateError(ArcCusFieldsAsk ask, Dictionary<string, string> cur)

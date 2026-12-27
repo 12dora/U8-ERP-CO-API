@@ -12,7 +12,7 @@ namespace U8Co
         public static ApiResult Load(WorkContext ctx, VoucherKind kind, int id)
         {
             ArapSpec spec = ArapReq.Spec(kind);
-            ArapDoc doc = Need(ctx.Conn, kind, spec, id);
+            ArapDoc doc = Need(ctx, kind, spec, id);
             ArapBo bo = null;
             object[] doms = new object[2];
             try
@@ -27,7 +27,7 @@ namespace U8Co
                 {
                     throw new BridgeException(409, "u8_rejected", Said(err, "U8 未返回单据"));
                 }
-                return Loaded(kind, doc, doms);
+                return Loaded(ctx, kind, spec, doc, doms);
             }
             finally
             {
@@ -53,7 +53,7 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "action 只能是 verify 或 unverify");
             }
-            ArapDoc doc = Need(ctx.Conn, kind, spec, id);
+            ArapDoc doc = Need(ctx, kind, spec, id);
             RefuseOpening(doc);
             ArapSql.RefuseVerify(spec, doc);
             PurchaseCo.RefuseFlow(ctx.Conn, kind, doc.Row);
@@ -130,7 +130,7 @@ namespace U8Co
         public static ApiResult Delete(WorkContext ctx, VoucherKind kind, int id)
         {
             ArapSpec spec = ArapReq.Spec(kind);
-            ArapDoc doc = Need(ctx.Conn, kind, spec, id);
+            ArapDoc doc = Need(ctx, kind, spec, id);
             PurchaseCo.RefuseFlow(ctx.Conn, kind, doc.Row);
             if (doc.Col("verifier").Length > 0 || doc.Col("verify_date").Length > 0)
             {
@@ -144,12 +144,12 @@ namespace U8Co
             });
         }
 
-        static ArapDoc Need(object conn, VoucherKind kind, ArapSpec spec, int id)
+        static ArapDoc Need(WorkContext ctx, VoucherKind kind, ArapSpec spec, int id)
         {
-            ArapDoc doc = ArapSql.Head(conn, kind, spec, id);
+            ArapDoc doc = ArapSql.Head(ctx.Conn, kind, spec, id);
             if (doc == null)
             {
-                throw new BridgeException(404, "not_found", "单据不存在");
+                throw VoucherScope.NotFound(ctx.Conn, kind.Name, id, "单据不存在");
             }
             return doc;
         }
@@ -216,7 +216,7 @@ namespace U8Co
         internal static void SignIn(WorkContext ctx, ArapBo bo, VoucherKind kind, int id, bool undo)
         {
             ArapSpec spec = ArapReq.Spec(kind);
-            ArapDoc doc = Need(ctx.Conn, kind, spec, id);
+            ArapDoc doc = Need(ctx, kind, spec, id);
             if (undo)
             {
                 ArapSql.RefuseUndo(ctx.Conn, spec, doc);
@@ -273,12 +273,12 @@ namespace U8Co
             return said.Length > 0 ? said : fallback;
         }
 
-        static ApiResult Loaded(VoucherKind kind, ArapDoc doc, object[] doms)
+        static ApiResult Loaded(WorkContext ctx, VoucherKind kind, ArapSpec spec, ArapDoc doc, object[] doms)
         {
             List<Dictionary<string, object>> heads = Rows.FromDom(doms[0], 2);
             if (heads == null || heads.Count == 0)
             {
-                throw new BridgeException(404, "not_found", "单据不存在");
+                throw VoucherScope.NotFound(ctx.Conn, kind.Name, doc.Id, "单据不存在");
             }
             if (heads.Count != 1 || CoRows.Col(heads[0], kind.CodeColumn) != doc.Code)
             {

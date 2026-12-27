@@ -20,6 +20,8 @@ namespace U8Co
         public bool? RolledBack { get; private set; }
         // 组合预演失败时的提醒码（number_may_skip），与成功响应的 warnings 同名；没有为 null。
         public List<object> Warnings { get; private set; }
+        // 暂时性错误（如登录状态不是 0），由重试路径和自愈识别，不靠比对消息文本。
+        public bool Retryable { get; private set; }
 
         public BridgeException(int status, string code, string message)
             : base(message ?? "")
@@ -58,6 +60,30 @@ namespace U8Co
             return this;
         }
 
+        // 返回同状态码、错误码、字段、提示、detail 与组合元数据的副本，仅替换 message。
+        public BridgeException WithMessage(string message)
+        {
+            BridgeException copy = new BridgeException(Status, Code, message, Field, Hint);
+            if (Detail != null)
+            {
+                copy.Detail = new Dictionary<string, object>(Detail);
+            }
+            copy.ComposeStep = ComposeStep;
+            copy.ComposePath = ComposePath;
+            copy.RolledBack = RolledBack;
+            if (Warnings != null)
+            {
+                copy.Warnings = new List<object>(Warnings);
+            }
+            return copy;
+        }
+
+        // 在原 message 前追加前缀，保留状态码、错误码、字段、提示与 detail。
+        public BridgeException WithPrefix(string prefix)
+        {
+            return WithMessage((prefix ?? "") + Message);
+        }
+
         public BridgeException WithCompose(int step, string path, bool? rolledBack)
         {
             ComposeStep = step;
@@ -69,6 +95,12 @@ namespace U8Co
         public BridgeException WithWarnings(List<object> warnings)
         {
             Warnings = warnings;
+            return this;
+        }
+
+        public BridgeException WithRetryable()
+        {
+            Retryable = true;
             return this;
         }
 
@@ -223,20 +255,37 @@ namespace U8Co
             return result;
         }
 
-        // field/detail 只给 4xx（401 除外，及 502 u8_fields_ignored）；503 仅 unavailable 可携带简短中文 hint（如「需先有一次 U8 登录」）。
+        // field/detail 只给 4xx（401 除外，及 502 u8_fields_ignored）；503 仅 unavailable 可携带简短中文 hint 与 detail.reason=no_connection。
         static void AddDetail(Dictionary<string, object> body, BridgeException ex)
         {
             if (ex.Status == 503)
             {
-                if (ex.Code == "unavailable" && !string.IsNullOrEmpty(ex.Hint))
-                {
-                    body["hint"] = ex.Hint;
-                }
+                AddUnavailable(body, ex);
                 return;
             }
             if (CanCarryDetail(ex))
             {
                 PutDetailFields(body, ex);
+            }
+        }
+
+        static void AddUnavailable(Dictionary<string, object> body, BridgeException ex)
+        {
+            if (ex.Code != "unavailable")
+            {
+                return;
+            }
+            if (!string.IsNullOrEmpty(ex.Hint))
+            {
+                body["hint"] = ex.Hint;
+            }
+            object reason;
+            if (ex.Detail != null && ex.Detail.TryGetValue(Reasons.ReasonKey, out reason)
+                && string.Equals(reason as string, Reasons.NoConnection, StringComparison.Ordinal))
+            {
+                Dictionary<string, object> detail = new Dictionary<string, object>();
+                detail[Reasons.ReasonKey] = Reasons.NoConnection;
+                body["detail"] = detail;
             }
         }
 

@@ -70,7 +70,7 @@ namespace U8Co
             Dictionary<string, object> row = Lock(conn, lockSql, code);
             if (row == null)
             {
-                throw new BridgeException(404, "not_found", "档案不存在");
+                throw Reasons.ArchiveNotFound();
             }
             return row;
         }
@@ -120,9 +120,7 @@ namespace U8Co
         // （customer_fields 是请求 fields 的各键，customer_person 是 person；空值是空串），调用方不必解析中文消息。
         public static BridgeException Mismatch(string message, Dictionary<string, object> current)
         {
-            Dictionary<string, object> detail = new Dictionary<string, object>();
-            detail["current"] = current;
-            return new BridgeException(409, "state_mismatch", message).WithDetail(detail);
+            return Reasons.Current(message, current);
         }
 
         // 回读与写入不一致、pubufts 没变：按 pubufts 的 UPDATE 没命中（别人改过），409。

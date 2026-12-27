@@ -236,7 +236,7 @@ namespace U8Co
             Dictionary<string, object> row = Rows.One(ctx.Conn, sql.ToString(), p.Args(req.Code));
             if (row == null)
             {
-                throw new BridgeException(404, "not_found", "档案不存在");
+                throw Reasons.ArchiveNotFound();
             }
             p.Permit(ctx, parts);
             Dictionary<string, object> body = ArcRead.Head(req);

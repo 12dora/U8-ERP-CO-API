@@ -37,7 +37,7 @@ namespace U8Co
             }
             if (ArapAuditSql.OwnPeriodClosed(conn, spec, type, code))
             {
-                throw new BridgeException(409, "state_mismatch", spec.Side + "已结账");
+                throw Reasons.State(spec.Side + "已结账", Reasons.PeriodClosed);
             }
         }
 
@@ -85,7 +85,7 @@ namespace U8Co
             }
             if (ArapAuditSql.LoginPeriodClosed(conn, spec, date))
             {
-                throw new BridgeException(409, "state_mismatch", spec.Side + "已结账");
+                throw Reasons.State(spec.Side + "已结账", Reasons.PeriodClosed);
             }
         }
     }

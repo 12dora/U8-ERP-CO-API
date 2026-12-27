@@ -63,9 +63,15 @@ namespace U8Co
         // 记下单元的跳过原因（null 清空）：出问题的单据记原因，单元里其他单据带上它的名字。
         internal static void SkipUnit(List<IaBill> unit, IaBill culprit, string problem)
         {
+            SkipUnit(unit, culprit, problem, "");
+        }
+
+        internal static void SkipUnit(List<IaBill> unit, IaBill culprit, string problem, string reason)
+        {
             foreach (IaBill bill in unit)
             {
                 bill.Skip = problem == null ? "" : (bill == culprit ? problem : "单据 " + culprit.Label() + "：" + problem);
+                bill.SkipReason = problem == null ? "" : (reason ?? "");
             }
         }
 
@@ -88,8 +94,7 @@ namespace U8Co
         {
             if (eligible == 0)
             {
-                throw Refuse("没有可制单的单据（已记账、未制单）" + (job.Bills.Count > 0
-                    ? "；跳过 " + Int(job.Bills.Count) + " 张，如 " + job.Bills[0].Label() + "：" + job.Bills[0].Skip : ""));
+                throw EmptyRefusal(job.Bills);
             }
             if (job.Ask.All && eligible > IaVoucherReq.BillMax)
             {
@@ -99,6 +104,34 @@ namespace U8Co
             {
                 Defer(job);
             }
+        }
+
+        // 全部跳过导致无合格单据时：若全部因存货核算已结账跳过，附带 detail.reason=period_closed；混合原因不分类。
+        internal static BridgeException EmptyRefusal(List<IaBill> bills)
+        {
+            string message = "没有可制单的单据（已记账、未制单）" + (bills.Count > 0
+                ? "；跳过 " + Int(bills.Count) + " 张，如 " + bills[0].Label() + "：" + bills[0].Skip : "");
+            if (AllSkipReason(bills, Reasons.PeriodClosed))
+            {
+                return Reasons.State(message, Reasons.PeriodClosed);
+            }
+            return Refuse(message);
+        }
+
+        static bool AllSkipReason(List<IaBill> bills, string reason)
+        {
+            if (bills.Count == 0)
+            {
+                return false;
+            }
+            for (int i = 0; i < bills.Count; i++)
+            {
+                if (bills[i].SkipReason != reason)
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         // 按月份逐张制单：只做前 PerBillMax 个合格的制单单元，其余留到下次（响应的 pending）；成对单据不拆开。
@@ -383,7 +416,7 @@ namespace U8Co
                     }
                     if (Closed(conn, row.Year, row.Month))
                     {
-                        throw Refuse("存货核算 " + Int(row.Year) + " 年 " + Int(row.Month) + " 月已结账，不能制单");
+                        throw Reasons.State("存货核算 " + Int(row.Year) + " 年 " + Int(row.Month) + " 月已结账，不能制单", Reasons.PeriodClosed);
                     }
                 }
             }

@@ -54,7 +54,7 @@ namespace U8Co
             Dictionary<string, object> head = Rows.One(ctx.Conn, HeadSql, new object[] { id });
             if (head == null)
             {
-                throw new BridgeException(404, "not_found", "单据不存在");
+                throw Reasons.DocumentNotFound("单据不存在");
             }
             string code = CoRows.Col(head, "cJVCode");
             List<Dictionary<string, object>> lines = Rows.Query(ctx.Conn, LinesSql, new object[] { LineCap + 1, code },

@@ -45,6 +45,7 @@ namespace U8Co
         {
             try
             {
+                SqlNativeError.Clear(conn);
                 return new FiscalCalendar(Rows.Query(conn, LoadSql, new object[] { acc ?? "" }, MaxRows));
             }
             catch (COMException)

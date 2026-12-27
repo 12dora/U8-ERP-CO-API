@@ -50,7 +50,7 @@ namespace U8Co
             object[] doms = new object[2];
             try
             {
-                ViewRead.Load(ctx.Conn, kind, id, doms);
+                ViewRead.Load(ctx.Conn, kind, id, doms, delegate { return CoRows.HeadRow(ctx.Conn, kind, id) != null; });
                 return CoRows.Pack(kind, id, snap, doms);
             }
             finally
@@ -103,7 +103,7 @@ namespace U8Co
             Dictionary<string, object> row = CoRows.HeadRow(conn, kind, id);
             if (row == null)
             {
-                throw new BridgeException(404, "not_found", "单据不存在");
+                throw Reasons.DocumentNotFound("单据不存在");
             }
             return row;
         }
@@ -125,7 +125,7 @@ namespace U8Co
         {
             PuPriceSql.Lock(ctx.Conn, id);
             Gate(ctx.Conn, kind, id, op);
-            ViewRead.Load(ctx.Conn, kind, id, doms);
+            ViewRead.Load(ctx.Conn, kind, id, doms, delegate { return CoRows.HeadRow(ctx.Conn, kind, id) != null; });
             CoRows.RequireHead(doms[0], kind.IdColumn, id);
         }
 

@@ -129,29 +129,11 @@ namespace U8Co
             plan.Key.Period = Month(job.Date);
             plan.Key.Sign = job.Sign;
             plan.Seq = GlState.SignSeq(conn, job.Sign);
-            List<IaLine> lines;
-            try
-            {
-                lines = IaVoucherLines.Build(conn, plan, job.Year, cache);
-            }
-            catch (BridgeException ex)
-            {
-                throw Named(bills, ex);
-            }
+            List<IaLine> lines = IaVoucherLines.Build(conn, plan, job.Year, cache);
             Fill(plan, lines);
             Validate(conn, plan);
             GlCheck.Order(conn, plan.Key, plan.Date, false);
             return plan;
-        }
-
-        // 逐张制单时拒绝原因前加单据（合计为 0、行数超限这类不带单据名的）；成对业务带第一张。
-        static BridgeException Named(List<IaBill> bills, BridgeException ex)
-        {
-            if (IaVoucherPair.Units(bills).Count != 1 || ex.Message.StartsWith("单据 ", StringComparison.Ordinal))
-            {
-                return ex;
-            }
-            return new BridgeException(ex.Status, ex.Code, "单据 " + bills[0].Label() + "：" + ex.Message);
         }
 
         static void Fill(IaPlan plan, List<IaLine> lines)

@@ -59,7 +59,7 @@ namespace U8Co
             Dictionary<string, object> row = Rows.One(conn, sql.ToString(), args.ToArray());
             if (row == null || (key.Date != null && ArcRead.Cell(row, "rate") == null))
             {
-                throw new BridgeException(404, "not_found", key.Date == null ? "档案不存在" : "该日期没有汇率");
+                throw key.Date == null ? Reasons.ArchiveNotFound() : new BridgeException(404, "not_found", "该日期没有汇率");
             }
             PermHook.Archive(ctx, req.Code);
             Dictionary<string, object> body = ArcRead.Head(req);

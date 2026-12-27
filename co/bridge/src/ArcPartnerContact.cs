@@ -53,7 +53,7 @@ namespace U8Co
             Dictionary<string, string> row = ArcRead.Row(ctx.Conn, req.Kind, req.Code);
             if (row == null)
             {
-                throw new BridgeException(404, "not_found", "档案不存在");
+                throw Reasons.ArchiveNotFound();
             }
             return req.Op == "update" ? Update(ctx, req, parts, row) : Delete(ctx, req, parts, row);
         }

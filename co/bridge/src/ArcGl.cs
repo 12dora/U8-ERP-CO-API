@@ -224,18 +224,6 @@ namespace U8Co
             return texts;
         }
 
-        // SQL Server 的唯一键冲突（2627 主键 / 唯一约束、2601 唯一索引）。库的排序规则不分大小写、全角半角，
-        // 桥的预查按排序规则比较，仍撞上说明并发写入或规则差异，按 409 处理，不当 500。
-        internal static bool DuplicateKey(Exception ex)
-        {
-            if (ex == null || ex is BridgeException)
-            {
-                return false;
-            }
-            string text = ex.Message ?? "";
-            return text.IndexOf("duplicate key", StringComparison.OrdinalIgnoreCase) >= 0 || text.IndexOf("重复键", StringComparison.Ordinal) >= 0;
-        }
-
         internal static string Cell(Dictionary<string, string> row, string column)
         {
             string value;

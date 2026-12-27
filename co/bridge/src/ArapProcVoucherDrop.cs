@@ -68,7 +68,7 @@ namespace U8Co
                     }
                     if (ledger != flag && WriteoffSql.Closed(conn, ledger, CoRows.AsId(CoRows.Col(row, "y")), CoRows.AsId(CoRows.Col(row, "p"))))
                     {
-                        throw ArapVoucherDoc.Refuse(ArapProcVoucherLoad.Side(ledger) + "已结账（处理登记期间）");
+                        throw Reasons.State(ArapProcVoucherLoad.Side(ledger) + "已结账（处理登记期间）", Reasons.PeriodClosed);
                     }
                 }
             }

@@ -171,7 +171,7 @@ namespace U8Co
             QmOutcome outcome;
             using (QmRejCo co = QmRejCo.Open(ctx, spec))
             {
-                co.Load(id);
+                co.Load(QmRejSpec.HeadTable, id);
                 outcome = co.Act(method);
             }
             if (QmGen.TranLeft(ctx))

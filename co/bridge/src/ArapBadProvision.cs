@@ -63,8 +63,8 @@ namespace U8Co
             }
             if (WriteoffSql.Closed(conn, "AR", found[0], found[1]))
             {
-                throw ArapWriteoffGate.State("应收 " + found[0].ToString(CultureInfo.InvariantCulture) + " 年 "
-                    + found[1].ToString(CultureInfo.InvariantCulture) + " 月已结账");
+                throw Reasons.State("应收 " + found[0].ToString(CultureInfo.InvariantCulture) + " 年 "
+                    + found[1].ToString(CultureInfo.InvariantCulture) + " 月已结账", Reasons.PeriodClosed);
             }
             ProvisionArgs args = new ProvisionArgs();
             args.Date = date;

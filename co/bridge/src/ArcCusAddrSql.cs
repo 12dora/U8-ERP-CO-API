@@ -26,7 +26,7 @@ namespace U8Co
         {
             if (Rows.One(conn, CustomerSql, new object[] { ask.Code }) == null)
             {
-                throw new BridgeException(404, "not_found", "档案不存在");
+                throw Reasons.ArchiveNotFound();
             }
             ArcCusAddrPlan plan = ArcCusAddrPlanner.Make(ask, Load(conn, ask.Code));
             if (plan.CodeChanges)

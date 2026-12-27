@@ -94,7 +94,8 @@ namespace U8Co
             Must(head.Marks == 0, "凭证已做银行对账或往来两清");
             Must(head.OutSys == IaVoucherSave.System, "凭证不是存货核算生成的（制单系统 " + head.OutSys + "）");
             // 总账没有该期间的行时放行。
-            Must(PeriodFlag.Read(conn, PeriodFlag.Ledger, key.Year, key.Period, false) != PeriodState.Closed, "此凭证所在期间已结账，不能删除");
+            Reasons.Require(PeriodFlag.Read(conn, PeriodFlag.Ledger, key.Year, key.Period, false) != PeriodState.Closed,
+                "此凭证所在期间已结账，不能删除", Reasons.PeriodClosed);
             GlState.NotLocked(conn, key);
             GlState.NotReversed(conn, head);
             Must(Rows.Scalar(conn, ForeignSql, new object[] { pzId, pzId, pzId, pzId, pzId }) == null,
@@ -103,7 +104,7 @@ namespace U8Co
             // 霰弹豁免：这里从存货明细账找凭证涉及的已结账记账月份并带回月份，PeriodFlag 只判断给定的一个期间。
             string month = Rows.Scalar(conn, "select top 1 convert(varchar(4), s.iYear) + N'-' + convert(varchar(2), s.iMonth) from IA_Subsidiary s "
                 + "inner join GL_mend m on m.iyear=s.iYear and m.iperiod=s.iMonth where s.cPZID=? and isnull(m.bflag_IA,0)<>0", new object[] { pzId });
-            Must(month == null, "存货核算已结账（单据记账月份 " + (month ?? "").Trim() + "）");
+            Reasons.Require(month == null, "存货核算已结账（单据记账月份 " + (month ?? "").Trim() + "）", Reasons.PeriodClosed);
         }
 
         // 引用该凭证的存货明细账都是桥支持制单的单据类型；别的类型（U8 客户端生成的发票、结算、期初差异等凭证）有各自的回写，桥不复现。

@@ -180,6 +180,14 @@ namespace U8Co
             Expect("partial text", ex.Message.IndexOf("已结账并提交", StringComparison.Ordinal) > 0
                 && ex.Message.IndexOf("采购管理 2026 年 8 期、库存管理 2026 年 8 期、总账 2026 年 8 期", StringComparison.Ordinal) > 0);
             Expect("partial detail", ((List<object>)ex.Detail["done"]).Count == 3 && ((List<object>)ex.Detail["pending"]).Count == 1);
+            Expect("partial idempotent", ReferenceEquals(PeriodGlRun.Partial(run, done, ex), ex));
+            BridgeException withReason = Reasons.WithReason(new BridgeException(422, "login_failed", "账套年度不存在"), Reasons.YearMissing);
+            BridgeException partialReason = PeriodGlRun.Partial(run, done, withReason);
+            Expect("partial keeps reason", partialReason.Status == 422 && partialReason.Code == "login_failed"
+                && (string)partialReason.Detail["reason"] == Reasons.YearMissing
+                && ((List<object>)partialReason.Detail["done"]).Count == 3
+                && ((List<object>)partialReason.Detail["pending"]).Count == 1
+                && partialReason.Message.IndexOf("已结账并提交", StringComparison.Ordinal) > 0);
             done.Add(run.Steps[3]);
             Expect("summary range", PeriodGlRun.Summary(done).EndsWith("总账 2026 年 8 期至 2026 年 9 期", StringComparison.Ordinal));
         }

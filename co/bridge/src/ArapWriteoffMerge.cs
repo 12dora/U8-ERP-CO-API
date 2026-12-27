@@ -111,7 +111,7 @@ namespace U8Co
             }
             else
             {
-                throw ArapWriteoffGate.State(NoLineMode);
+                throw Reasons.State(NoLineMode, Reasons.ByLineUnsupported);
             }
             t.Line = t.Vouchs[0].Key;
         }

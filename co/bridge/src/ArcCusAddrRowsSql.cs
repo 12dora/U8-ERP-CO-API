@@ -136,22 +136,25 @@ namespace U8Co
         static void CheckExpect(ArcCusAddrRowsAsk ask, ArcCusAddrRow target)
         {
             List<string> bad = new List<string>();
+            Dictionary<string, object> current = new Dictionary<string, object>();
             if (!string.Equals(ask.ExpName, target.Name, StringComparison.Ordinal))
             {
                 bad.Add("地址名称当前是「" + target.Name + "」");
+                current["name"] = target.Name;
             }
             if (!string.Equals(ask.ExpUnit, target.Unit, StringComparison.Ordinal))
             {
                 bad.Add("收货单位当前是「" + target.Unit + "」");
+                current["unit"] = target.Unit;
             }
             if (ask.ExpDefault != target.Default)
             {
                 bad.Add("默认地址当前是「" + (target.Default ? "是" : "否") + "」");
+                current["default"] = target.Default;
             }
             if (bad.Count > 0)
             {
-                throw new BridgeException(409, "state_mismatch",
-                    "收货地址 " + target.Code + " 与预期不符：" + string.Join("；", bad.ToArray()));
+                throw Reasons.Current("收货地址 " + target.Code + " 与预期不符：" + string.Join("；", bad.ToArray()), current);
             }
         }
 
@@ -281,7 +284,7 @@ namespace U8Co
         {
             if (Rows.One(conn, ArcCusAddrSql.CustomerSql, new object[] { customer }) == null)
             {
-                throw new BridgeException(404, "not_found", "档案不存在");
+                throw Reasons.ArchiveNotFound();
             }
         }
 

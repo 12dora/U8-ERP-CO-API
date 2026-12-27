@@ -26,7 +26,7 @@ namespace U8Co
             List<Dictionary<string, object>> rows = Rows.Query(conn, LineSql, GlSql.KeyArgs(key), MaxLines);
             if (rows.Count == 0)
             {
-                throw new BridgeException(404, "not_found", "凭证不存在：" + key.Text());
+                throw Reasons.DocumentNotFound("凭证不存在：" + key.Text());
             }
             // 数据权限：一条科目都不放行时 403。
             PermHook.Lines(ctx, rows);

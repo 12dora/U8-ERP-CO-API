@@ -39,6 +39,7 @@ namespace U8Co
         // 读取不持单据锁，探测与读内容之间单据可能被改到权限之外：读完总是再核对一次，内容不会按旧的归属放行。
         // 不需要过滤时（PermHook 判断）两次都不查库；读完单据已被删除的回 404。
         // 同表分两个类型的单据（发货单 / 退货单，到货单 / 采购退货单）读到另一个类型的单据时 400（VoucherScope），
+        // 同表按 cVouchType 分开的库存单据（AssemVouch / ScrapVouch）的视图不带类型条件，读取前在这里核对，
         // 没有数据权限的操作员先得到 403，不会借类型提示知道单据存在。
         static ApiResult Guarded(WorkContext ctx, VoucherKind kind, int id)
         {
@@ -51,6 +52,10 @@ namespace U8Co
                     PermHook.Voucher(ctx, kind, id);
                 }
                 throw foreign;
+            }
+            if (StockMisc.SharesTable(kind.StType) && !VoucherScope.HasRow(ctx.Conn, kind.Name, id, true))
+            {
+                throw VoucherScope.NotFound(ctx.Conn, kind.Name, id, "单据不存在");
             }
             ApiResult result = Pick(ctx, kind, id);
             if (result != null && result.Body != null && result.Status == 200)
@@ -68,7 +73,7 @@ namespace U8Co
             }
             else if (!PermHook.VoucherBefore(ctx, kind, id))
             {
-                throw new BridgeException(404, "not_found", "单据不存在");
+                throw VoucherScope.NotFound(ctx.Conn, kind.Name, id, "单据不存在");
             }
         }
 

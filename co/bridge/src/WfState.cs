@@ -24,7 +24,7 @@ namespace U8Co
             WfSnap snap = Load(ctx, ctx.Conn, kind, id);
             if (snap == null)
             {
-                throw new BridgeException(404, "not_found", "单据不存在");
+                throw VoucherScope.NotFound(ctx.Conn, kind.Name, id, "单据不存在");
             }
             return snap.Wf;
         }

@@ -118,7 +118,7 @@ namespace U8Co
             }
             if (PeriodClosed(conn, spec, doc))
             {
-                throw new BridgeException(409, "state_mismatch", "审核所在期间已结账，不能弃审");
+                throw Reasons.State("审核所在期间已结账，不能弃审", Reasons.PeriodClosed);
             }
         }
 

@@ -14,6 +14,7 @@ namespace U8Co
             readonly Func<string, string, string> lookup;
             int pos;
             int depth;
+            bool depthExceeded;
             internal string Error = "";
 
             internal CondParser(string src, Func<string, string, string> lookup)
@@ -89,6 +90,7 @@ namespace U8Co
                 val = false;
                 if (depth >= MaxDepth)
                 {
+                    depthExceeded = true;
                     Error = "条件嵌套层数过多";
                     return false;
                 }
@@ -104,7 +106,7 @@ namespace U8Co
                     val = inner;
                     return true;
                 }
-                if (Error == "条件嵌套层数过多")
+                if (depthExceeded)
                 {
                     return false;
                 }

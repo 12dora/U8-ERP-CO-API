@@ -17,7 +17,7 @@ from __future__ import annotations
 from typing import Any
 
 from u8co_api.co_ic_core import FanResult, IcGroup
-from u8co_api.co_mgmt_core import MgmtRun, rejected_field
+from u8co_api.co_mgmt_core import MgmtRun, field_matches, rejected_field
 from u8co_api.errors import ApiError
 
 # 与桥的 ic_customers 上限一致。
@@ -70,12 +70,25 @@ def ic_params(params: dict[str, Any], partners: dict[str, str]) -> dict[str, Any
 def ic_refused(result: FanResult, sent: dict[str, Any]) -> bool:
     """旧桥拒绝了带 ic_customers 的请求：不认识这个字段，或个数超过它的上限。"""
     codes = sent.get("ic_customers")
-    if codes is None or result.ok:
+    if codes is None or result.ok or result.status != 400:
         return False
-    if rejected_field(result):
+    if result.field is not None:
+        return field_matches(result.field, "ic_customers")
+    if rejected_field(result, "ic_customers"):
         return True
-    message = str((result.error or {}).get("message"))
-    return len(codes) > _OLD_BRIDGE_MAX and result.status == 400 and "ic_customers" in message
+    if len(codes) <= _OLD_BRIDGE_MAX:
+        return False
+    # 旧桥未返回 error.field 且报表调用不带桥版本或能力信号，仅此处兜底识别其上限拒绝。
+    message = (result.error or {}).get("message")
+    return isinstance(message, str) and "ic_customers" in message
+
+
+def ic_refusal_warning(acc: str, result: FanResult) -> str:
+    """ic_customers 被桥拒绝后的重试提醒：子项被拒时指明被拒项，不误报桥版本过旧。"""
+    field = result.field
+    if field is not None and field != "ic_customers" and field_matches(field, "ic_customers"):
+        return f"账套 {acc} 的关联方客户项 {field} 被桥拒绝，ic_totals 不可用"
+    return f"账套 {acc} 的桥版本过旧，不接受 ic_customers（请先升级桥），ic_totals 不可用"
 
 
 def mark_rows(rows: list[dict], partners: dict[str, str]) -> None:

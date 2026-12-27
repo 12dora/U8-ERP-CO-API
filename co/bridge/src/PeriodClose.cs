@@ -187,7 +187,7 @@ namespace U8Co
             string refusal = Check(conn, run, mend, step, ia);
             if (refusal != null)
             {
-                throw Refuse(PeriodGate.At(mod, year, period) + refusal);
+                throw StepRefusal(mend, run, step, refusal);
             }
             if (mod == PeriodModules.St)
             {
@@ -402,6 +402,16 @@ namespace U8Co
             {
                 throw Refuse(PeriodGate.At(mod, ask.Year, ask.Period) + refusal);
             }
+        }
+
+        static BridgeException StepRefusal(PeriodMend mend, PeriodRun run, int[] step, string refusal)
+        {
+            BridgeException ex = Refuse(PeriodGate.At(step[0], step[1], step[2]) + refusal);
+            if (PeriodGate.IsClosedCause(mend, step[0], step[1], step[2], run.Started, run.Ask.Close))
+            {
+                Reasons.WithReason(ex, Reasons.PeriodClosed);
+            }
+            return ex;
         }
 
         static BridgeException Refuse(string message)

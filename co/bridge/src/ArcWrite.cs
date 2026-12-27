@@ -44,7 +44,7 @@ namespace U8Co
             Dictionary<string, string> row = ArcRead.Row(ctx.Conn, req.Kind, req.Code);
             if (row == null)
             {
-                throw new BridgeException(404, "not_found", "档案不存在");
+                throw Reasons.ArchiveNotFound();
             }
             ArcBag bag = new ArcBag();
             ArcTpl.Current(req, row, bag);
@@ -66,7 +66,7 @@ namespace U8Co
             Dictionary<string, string> row = ArcRead.Row(ctx.Conn, req.Kind, req.Code);
             if (row == null)
             {
-                throw new BridgeException(404, "not_found", "档案不存在");
+                throw Reasons.ArchiveNotFound();
             }
             ArcGuard.Delete(ctx.Conn, req, row);
             ArcBag bag = new ArcBag();

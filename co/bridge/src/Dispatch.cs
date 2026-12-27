@@ -43,7 +43,7 @@ namespace U8Co
             Handler handler;
             if (!Routes.TryGetValue(path, out handler))
             {
-                throw new BridgeException(404, "not_found", "未知路径");
+                throw Reasons.RouteNotFound();
             }
             // 登录后的共用闸门（跨月检查 DocMonthGate）和按类型的前段分派（请购单、物料清单、形态转换等、货位调整、
             // 库存期初、报价单、退货申请单）都在 DispatchMore；返回 null 再走路由表。

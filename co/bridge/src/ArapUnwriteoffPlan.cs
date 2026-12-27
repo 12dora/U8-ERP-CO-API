@@ -386,7 +386,7 @@ namespace U8Co
             int year = found != null ? found[0] : YearOf(plan.RegDate);
             if (WriteoffSql.Closed(conn, plan.Flag, year, plan.Period))
             {
-                throw State(plan.Side + "已结账，不能取消该期间的核销");
+                throw Reasons.State(plan.Side + "已结账，不能取消该期间的核销", Reasons.PeriodClosed);
             }
         }
 

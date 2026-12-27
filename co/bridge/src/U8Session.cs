@@ -100,6 +100,7 @@ namespace U8Co
         {
             bool held = LicenseHold.Enter(ask);
             U8Session session = null;
+            BridgeException failed = null;
             string op = OperatorPin.Norm(ask.User);
             WedgedLogin.Begin(op);
             try
@@ -113,7 +114,7 @@ namespace U8Co
             catch (BridgeException ex)
             {
                 WedgedLogin.Failed(cfg, ask, ex);
-                throw;
+                failed = ex;
             }
             finally
             {
@@ -123,6 +124,7 @@ namespace U8Co
                     LicenseHold.Leave();
                 }
             }
+            throw EnrichLoginFailure(cfg, ask, failed);
         }
 
         // 自检用：只过许可保护、不登录 U8 的会话（登录对象为空），Dispose 照常退回名额。
@@ -208,7 +210,7 @@ namespace U8Co
                 string state = Values.Text(ComUtil.Get(login, "LogState"));
                 if (state != "0")
                 {
-                    throw new BridgeException(422, "login_failed", LicenseRetry.StateMessage);
+                    throw LicenseRetry.StateError();
                 }
                 U8Session session = new U8Session();
                 session._login = login;
@@ -224,6 +226,16 @@ namespace U8Co
                     ComUtil.Final(login);
                 }
             }
+        }
+
+        // U8 明确拒绝登录后（非暂时性 login_failed），按 UFSYSTEM 年度表判断是否缺年度并补 detail.reason。
+        internal static BridgeException EnrichLoginFailure(BridgeConfig cfg, U8Open ask, BridgeException ex)
+        {
+            if (ex != null && ex.Code == "login_failed" && !LicenseRetry.Transient(ex))
+            {
+                LoginYearCheck.Attach(cfg, ask, ex);
+            }
+            return ex;
         }
 
         // ShareString 含「加密点数已饱和」：该子系统的许可点数都被别的工作站占着，503 u8_license_full。

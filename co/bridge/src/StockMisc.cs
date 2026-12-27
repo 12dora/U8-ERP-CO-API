@@ -5,7 +5,7 @@ using System.Text;
 namespace U8Co
 {
     // 形态转换单（15）、组装单（13）、拆卸单（14）、调拨申请单（62）、盘点单（18）、不合格品记录单（45）和处理单（46）、限额领料单（39）的写路由分派和共用闸门。Dispatch.Handle 先问这里，
-    // 返回 null 再走原来的路由表。读取仍走 VoucherRead → StockCo.Load，这里只在读取前挡住 AssemVouch 里别的单据类型。
+    // 返回 null 再走原来的路由表。读取走 VoucherRead（权限与同表类型核对在 VoucherRead.Guarded / VoucherScope）。
     // 登录前的闸门（Creatable / Deletable / Updatable、字段拦截）照常在 Requests 里做。
     internal static class StockMisc
     {
@@ -76,9 +76,6 @@ namespace U8Co
             }
             switch (path)
             {
-                case V + "load":
-                    RefuseOtherAssem(ctx.Conn, kind, item.Id);
-                    return null;
                 case V + "verify":
                     return StockCo.MiscVerify(ctx, kind, item.Id, item.Action);
                 case V + "create":
@@ -326,20 +323,6 @@ namespace U8Co
             }
             return pattern[0] == '%' ? text.IndexOf(part, StringComparison.Ordinal) >= 0
                 : text.StartsWith(part, StringComparison.Ordinal);
-        }
-
-        // 读取前：同表的 id 若不是本类型，按不存在处理（不存在的 id 交给 StockCo.Load 报 404）。
-        internal static void RefuseOtherAssem(object conn, VoucherKind kind, int id)
-        {
-            if (!SharesTable(kind.StType))
-            {
-                return;
-            }
-            string type = Rows.Scalar(conn, "select cVouchType from " + kind.HeadTable + " where ID=?", new object[] { id });
-            if (type != null && type.Trim() != kind.StType)
-            {
-                throw new BridgeException(404, "not_found", "单据不存在");
-            }
         }
 
         // 本单据（其他入库单、其他出库单）由哪种单据审核生成（Makers）。其他单据返回空串。

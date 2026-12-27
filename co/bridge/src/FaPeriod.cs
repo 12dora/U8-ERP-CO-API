@@ -26,10 +26,17 @@ namespace U8Co
             DateTime login = DateTime.ParseExact(ctx.Item.Date.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture);
             Dictionary<string, string> opts = Options(ctx);
             PeriodState closed = PeriodFlag.Read(ctx.Conn, PeriodFlag.FixedAsset, login.Year, login.Month, false);
-            string refusal = Judge(login, Opt(opts, "iLastPeriod"), Opt(opts, "dWritableDate"), closed);
+            string lastPeriod = Opt(opts, "iLastPeriod");
+            string writable = Opt(opts, "dWritableDate");
+            string refusal = Judge(login, lastPeriod, writable, closed);
             if (refusal != null)
             {
-                throw ArcGuard.State(refusal);
+                BridgeException ex = ArcGuard.State(refusal);
+                if (IsClosedRefusal(login, lastPeriod, writable, closed))
+                {
+                    Reasons.WithReason(ex, Reasons.PeriodClosed);
+                }
+                throw ex;
             }
             return Of(login);
         }
@@ -129,6 +136,12 @@ namespace U8Co
                 return "固定资产 " + Num(login.Year) + " 年第 " + Num(period) + " 期已结账";
             }
             return null;
+        }
+
+        // 是否因固定资产当前期间已结账而拒绝（纯判断，--selftest 用）。
+        internal static bool IsClosedRefusal(DateTime login, string lastPeriod, string writable, PeriodState closed)
+        {
+            return closed == PeriodState.Closed && Judge(login, lastPeriod, writable, PeriodState.Open) == null;
         }
 
         // dWritableDate 解析得出、且年月与登录日期不同时给原因；解析不了不判断（以 iLastPeriod 为准）。

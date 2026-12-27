@@ -39,13 +39,9 @@ namespace U8Co
             {
                 throw;
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 CoRows.CatchTran(conn, ctx.Item, open);
-                if (ArcGl.DuplicateKey(ex))
-                {
-                    throw ArcGuard.State("凭证类别字或名称与已有类别重复（U8 不区分大小写和全角半角）");
-                }
                 throw;
             }
             CoRows.Note(ctx.Item, "dsign " + req.Op + " " + req.Code);
@@ -77,21 +73,33 @@ namespace U8Co
                 }
                 ArcSign.NameFree(conn, req);
                 int seq = int.Parse(ArcSign.Seq(conn, req), CultureInfo.InvariantCulture);
-                GlSql.Exec(conn, InsertSql, new object[] { req.Code, seq, name });
+                ExecUnique(conn, InsertSql, new object[] { req.Code, seq, name });
                 return;
             }
             if (!found)
             {
-                throw new BridgeException(404, "not_found", "档案不存在");
+                throw Reasons.ArchiveNotFound();
             }
             if (req.Op == "update")
             {
                 ArcSign.NameFree(conn, req);
-                GlSql.Exec(conn, UpdateSql, new object[] { name, req.Code });
+                ExecUnique(conn, UpdateSql, new object[] { name, req.Code });
                 return;
             }
             ArcSign.Deletable(conn, req.Code);
             GlSql.Exec(conn, DeleteSql, new object[] { req.Code });
+        }
+
+        // 仅对可能撞上唯一键的写入语句捕获 2601 / 2627，并在回滚清空 Errors 之前转换。
+        static void ExecUnique(object conn, string sql, object[] args)
+        {
+            SqlNativeError.Guard(conn, delegate
+            {
+                GlSql.Exec(conn, sql, args);
+            }, SqlNativeError.IsDuplicateKey, delegate
+            {
+                return ArcGuard.State("凭证类别字或名称与已有类别重复（U8 不区分大小写和全角半角）");
+            });
         }
     }
 }

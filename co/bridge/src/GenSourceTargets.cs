@@ -8,6 +8,7 @@ namespace U8Co
         static readonly GenSourceTarget[] Table = new GenSourceTarget[]
         {
             SaleInvoice(),
+            Dispatch(),
             PurchaseOrder(),
             PurchaseInvoice(),
             PurchaseIn(),
@@ -58,6 +59,15 @@ namespace U8Co
             target.SignedSources = new string[] { "dispatch" };
             target.Gate = SaleGen.AllowsMixedReturn;
             target.Keys = SaleInvoiceKeys;
+            return target;
+        }
+
+        // 发货单参照销售订单（SaleGenSoSrc）。
+        static GenSourceTarget Dispatch()
+        {
+            GenSourceTarget target = new GenSourceTarget();
+            target.Kind = "dispatch";
+            target.Sources = new string[] { "sale_order" };
             return target;
         }
 

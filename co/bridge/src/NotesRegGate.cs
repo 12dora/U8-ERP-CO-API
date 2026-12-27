@@ -138,7 +138,7 @@ namespace U8Co
             }
             if (WriteoffSql.Closed(conn, ask.Flag, period[0], period[1]))
             {
-                throw State("收票日期所在期间" + side + "已结账");
+                throw Reasons.State("收票日期所在期间" + side + "已结账", Reasons.PeriodClosed);
             }
         }
 

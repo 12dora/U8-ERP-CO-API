@@ -79,10 +79,11 @@ namespace U8Co
             }
         }
 
-        // 读到的当前值写进字段，并核对 expect（空串 = 当前为 NULL / 空）；不符 409，消息列出字段、期望值、实际值。
-        static void Fill(HeadFixAsk ask, Dictionary<string, object> head)
+        // 读到的当前值写进字段，并核对 expect（空串 = 当前为 NULL / 空）；不符 409，消息列出不符字段的期望值与实际值，detail.current 仅含不符字段的当前值。
+        internal static void Fill(HeadFixAsk ask, Dictionary<string, object> head)
         {
             List<string> bad = new List<string>();
+            Dictionary<string, object> current = new Dictionary<string, object>();
             for (int i = 0; i < ask.Fields.Count; i++)
             {
                 HeadFixField f = ask.Fields[i];
@@ -90,11 +91,12 @@ namespace U8Co
                 if (!HeadFixPlan.Same(f.Old, f.Expect))
                 {
                     bad.Add(f.Key + " 期望 " + Show(f.Expect) + "，实际 " + Show(f.Old));
+                    current[f.Key] = f.Old;
                 }
             }
             if (bad.Count > 0)
             {
-                throw new BridgeException(409, "state_mismatch", "发货单表头与 expect 不符：" + string.Join("；", bad.ToArray()));
+                throw Reasons.Current("发货单表头与 expect 不符：" + string.Join("；", bad.ToArray()), current);
             }
         }
 

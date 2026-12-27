@@ -39,6 +39,7 @@ from u8co_api.write_policy_parse import PolicyError
 OK, WARN, FAIL = "通过", "警告", "失败"
 # 桥没有任何可用的数据库连接时账套清单的错误说明（co/bridge/src/AccConnStore.cs 的 ResolveSqlClient）。
 NO_CONNECTION = "该账套尚无可用数据库连接，请先登录该账套或配置 sql.json"
+_NO_CONNECTION_REASON = "no_connection"
 _SIMULATED = "指向模拟桥（只供开发，不读写 U8）：确实要用时加 --allow-simulated"
 
 
@@ -327,12 +328,22 @@ def _access(bridge: CoBridge, env: dict, accounts: tuple[str, ...]) -> list[Item
     return items
 
 
+def _is_no_connection(exc: ApiError) -> bool:
+    detail = exc.detail if isinstance(exc.detail, dict) else None
+    if detail is not None and "reason" in detail:
+        return detail["reason"] == _NO_CONNECTION_REASON
+    if exc.has_reason:
+        return False
+    # 旧版桥未返回 detail.reason 时退回原消息比较。
+    return exc.message == NO_CONNECTION
+
+
 def _refused(exc: ApiError) -> list[Item]:
     if is_auth_failed(exc):
         return [Item(FAIL, f"桥拒绝了请求：{REFUSED_CAUSE}")]
     if exc.status == 404:
         return [Item(WARN, "桥的版本没有账套清单接口，账套名单没有核对")]
-    if exc.status == 503 and exc.message == NO_CONNECTION:
+    if exc.status == 503 and _is_no_connection(exc):
         # 桥启动后还没有人登录过这些账套，又没有配置 sql.json：不影响调用。
         return [Item(WARN, f"未核对账套名单（{exc.message}）。请于首次调用后再运行 setup --check")]
     return [Item(FAIL, f"无法读取账套清单: {exc.message}")]

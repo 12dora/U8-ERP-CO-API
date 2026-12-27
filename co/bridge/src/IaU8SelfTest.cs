@@ -132,21 +132,80 @@ namespace U8Co
 
         static void CheckRpaMap()
         {
-            IaRpaReply ok = IaU8Close.MapResult("<result><code>00</code><msgdata><ctext>月结成功。</ctext></msgdata></result>");
+            Expect("ia rpa flag parse", IaU8Close.ParseFlag("0") == 0 && IaU8Close.ParseFlag("1") == 1
+                && IaU8Close.ParseFlag(null) == -1 && IaU8Close.ParseFlag("") == -1 && IaU8Close.ParseFlag("2") == -1);
+            CheckRpaBefore();
+            CheckRpaInvoke();
+            CheckRpaReadRow();
+            IaRpaReply ok = IaU8Close.MapResult("<result><code>00</code><msgdata><ctext>月结成功。</ctext></msgdata></result>", 1, false);
             Expect("ia rpa ok", ok.Ok && ok.Status == 200);
-            ExpectRpaFail("unended", "<result><msgdata><ctext>检测到您本期间有未期末处理的记录</ctext></msgdata></result>",
+            IaRpaReply okEn = IaU8Close.MapResult("<result><code>00</code><msgdata><ctext>Month-end close succeeded</ctext></msgdata></result>", 1, false);
+            Expect("ia rpa ok other lang", okEn.Ok && okEn.Status == 200 && okEn.AuditRaw == "Month-end close succeeded");
+            IaRpaReply okAfterThrow = IaU8Close.MapResult("", 1, false);
+            Expect("ia rpa ok after throw", okAfterThrow.Ok && okAfterThrow.Status == 200);
+            ExpectRpaFail("unended", IaU8Close.MapResult("<result><msgdata><ctext>检测到您本期间有未期末处理的记录</ctext></msgdata></result>", 0, true),
                 409, "state_mismatch", IaU8Close.UnendedText, "");
-            ExpectRpaFail("bad cond", "<result><msgdata><ctext>某存货名称 不符合结账条件</ctext></msgdata></result>",
-                409, "u8_rejected", IaU8Close.CondFailedText, "某存货名称");
-            ExpectRpaFail("mismatch", "<result><msgdata><ctext>进行结账的期间[2026/9]和当前门户登陆期间不一致</ctext></msgdata></result>",
-                500, "internal", IaU8Close.PeriodMismatchText, "门户");
-            ExpectRpaFail("other", "<result><msg>含敏感词的未知错误</msg></result>",
+            ExpectRpaFail("unended other lang", IaU8Close.MapResult("<result><msgdata><ctext>Period-end processing not completed</ctext></msgdata></result>", 0, true),
+                409, "state_mismatch", IaU8Close.UnendedText, "Period-end");
+            ExpectRpaFail("unended after throw", IaU8Close.MapResult("", 0, true),
+                409, "state_mismatch", IaU8Close.UnendedText, "");
+            ExpectRpaFail("false ok text still open", IaU8Close.MapResult("<result><msgdata><ctext>月结成功。</ctext></msgdata></result>", 0, false),
+                409, "u8_rejected", IaU8Close.GenericRejectText, "");
+            ExpectRpaFail("bad cond other lang", IaU8Close.MapResult("<result><msgdata><ctext>ItemSecret failed close check</ctext></msgdata></result>", 0, false),
+                409, "u8_rejected", IaU8Close.GenericRejectText, "ItemSecret");
+            ExpectRpaFail("other", IaU8Close.MapResult("<result><msg>含敏感词的未知错误</msg></result>", 0, false),
                 409, "u8_rejected", IaU8Close.GenericRejectText, "敏感词");
+            ExpectRpaFail("throw still open", IaU8Close.MapResult("", 0, false),
+                409, "u8_rejected", IaU8Close.GenericRejectText, "");
+            ExpectRpaFail("after unreadable", IaU8Close.MapResult("<result><msgdata><ctext>月结成功。</ctext></msgdata></result>", -1, false),
+                504, "outcome_unknown", IaU8Close.UnknownText, "");
+            ExpectRpaFail("after invalid", IaU8Close.MapResult("<result><msgdata><ctext>ok</ctext></msgdata></result>", 2, false),
+                504, "outcome_unknown", IaU8Close.UnknownText, "");
         }
 
-        static void ExpectRpaFail(string name, string xml, int status, string code, string wantMsg, string secret)
+        static void CheckRpaBefore()
         {
-            IaRpaReply r = IaU8Close.MapResult(xml);
+            Expect("ia rpa before open", IaU8Close.CheckBefore(0, 2026, 9) == null);
+            BridgeException closed = IaU8Close.CheckBefore(1, 2026, 9);
+            Expect("ia rpa before closed status", closed != null && closed.Status == 409 && closed.Code == "state_mismatch");
+            Expect("ia rpa before closed msg", Has(closed.Message, PeriodGate.AlreadyClosedText));
+            Expect("ia rpa before closed reason", (string)closed.Detail[Reasons.ReasonKey] == Reasons.PeriodClosed);
+            BridgeException missing = IaU8Close.CheckBefore(-1, 2026, 9);
+            Expect("ia rpa before missing status", missing != null && missing.Status == 409 && missing.Code == "state_mismatch");
+            Expect("ia rpa before missing msg", Has(missing.Message, PeriodGate.MissingText(2026, 9)) && !Reasons.HasReason(missing));
+        }
+
+        static void CheckRpaInvoke()
+        {
+            string err;
+            Expect("ia rpa invoke ok", IaU8Close.InvokeSafe(delegate { return "<ok/>"; }, out err) == "<ok/>" && err == "");
+            string got = IaU8Close.InvokeSafe(delegate { throw new InvalidOperationException("COM fault\nsecond line"); }, out err);
+            Expect("ia rpa invoke caught", got == "" && err == "COM fault");
+        }
+
+        static void CheckRpaReadRow()
+        {
+            Dictionary<string, object> counts;
+            Expect("ia rpa read null", IaU8Close.ParseReadRow(null, out counts) == -1 && counts == null);
+            Dictionary<string, object> openRow = new Dictionary<string, object>();
+            openRow["flag"] = "0";
+            openRow["sm"] = "3";
+            openRow["sn"] = "0";
+            Expect("ia rpa read open", IaU8Close.ParseReadRow(openRow, out counts) == 0 && counts == null);
+            Dictionary<string, object> closedRow = new Dictionary<string, object>();
+            closedRow["flag"] = "1";
+            closedRow["sm"] = "5";
+            closedRow["sn"] = "4";
+            Expect("ia rpa read closed flag", IaU8Close.ParseReadRow(closedRow, out counts) == 1 && counts != null);
+            Expect("ia rpa read closed counts", (long)counts["bflag_IA"] == 1L && (long)counts["summary_M"] == 5L);
+            Expect("ia rpa read closed next", (long)counts["summary_Mplus1"] == 4L && (string)counts["engine"] == "u8_rpa");
+            Dictionary<string, object> badRow = new Dictionary<string, object>();
+            badRow["flag"] = "2";
+            Expect("ia rpa read invalid", IaU8Close.ParseReadRow(badRow, out counts) == -1 && counts == null);
+        }
+
+        static void ExpectRpaFail(string name, IaRpaReply r, int status, string code, string wantMsg, string secret)
+        {
             Expect("ia rpa " + name + " status", !r.Ok && r.Status == status && r.Code == code);
             Expect("ia rpa " + name + " msg", r.Message == wantMsg);
             if (secret.Length > 0)

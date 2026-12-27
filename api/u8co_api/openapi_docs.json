@@ -9186,7 +9186,7 @@
       "type": "dispatch"
      },
      "page": "ref/sales/dispatch.html",
-     "purpose": "参照已审核、未关闭的销售订单行生成发货单。",
+     "purpose": "参照一张或多张已审核、未关闭的销售订单，按行生成未审核的发货单。",
      "values": [
       "dispatch"
      ]

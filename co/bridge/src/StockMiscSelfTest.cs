@@ -18,6 +18,7 @@ namespace U8Co
             CheckBins();
             CheckOnlyPositions();
             CheckChkWithin();
+            CheckShortageMsg();
             // 组装单、拆卸单（同表 AssemVouch 的套件 / 散件）。
             StockAssemSelfTest.Run();
             // 不合格品记录单、处理单（同表 ScrapVouch）。
@@ -204,6 +205,30 @@ namespace U8Co
             {
                 return ex.Status == 409;
             }
+        }
+
+        // 库存不足 domMsg：优先按固定属性名（icurquantity / iavaquantity / iforquantity）读取，外文标题或无 zerocaption 均可读出；
+        // 仅在固定属性名缺失时退回 zerocaption 标题匹配。
+        static void CheckShortageMsg()
+        {
+            string en = "<msg><zeroout><zerocaption icurquantity=\"On-hand\" iavaquantity=\"Available\" iforquantity=\"Projected\"/>"
+                + "<row cinvcode=\"I001\" cinvname=\"物料A\" icurquantity=\"10\" iavaquantity=\"5\" iforquantity=\"-2\" iquantity=\"0\"/></zeroout></msg>";
+            Expect("shortage en", StockMsg.ShortageXml(en) == "存货 I001 物料A 现存 10 可用 5 预计可用 -2");
+            string noCap = "<msg><zeroout><row cinvcode=\"I001\" cinvname=\"物料A\" iCurQuantity=\"10\" iAvaQuantity=\"5\" iForQuantity=\"-2\" iquantity=\"8\"/></zeroout></msg>";
+            Expect("shortage no cap", StockMsg.ShortageXml(noCap) == "存货 I001 物料A 现存 10 可用 5 预计可用 -2 单据数量 8");
+            string noForecast = "<msg><zeroout><zerocaption icurquantity=\"On-hand\" iavaquantity=\"Available\"/>"
+                + "<row cinvcode=\"I001\" cinvname=\"物料A\" icurquantity=\"10\" iavaquantity=\"5\"/></zeroout></msg>";
+            Expect("shortage no forecast", StockMsg.ShortageXml(noForecast) == "存货 I001 物料A 现存 10 可用 5");
+            string fallback = "<msg><zeroout><zerocaption fcur=\"现存数量\" fava=\"可用数量\" ffor=\"预计可用数量\"/>"
+                + "<row cinvcode=\"I001\" cinvname=\"物料A\" fcur=\"10\" fava=\"5\" ffor=\"-2\"/></zeroout></msg>";
+            Expect("shortage caption fallback", StockMsg.ShortageXml(fallback) == "存货 I001 物料A 现存 10 可用 5 预计可用 -2");
+            string dualCapFallback = "<msg><zeroout><zerocaption fcur=\"现存数量\" fava=\"可用数量\" ffor=\"预计可用数量\" iforquantity=\"Projected\"/>"
+                + "<row cinvcode=\"I001\" cinvname=\"物料A\" fcur=\"10\" fava=\"5\" ffor=\"-2\"/></zeroout></msg>";
+            Expect("shortage dual cap row fallback", StockMsg.ShortageXml(dualCapFallback) == "存货 I001 物料A 现存 10 可用 5 预计可用 -2");
+            string dualCapFixed = "<msg><zeroout><zerocaption ffor=\"预计可用数量\" iforquantity=\"Projected\"/>"
+                + "<row cinvcode=\"I001\" cinvname=\"物料A\" icurquantity=\"10\" iavaquantity=\"5\" iforquantity=\"-5\" ffor=\"-2\"/></zeroout></msg>";
+            Expect("shortage dual cap fixed wins", StockMsg.ShortageXml(dualCapFixed) == "存货 I001 物料A 现存 10 可用 5 预计可用 -5");
+            Expect("shortage empty", StockMsg.ShortageXml("") == "" && StockMsg.ShortageXml("<bad") == "");
         }
 
         // 核准数量与申请数量差 0.000001 也算超过。

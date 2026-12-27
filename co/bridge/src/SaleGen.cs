@@ -13,7 +13,7 @@ namespace U8Co
         const string RefHead = "select * from sale_RefSOVouch_T where id=?";
         const string RefBody = "select * from sale_RefSOVouch_B where isosid=?";
         internal const string HeadSkip = SaStamp.Cols + ",id,dlid,cdlcode,ufts,cmaker,cverifier,dverifydate,ivtid,cvouchtype,ddate,"
-            + "editprop,cmemo,ccloser,iswfcontrolled,iverifystate,corufts,csocode";
+            + "editprop,cmemo,ccloser,iswfcontrolled,iverifystate,corufts,csocode,cchanger,iprintcount,csysbarcode";
         internal const string BodySkip = "autoid,dlid,idlsid,id,editprop,ufts,corufts,cbsysbarcode,ifhquantity,ifhnum,"
             + "ifhmoney,ikpquantity,ikpnum,ikpmoney,foutquantity,cscloser";
         // 白名单里的编号族记号：表头扩展自定义项 chdefineN、表体扩展自定义项 cbdefineN（N = 1–99，不带前导零）。
@@ -55,15 +55,20 @@ namespace U8Co
             {
                 head = new Dictionary<string, object>();
             }
-            if (lines == null || lines.Length < 1 || lines.Length > LineCap.MaxLines)
+            // 单张的 id + lines 是一个来源；sources 是多张（GenSources），走同一条路径。
+            GenSource[] sources = GenSources.Of(ctx.Item, sourceId, lines);
+            int total = GenSources.LineCount(sources);
+            if (total < 1 || total > LineCap.MaxLines)
             {
                 throw BridgeException.BadField("lines", LineCap.Between(1));
             }
             CheckKeys(head, true, HeadKeys, false);
             SaleCredit.CheckHeadDate(TextOf(head, "ddate"));
             string soCode;
-            ShipLine[] plan = Plan(ctx.Conn, sourceId, lines, out soCode);
-            return Build(ctx, kind, sourceId, plan, HeadFillOf(null, null, head, soCode, null));
+            ShipLine[] plan = PlanOrders(ctx, sources, out soCode);
+            HeadFill fill = HeadFillOf(null, null, head, soCode, null);
+            fill.Before = LockOrders(ctx.Item, sources, plan);
+            return GenSources.WithIds(ctx.Item, Build(ctx, kind, sources[0].Id, plan, fill));
         }
 
         public static ApiResult Invoice(WorkContext ctx, VoucherKind kind, int sourceId, Dictionary<string, object> head, object[] lines)
@@ -108,7 +113,12 @@ namespace U8Co
             try
             {
                 // 核对字段：收货地址须属于订单客户，列存在、类型长度按列目录；保存后回读（SalePins）。
-                fill.Pins = red != null ? null : SalePins.ForDispatch(ctx.Conn, LoginDate(ctx), sourceId, fill.Head, PinLines(plan));
+                fill.Pins = red != null ? null : SalePins.ForDispatch(ctx.Conn, LoginDate(ctx), sourceId, fill.Head, SoPinLines(ctx.Item, plan),
+                    MultiSource(ctx.Item));
+                if (fill.Pins != null)
+                {
+                    fill.Pins.BeforeSave = fill.Before;
+                }
                 srcHead = LoadRef(ctx.Conn, RefHead, sourceId, "参照视图没有该销售订单");
                 SaSession.OpenSa(ctx.Conn, ctx.Session.Login, SaSession.SaVt(kind), out sys, out co);
                 string card = kind.SaCard == null || kind.SaCard.Length == 0 ? "01" : kind.SaCard;
@@ -185,7 +195,19 @@ namespace U8Co
             fill.Sign = head.Red == null ? 1m : -1m;
             for (int i = 0; i < plan.Length; i++)
             {
-                FillLine(ctx, doms, fill, plan[i], i);
+                try
+                {
+                    FillLine(ctx, doms, fill, plan[i], i);
+                }
+                catch (BridgeException ex)
+                {
+                    // 请求用 sources 时 field 补上 sources.<i>.lines.<j>；单张来源的错误原样抛出。
+                    if (MultiSource(ctx.Item))
+                    {
+                        GenSources.AtRow(ctx.Item, ex, i);
+                    }
+                    throw;
+                }
             }
         }
 
@@ -205,7 +227,7 @@ namespace U8Co
                 {
                     orderNo = line.OrderRow;
                 }
-                string code = fill.SoCode;
+                string code = string.IsNullOrEmpty(line.SoCode) ? fill.SoCode : line.SoCode;
                 if (code.Length == 0)
                 {
                     code = DomRows.Get(srcRows[0], "csocode").Trim();
@@ -216,7 +238,8 @@ namespace U8Co
                     : SaleParityProfile.SkipCsvFor(ctx, SaleParityProfile.RouteDispatchFromOrder, false, BodySkip));
                 ScaleSigned(doms[1], dst, fill.Sign, line.Qty);
                 SaleTaxFlag.Keep(ctx, doms[1], dst);
-                string msg = SaleCalc.Check(fill.Co, doms[0], doms[1], dst, "iquantity", false);
+                // 请求用 sources 时 U8 拒绝重算就 409，不带着按比例缩放的金额去保存；单张的 id + lines 照旧只记审计。
+                string msg = SaleCalc.Check(fill.Co, doms[0], doms[1], dst, "iquantity", MultiSource(ctx.Item));
                 if (msg.Length > 0)
                 {
                     CoRows.Note(ctx.Item, "BodyCheck " + msg);
@@ -283,23 +306,10 @@ namespace U8Co
             }
         }
 
-        static ShipLine[] Plan(object conn, int sourceId, object[] lines, out string soCode)
+        // 来源订单已审核、未关闭；返回订单号。sql 是 HeadSql 或加锁的 HeadLockSql。
+        static string OpenOrder(object conn, string sql, int sourceId)
         {
-            soCode = OpenOrder(conn, sourceId);
-            Dictionary<int, Dictionary<string, object>> body = IndexLines(conn, sourceId);
-            ShipLine[] plan = new ShipLine[lines.Length];
-            Dictionary<int, bool> seen = new Dictionary<int, bool>();
-            for (int i = 0; i < lines.Length; i++)
-            {
-                plan[i] = ReadLine(lines[i], body, seen);
-            }
-            return plan;
-        }
-
-        // 来源订单已审核、未关闭；返回订单号。
-        static string OpenOrder(object conn, int sourceId)
-        {
-            Dictionary<string, object> order = Rows.One(conn, HeadSql, new object[] { sourceId });
+            Dictionary<string, object> order = Rows.One(conn, sql, new object[] { sourceId });
             if (order == null)
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
@@ -334,16 +344,9 @@ namespace U8Co
                 throw BridgeException.BadField("lines.source_line_id", "明细行重复");
             }
             seen[lineId] = true;
-            if (CoRows.Col(src, "cSCloser").Length > 0)
-            {
-                throw new BridgeException(409, "state_mismatch", "单据已关闭");
-            }
+            RefuseClosedLine(src);
             decimal qty = QtyOf(RawKey(map, "quantity"));
-            decimal left = Remain(src, "iFHQuantity");
-            if (StockUnits.QtyOver(qty, left))
-            {
-                throw new BridgeException(409, "state_mismatch", "超过可生单数量");
-            }
+            RefuseOverLeft(src, qty);
             ShipLine line = new ShipLine();
             line.LineId = lineId;
             line.Qty = qty;

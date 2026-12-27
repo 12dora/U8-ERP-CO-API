@@ -108,6 +108,24 @@ def test_old_bridge_beyond_top_withholds_the_consolidation() -> None:
     assert any("并入「其他」" in item and "升级桥" in item for item in data["warnings"])
 
 
+def test_indexed_ic_customer_rejection_beyond_top_names_entry_not_old_bridge() -> None:
+    from u8co_api.errors import bad_request
+
+    fake = _beyond_top()
+    orig = fake.call
+
+    def fail_indexed(path: str, payload: dict) -> dict:
+        if path == _B_SALES and "ic_customers" in payload:
+            raise bad_request("ic_customers.0 不能为空", "bad_request", field="ic_customers.0")
+        return orig(path, payload)
+
+    fake.call = fail_indexed  # type: ignore[method-assign]
+    data = _mgmt_client(fake, ic_map=_map(_SALES_RULE)).post(_PNL, json=_pnl(("801", "802"))).json()
+    assert data["consolidated"] is None and data["complete"] is False
+    assert any("并入「其他」" in item and "ic_customers.0" in item for item in data["warnings"])
+    assert not any("升级桥" in item for item in data["warnings"])
+
+
 def test_zero_others_keep_the_consolidation() -> None:
     fake = MgmtFake()
     fake.sales["802"] = [{"period": 1, "customer_code": "C900001", "revenue": 300, "cogs": 200}]

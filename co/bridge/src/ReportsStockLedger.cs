@@ -36,7 +36,7 @@ namespace U8Co
             Dictionary<string, object> inv = Rows.One(ctx.Conn, InvSql, new object[] { s.Inv });
             if (inv == null)
             {
-                throw new BridgeException(404, "not_found", "存货不存在");
+                throw Reasons.ArchiveNotFound("存货不存在");
             }
             // 数据权限：存货不放行 403；仓库不放行的行不列、也不计入期初和结存。
             PermHook.Code(ctx, PermObj.Inventory, s.Inv);

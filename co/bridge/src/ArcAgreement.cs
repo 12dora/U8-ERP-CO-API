@@ -110,7 +110,7 @@ namespace U8Co
             }
             if (!found)
             {
-                throw new BridgeException(404, "not_found", "档案不存在");
+                throw Reasons.ArchiveNotFound();
             }
             if (req.Op == "update")
             {

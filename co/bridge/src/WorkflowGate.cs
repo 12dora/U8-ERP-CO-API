@@ -120,25 +120,25 @@ namespace U8Co
             return new BridgeException(409, "workflow_enabled", "单据已启用审批流，本期不支持");
         }
 
+        internal static BridgeException TableUnavailable()
+        {
+            return new BridgeException(409, "workflow_unknown", "审批流表不可用");
+        }
+
         static RowProbe ProbeOf(object conn)
         {
-            return delegate(string sql, string table) { return Rows.One(conn, sql, new object[] { table }) != null; };
+            return delegate(string sql, string table)
+            {
+                return SqlNativeError.Guard(conn, delegate
+                {
+                    return Rows.One(conn, sql, new object[] { table }) != null;
+                }, SqlNativeError.IsMissingObject, TableUnavailable);
+            };
         }
 
         static bool Exists(RowProbe probe, string sql, string table)
         {
-            try
-            {
-                return probe(sql, table);
-            }
-            catch (Exception ex)
-            {
-                if (CoRows.MissingTable(ex))
-                {
-                    throw new BridgeException(409, "workflow_unknown", "审批流表不可用");
-                }
-                throw;
-            }
+            return probe(sql, table);
         }
     }
 }

@@ -25,6 +25,11 @@ namespace U8Co
             return Math.Min(configured, WaitMs.Length);
         }
 
+        public static BridgeException StateError()
+        {
+            return new BridgeException(422, "login_failed", StateMessage).WithRetryable();
+        }
+
         public static bool Transient(BridgeException ex)
         {
             if (ex == null)
@@ -35,7 +40,7 @@ namespace U8Co
             {
                 return true;
             }
-            return ex.Code == "login_failed" && ex.Message == StateMessage;
+            return ex.Code == "login_failed" && ex.Retryable;
         }
 
         // 从 startTicks 起已用的时间，加上第 attempt 次重试前的等待和上一次登录的用时，是否仍在 BudgetMs 之内。

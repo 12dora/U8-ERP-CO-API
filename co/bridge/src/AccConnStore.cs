@@ -106,7 +106,9 @@ namespace U8Co
             {
                 return ToSqlClient(own, null);
             }
-            throw new BridgeException(503, "unavailable", "该账套尚无可用数据库连接，请先登录该账套或配置 sql.json");
+            throw Reasons.WithReason(
+                new BridgeException(503, "unavailable", "该账套尚无可用数据库连接，请先登录该账套或配置 sql.json"),
+                Reasons.NoConnection);
         }
 
         internal static List<string> AllCached()

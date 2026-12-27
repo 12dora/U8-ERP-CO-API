@@ -5,7 +5,7 @@ using System.Globalization;
 namespace U8Co
 {
     // 期初结存 EAI 导入之前的查库校验（StockOpeningAdd 调用，全部在 DryRun.Stop 之前）：数量小数位（AA 的 iStrsQuanDecDgt，
-    // 同生产订单 MoCreateSql）、存货存在与批次管理、仓库存在与货位管理（货位核对复用 StockPurInPos.CheckCreate）。
+    // 同生产订单 MoCreateSql）、存货存在与批次管理、仓库存在与货位管理（货位核对复用 StockPurInPos）。
     // 一律 400 带 field，免得 U8 只导入一部分行。
     internal static class StockOpeningCheck
     {
@@ -176,8 +176,12 @@ namespace U8Co
         // 仓库存在；货位管理的仓库必须填末级货位，未启用的不能填（StockPurInPos 的规则和用语），错误补上 field。
         static void CheckPosition(object conn, OpeningEntry e, string at)
         {
-            Dictionary<string, object> head = new Dictionary<string, object>();
-            head["cwhcode"] = e.Wh;
+            string wh = (e.Wh ?? "").Trim();
+            if (wh.Length == 0)
+            {
+                return;
+            }
+            bool managed = CheckWh(conn, wh, at);
             Dictionary<string, object> line = new Dictionary<string, object>();
             string pos;
             if (e.Tags.TryGetValue("cposition", out pos))
@@ -186,16 +190,33 @@ namespace U8Co
             }
             try
             {
-                StockPurInPos.CheckCreate(conn, head, new object[] { line });
+                StockPurInPos.CheckLine(conn, wh, managed, line, true);
             }
             catch (BridgeException ex)
             {
-                if (ex.Status == 400 && string.IsNullOrEmpty(ex.Field))
-                {
-                    ex.WithField(FieldPath.Join(at, ex.Message.StartsWith("仓库不存在", StringComparison.Ordinal) ? "cwhcode" : "cposition"));
-                }
-                throw;
+                throw AtField(ex, at, "cposition");
             }
+        }
+
+        static bool CheckWh(object conn, string wh, string at)
+        {
+            try
+            {
+                return StockPurInPos.WhPos(conn, wh);
+            }
+            catch (BridgeException ex)
+            {
+                throw AtField(ex, at, "cwhcode");
+            }
+        }
+
+        static BridgeException AtField(BridgeException ex, string at, string field)
+        {
+            if (ex.Status == 400 && string.IsNullOrEmpty(ex.Field))
+            {
+                ex.WithField(FieldPath.Join(at, field));
+            }
+            return ex;
         }
     }
 }

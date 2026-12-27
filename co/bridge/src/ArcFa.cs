@@ -89,7 +89,7 @@ namespace U8Co
             List<Dictionary<string, object>> rows = Rows.Query(ctx.Conn, sql.ToString(), args.ToArray(), 1);
             if (rows.Count == 0)
             {
-                throw new BridgeException(404, "not_found", "档案不存在");
+                throw Reasons.ArchiveNotFound();
             }
             PermHook.Archive(ctx, req.Code);
             ReportsFaPerm.CheckCard(ctx, req.Code);

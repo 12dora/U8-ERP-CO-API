@@ -15,6 +15,7 @@ namespace U8Co
             CheckFields();
             CheckGate();
             CheckDryInput();
+            CheckLoadError();
             QmRejEditSelfTest.Run();
         }
 
@@ -82,6 +83,28 @@ namespace U8Co
             Dictionary<string, object> input = new Dictionary<string, object>();
             QmRejGen.AddSource(job, perm, input, rows.GetRange(0, 1), rows.GetRange(1, 1));
             return input;
+        }
+
+        // QmRejCo.Load 按表头行是否存在判定 404/409，不依赖 U8 文本语言。
+        static void CheckLoadError()
+        {
+            True("load sql rej", QmRejCo.HeadExistsSql(QmRejSpec.HeadTable).Contains("QMREJECTVOUCHER"));
+            True("load sql chk", QmRejCo.HeadExistsSql(QmSpec.Find("qm_incoming_check").HeadTable).Contains("QMCHECKVOUCHER"));
+            True("load sql ins", QmRejCo.HeadExistsSql(QmSpec.Find("qm_incoming_inspect").HeadTable).Contains("QMINSPECTVOUCHER"));
+            True("load ok", QmRejCo.LoadError(new QmOutcome(), false) == null);
+            QmOutcome enMissing = new QmOutcome();
+            enMissing.Error = "Voucher does not exist";
+            BridgeException notFound = QmRejCo.LoadError(enMissing, false) as BridgeException;
+            True("load 404 other lang", notFound != null && notFound.Status == 404
+                && notFound.Code == "not_found" && notFound.Message == "Voucher does not exist");
+            QmOutcome zhPerm = new QmOutcome();
+            zhPerm.Error = "指定单据不存在或没有该单据数据权限！";
+            BridgeException refused = QmRejCo.LoadError(zhPerm, true) as BridgeException;
+            True("load 409 when row exists", refused != null && refused.Status == 409
+                && refused.Code == "u8_rejected" && refused.Message == zhPerm.Error);
+            QmOutcome lost = new QmOutcome();
+            lost.Lost = new InvalidOperationException("com");
+            True("load lost", object.ReferenceEquals(QmRejCo.LoadError(lost, false), lost.Lost));
         }
 
         // 受审批流控制的检验单须审批完成；数据权限的仓库是检验单表头的和合并明细的（非空且不同时）。

@@ -50,7 +50,7 @@ namespace U8Co
             Dictionary<string, object> row = Rows.One(ctx.Conn, ArcSalespersonSql.CurrentSql, new object[] { ask.Code });
             if (row == null)
             {
-                throw new BridgeException(404, "not_found", "档案不存在");
+                throw Reasons.ArchiveNotFound();
             }
             bool current = ArcCustomerRow.Cell(row, "flag") == "1";
             CheckExpect(ask, current);

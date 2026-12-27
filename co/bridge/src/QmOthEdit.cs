@@ -17,7 +17,7 @@ namespace U8Co
             QmOutcome outcome;
             using (QmRejCo co = spec.Open(ctx))
             {
-                outcome = QmVoEdit.Save(ctx, co, id, job.Component,
+                outcome = QmVoEdit.Save(ctx, co, QmVoTarget.Of(spec.HeadTable, id, job.Component),
                     delegate(object h, object b) { QmEditDom.Apply(job, h, b, true); },
                     delegate(object h, object b) { QmEdit.DryInput(job, new object[] { h, b }); });
             }

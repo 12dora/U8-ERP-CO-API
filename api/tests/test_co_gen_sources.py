@@ -77,8 +77,28 @@ def test_purchase_order_from_requisitions() -> None:
 
 
 def test_undeclared_target_is_refused() -> None:
-    with pytest.raises(ValueError, match="type=dispatch 不支持多来源生单"):
-        check_gen_sources("dispatch", "sale_order", (None, None), _sources(1), _no_row)
+    with pytest.raises(ValueError, match="type=sale_order 不支持多来源生单"):
+        check_gen_sources("sale_order", "sale_quote", (None, None), _sources(1), _no_row)
+
+
+def test_dispatch_from_orders() -> None:
+    ask = ("dispatch", "sale_order")
+    check_gen_sources(*ask, (None, None, {"cAddCode": "01"}), _sources(1, 2), check_gen_row)
+    assert not allows_negative(*ask, multi=True)
+    with pytest.raises(ValueError, match="sources 只用于参照销售订单生成发货单"):
+        check_gen_sources("dispatch", "sale_invoice", (None, None, None), _sources(1), _no_row)
+    bad = [
+        ({"source_line_id": 2, "quantity": -1}, "sources.1.lines.0.quantity"),
+        ({"source_line_id": 1, "quantity": 1}, "sources.1.lines.0"),
+        ({"source_line_id": 2, "quantity": 1, "cbdefine1": True}, "sources.1.lines.0.cbdefine1"),
+    ]
+    for row, field in bad:
+        with pytest.raises(FieldValueError) as caught:
+            check_gen_sources(*ask, (None, None, None), [*_sources(1), CoGenSource(id=2, lines=[row])], check_gen_row)
+        assert caught.value.field.startswith(field)
+    with pytest.raises(FieldValueError) as caught:
+        check_gen_sources(*ask, (None, None, {"caddcode": 1}), _sources(1, 2), check_gen_row)
+    assert caught.value.field == "head.caddcode"
 
 
 def test_declared_target_works(monkeypatch: pytest.MonkeyPatch) -> None:

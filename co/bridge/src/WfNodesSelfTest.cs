@@ -50,6 +50,9 @@ namespace U8Co
             Expect("refused disagree plugin", plugged.Status == 409 && plugged.Code == "u8_rejected"
                 && plugged.Message == "更新审核标志失败！" && plugged.Hint == WfProxy.PluginDisagreeHint);
             Expect("refused disagree other", string.IsNullOrEmpty(WfProxy.Refused("disagree", "没有权限").Hint));
+            BridgeException otherLang = WfProxy.Refused("disagree", "Failed to update audit flag");
+            Expect("refused other lang keeps status", otherLang.Status == 409 && otherLang.Code == "u8_rejected"
+                && otherLang.Message == "Failed to update audit flag" && string.IsNullOrEmpty(otherLang.Hint));
             Expect("refused text one line", WfProxy.Lines("甲！&#xD;&#xA;甲！\r\n 乙 &#xA;") == "甲！；乙");
             Expect("refused approve same text", string.IsNullOrEmpty(WfProxy.Refused("approve", "更新审核标志失败！").Hint));
         }

@@ -52,7 +52,7 @@ namespace U8Co
             Dictionary<string, object> row = Rows.One(conn, PersonSql, new object[] { ask.Person });
             if (row == null)
             {
-                throw new BridgeException(404, "not_found", "人员不存在");
+                throw Reasons.ArchiveNotFound("人员不存在");
             }
             string dept = ArcCustomerRow.Cell(row, "dept");
             if (dept.Length > 0 && !PermCheck.Allow(perm, PermObj.Department, dept))
@@ -69,7 +69,7 @@ namespace U8Co
             Dictionary<string, object> user = Rows.One(conn, OperatorSql, new object[] { ask.Operator });
             if (user == null)
             {
-                throw new BridgeException(404, "not_found", "操作员不存在：" + ask.Operator);
+                throw Reasons.ArchiveNotFound("操作员不存在：" + ask.Operator);
             }
             ask.Operator = ArcCustomerRow.Cell(user, "code");
             if (ArcCustomerRow.Cell(user, "state") != "0")

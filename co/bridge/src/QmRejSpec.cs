@@ -10,6 +10,8 @@ namespace U8Co
     // QM02010303 / 04 / 05 / 07；产品不良品处理单 QM_QM020203_Doc 是 QM02020303 / 04 / 05 / 07。
     internal sealed class QmRejSpec
     {
+        public const string HeadTable = "QMREJECTVOUCHER";
+
         public string Kind;
         public string VouchType;
         public string ProgId;
