@@ -6,7 +6,7 @@ using System.Web.Script.Serialization;
 namespace U8Co
 {
     // 经 U8 应用服务保存的一张总账凭证（gl/vouchers/create、update、copy；GlSaveSvc）：键（No 为 0 表示自动编号，U8 保存时取号）、
-    // 类别序号 isignseq、草稿、[制单日期, 制单人]、修改时从原凭证带过来的字段（新增为 null）和原凭证的外部业务号。
+    // 类别序号 isignseq、草稿、[制单日期, 制单人]、修改时从原凭证带过来的字段（新增为 null）和外部业务号。
     internal sealed class GlSaveAsk
     {
         public GlKey Key;
@@ -18,7 +18,7 @@ namespace U8Co
         public string OutNo = "";
         // 每条分录对应科目的受控系统（code.cother，与 Draft.Lines 同长；修改 AR / AP 凭证时给新增或换科目的行定受控标志）。
         public List<string> Roles;
-        // 保存前凭证号已知（修改、手工编号的新增）：回读按键找；否则（自动编号的新增）按内容在本期本类别里找。
+        // 保存前凭证号已知（修改、手工编号的新增）：回应里的凭证号须与它相同。
         public bool Known;
 
         public bool Update
@@ -92,7 +92,9 @@ namespace U8Co
             Put(h, "ctext2", ask.Carry == null ? "" : ask.Carry.Memo2);
             Put(h, "coutsign", ask.Carry == null ? "" : ask.Carry.OutSign);
             ArapHead(h, ask);
-            Put(h, "coutno_id", OutNoOf(ask));
+            // 修改时是原凭证的外部业务号，保留原号（不送则 U8 写 NULL；所有者 11-29 定，同 U8 客户端修改凭证）；
+            // 新增时是桥发送前取的号（GlSaveSvc.NewOutNo），保存后按它回读。
+            Put(h, "coutno_id", ask.OutNo);
             return h;
         }
 
@@ -116,13 +118,6 @@ namespace U8Co
             h["ioutperiod"] = ask.Key.Period;
             h["bvouchAddordele"] = true;
             h["bvouchmoneyhold"] = true;
-        }
-
-        // 修改时送原凭证的外部业务号，保留原号（不送则 U8 写 NULL；EAI 修改每次换新号）。新增不送，U8 自己取号。
-        // 沿用原号（所有者 11-29 定，同 U8 客户端修改凭证）。
-        internal static string OutNoOf(GlSaveAsk ask)
-        {
-            return ask.Update ? (ask.OutNo ?? "") : "";
         }
 
         // old：原凭证同一分录号上的 [原始单据类型, 原始单据号, 业务员]（→ coutbillsign / coutid / cname）；

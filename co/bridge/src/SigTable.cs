@@ -111,6 +111,7 @@ namespace U8Co
                 Need("ado", All, "ADODB.Command", "", "create 0"),
                 Need("ado", All, "ADODB.Recordset", "", "create 0"),
                 Need("msxml", All, "MSXML2.DOMDocument", "", "create 0"),
+                Need("login", All, Login, "ClearError", "call 0"),
                 Need("login", All, Login, "Login", "call 8"),
                 Need("login", All, Login, "ShutDown", "call 0"),
                 Need("login", All, Login, "LogState", "get 0"),

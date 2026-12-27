@@ -114,15 +114,14 @@ namespace U8Co
             Is("update", h, new object[] { "_status", "Update", "id", "202611-3-5", "ino_id", 5, "ctext1", "备注一",
                 "coutsign", "期间损益", "coutno_id", "GL0000000000001" });
             Lacks("update", h, "ctext2");
-            Expect("update out no", GlSaveDto.OutNoOf(ask) == "GL0000000000001");
             Dictionary<string, object> d1 = At(h, "details", 0);
             Is("update line 1", d1, new object[] { "_status", "Update" });
             Lacks("update line 1", d1, "cname", "coutid", "coutbillsign");
             Is("update line 2", At(h, "details", 1), new object[] { "_status", "Update", "coutbillsign", "R0", "coutid", "0000000001",
                 "cname", "P01" });
             GlSaveAsk create = Ask(5, Draft(), null);
-            create.OutNo = "GL0000000000001";
-            Expect("create keeps no out no", GlSaveDto.OutNoOf(create) == "");
+            create.OutNo = "GL0000000000002";
+            Is("create out no", Parse(create), new object[] { "_status", "Insert", "coutno_id", "GL0000000000002" });
             // 第二条备注有值、原凭证没有外部业务号：送 ctext2，不送 ctext1、coutno_id、coutsign。
             GlCarry other = new GlCarry();
             other.Memo2 = "备注二";

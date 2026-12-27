@@ -132,7 +132,7 @@ namespace U8Co
             Expect("ours old voucher", !GlSaveCheck.Ours(ask, rows, StartOf(Since, 102), null));
             rows[1]["id"] = "";
             Expect("ours no id", !GlSaveCheck.Ours(ask, rows, St(), null));
-            Verdict("copy second rejected", Reply(500, "WebApiException:科目出现赤字"), Facts(0, false, false, false), false, 409, "u8_rejected");
+            Verdict("copy second rejected", Reply(500, "WebApiException:科目出现赤字"), Facts(false, false, false, false), false, 409, "u8_rejected");
         }
 
         // 红字分录（借方、贷方负数）同 DTO 的方向和舍入。
@@ -159,13 +159,21 @@ namespace U8Co
             Expect("code none", !GlSaveCheck.HasCode(new List<Dictionary<string, object>>()));
         }
 
-        static GlSaveFacts Facts(int ours, bool code, bool rows, bool changed)
+        static GlSaveFacts Facts(bool ours, bool code, bool rows, bool changed)
         {
             GlSaveFacts f = new GlSaveFacts();
             f.Ours = ours;
             f.OursCode = code;
             f.KeyRows = rows;
             f.KeyChanged = changed;
+            return f;
+        }
+
+        // 新增：库里有几张带本次外部业务号的凭证，内容都没有认定为本次写的。
+        static GlSaveFacts Sent(int count)
+        {
+            GlSaveFacts f = new GlSaveFacts();
+            f.Sent = count;
             return f;
         }
 
@@ -181,43 +189,50 @@ namespace U8Co
         static void CheckMatrix()
         {
             // 明确拒绝 + 同号的别人凭证（不是本次写的）→ 409，不报成功。
-            Verdict("reject same no", Reply(500, "\"WebApiException:该凭证号已存在\""), Facts(0, false, true, false), false, 409, "u8_rejected");
-            Expect("reject text", GlSaveCheck.Verdict(Key(), Reply(500, "WebApiException:日期不能滞后系统日期"), Facts(0, false, false, false),
+            Verdict("reject same no", Reply(500, "\"WebApiException:该凭证号已存在\""), Facts(false, false, true, false), false, 409, "u8_rejected");
+            Expect("reject text", GlSaveCheck.Verdict(Key(), Reply(500, "WebApiException:日期不能滞后系统日期"), Facts(false, false, false, false),
                 false).Message == "日期不能滞后系统日期");
-            Expect("timeout ours", GlSaveCheck.Verdict(Key(), Reply(0, ""), Facts(1, true, true, false), false) == null);
-            Expect("200 id ours", GlSaveCheck.Verdict(Key(), Reply(200, "{}"), Valid(Facts(1, true, true, false)), false) == null);
-            Verdict("timeout not ours", Reply(0, ""), Facts(0, false, true, false), false, 504, "outcome_unknown");
-            Verdict("500 nothing", Reply(500, "boom"), Facts(0, false, false, false), false, 504, "outcome_unknown");
-            Verdict("200 no id", Reply(200, "{}"), Facts(0, false, false, false), false, 504, "outcome_unknown");
-            Verdict("clue", Reply(500, "WebApiException:生成凭证线索号失败：x"), Facts(0, false, true, false), false, 504, "outcome_unknown");
-            Verdict("two ours", Reply(0, ""), Facts(2, true, false, false), false, 504, "outcome_unknown");
-            Verdict("ours no code", Reply(0, ""), Facts(1, false, true, false), false, 504, "outcome_unknown");
-            Verdict("id not ours", Reply(200, "{}"), Valid(Facts(0, false, true, false)), false, 504, "outcome_unknown");
-            Verdict("token", Reply(200, "\"token失效\""), Facts(0, false, true, false), false, 502, "u8_service_error");
-            Verdict("404", Reply(404, ""), Facts(0, false, false, false), false, 502, "u8_service_error");
-            // 登录失效、404 先于回读结果：即使回读到了看似本次的凭证也是 502。
-            Verdict("token before ours", Reply(200, "token失效"), Facts(1, true, true, false), false, 502, "u8_service_error");
-            Verdict("404 before ours", Reply(404, ""), Facts(2, true, true, false), false, 502, "u8_service_error");
-            // U8 明确报错（不含线索号）却回读到本次的凭证：不报成功，504。
-            Verdict("reject ours", Reply(500, "WebApiException:x"), Facts(1, true, true, false), false, 504, "outcome_unknown");
-            Verdict("reject ours no code", Reply(500, "WebApiException:x"), Facts(1, false, true, false), false, 504, "outcome_unknown");
-            Expect("saved wording", GlSaveCheck.Verdict(Key(), Reply(0, ""), Facts(1, false, true, false), false).Message
+            Expect("timeout ours", GlSaveCheck.Verdict(Key(), Reply(0, ""), Facts(true, true, true, false), false) == null);
+            Expect("200 id ours", GlSaveCheck.Verdict(Key(), Reply(200, "{}"), Valid(Facts(true, true, true, false)), false) == null);
+            Verdict("timeout not ours", Reply(0, ""), Facts(false, false, true, false), false, 504, "outcome_unknown");
+            Verdict("500 nothing", Reply(500, "boom"), Facts(false, false, false, false), false, 504, "outcome_unknown");
+            Verdict("200 no id", Reply(200, "{}"), Facts(false, false, false, false), false, 504, "outcome_unknown");
+            // 外部业务号已在库里就是已经保存：U8 之后报错、或内容对不上，都不能报「未保存」（否则调用方会重复提交）。
+            Verdict("sent then clue error", Reply(500, "WebApiException:生成凭证线索号失败：x"), Sent(1), false, 504, "outcome_unknown");
+            Verdict("sent then any error", Reply(500, "WebApiException:x"), Sent(1), false, 504, "outcome_unknown");
+            Verdict("sent timeout", Reply(0, ""), Sent(1), false, 504, "outcome_unknown");
+            Expect("sent wording", GlSaveCheck.Verdict(Key(), Reply(0, ""), Sent(1), false).Message
                 .IndexOf("凭证已保存", StringComparison.Ordinal) == 0);
-            Expect("unknown wording", GlSaveCheck.Verdict(Key(), Reply(0, ""), Facts(0, false, false, false), false).Message
+            Verdict("sent twice", Reply(0, ""), Sent(2), false, 504, "outcome_unknown");
+            Expect("sent twice wording", GlSaveCheck.Verdict(Key(), Reply(0, ""), Sent(2), false).Message
+                .IndexOf("凭证可能已保存", StringComparison.Ordinal) == 0);
+            Verdict("ours no code", Reply(0, ""), Facts(true, false, true, false), false, 504, "outcome_unknown");
+            Verdict("id not ours", Reply(200, "{}"), Valid(Facts(false, false, true, false)), false, 504, "outcome_unknown");
+            Verdict("token", Reply(200, "\"token失效\""), Facts(false, false, true, false), false, 502, "u8_service_error");
+            Verdict("404", Reply(404, ""), Facts(false, false, false, false), false, 502, "u8_service_error");
+            // 登录失效、404 先于回读结果：即使回读到了看似本次的凭证也是 502。
+            Verdict("token before ours", Reply(200, "token失效"), Facts(true, true, true, false), false, 502, "u8_service_error");
+            Verdict("404 before ours", Reply(404, ""), Facts(true, true, true, false), false, 502, "u8_service_error");
+            // U8 明确报错（不含线索号）却回读到本次的凭证：不报成功，504。
+            Verdict("reject ours", Reply(500, "WebApiException:x"), Facts(true, true, true, false), false, 504, "outcome_unknown");
+            Verdict("reject ours no code", Reply(500, "WebApiException:x"), Facts(true, false, true, false), false, 504, "outcome_unknown");
+            Expect("saved wording", GlSaveCheck.Verdict(Key(), Reply(0, ""), Facts(true, false, true, false), false).Message
+                .IndexOf("凭证已保存", StringComparison.Ordinal) == 0);
+            Expect("unknown wording", GlSaveCheck.Verdict(Key(), Reply(0, ""), Facts(false, false, false, false), false).Message
                 .IndexOf("请先查询再决定是否重试", StringComparison.Ordinal) > 0);
         }
 
         static void CheckUpdateMatrix()
         {
-            Verdict("update 500 unchanged", Reply(500, "boom"), Facts(0, false, true, false), true, 502, "u8_service_error");
-            Verdict("update 500 changed", Reply(500, "boom"), Facts(0, false, true, true), true, 504, "outcome_unknown");
-            Verdict("update 500 gone", Reply(500, "boom"), Facts(0, false, false, false), true, 504, "outcome_unknown");
-            Verdict("update not found", Reply(500, "WebApiException:未找到原凭证"), Facts(0, false, false, false), true, 409, "u8_rejected");
-            Verdict("update reject changed", Reply(500, "WebApiException:x"), Facts(0, false, true, true), true, 504, "outcome_unknown");
-            Verdict("update reject", Reply(500, "WebApiException:x"), Facts(0, false, true, false), true, 409, "u8_rejected");
-            Verdict("update timeout unchanged", Reply(0, ""), Facts(0, false, true, false), true, 504, "outcome_unknown");
-            Verdict("update token", Reply(200, "token失效"), Facts(0, false, true, true), true, 502, "u8_service_error");
-            Expect("update ours", GlSaveCheck.Verdict(Key(), Reply(0, ""), Facts(1, true, true, true), true) == null);
+            Verdict("update 500 unchanged", Reply(500, "boom"), Facts(false, false, true, false), true, 502, "u8_service_error");
+            Verdict("update 500 changed", Reply(500, "boom"), Facts(false, false, true, true), true, 504, "outcome_unknown");
+            Verdict("update 500 gone", Reply(500, "boom"), Facts(false, false, false, false), true, 504, "outcome_unknown");
+            Verdict("update reject gone", Reply(500, "WebApiException:x"), Facts(false, false, false, false), true, 504, "outcome_unknown");
+            Verdict("update reject changed", Reply(500, "WebApiException:x"), Facts(false, false, true, true), true, 504, "outcome_unknown");
+            Verdict("update reject", Reply(500, "WebApiException:x"), Facts(false, false, true, false), true, 409, "u8_rejected");
+            Verdict("update timeout unchanged", Reply(0, ""), Facts(false, false, true, false), true, 504, "outcome_unknown");
+            Verdict("update token", Reply(200, "token失效"), Facts(false, false, true, true), true, 502, "u8_service_error");
+            Expect("update ours", GlSaveCheck.Verdict(Key(), Reply(0, ""), Facts(true, true, true, true), true) == null);
         }
 
         static void CheckIdNo()
@@ -235,11 +250,7 @@ namespace U8Co
             Expect("line sql", GlSaveSvc.LineSql.IndexOf("tvouchtime", StringComparison.Ordinal) > 0);
             Expect("line sql code", GlSaveSvc.LineSql.IndexOf("cpzchcode", StringComparison.Ordinal) > 0);
             Expect("line sql id", GlSaveSvc.LineSql.IndexOf("CONVERT(varchar(20), i_id) id", StringComparison.Ordinal) > 0);
-            Expect("cand sql", GlSaveSvc.CandidateSql.IndexOf("cbill=?", StringComparison.Ordinal) > 0);
-            Expect("cand sql id", GlSaveSvc.CandidateSql.IndexOf("i_id > ?", StringComparison.Ordinal) > 0);
-            Expect("cand sql order", GlSaveSvc.CandidateSql.EndsWith(" ORDER BY ino_id DESC", StringComparison.Ordinal));
-            Expect("cand sql tolerance", GlSaveSvc.CandidateSql.IndexOf("DATEADD(second, -" + GlSaveCheck.ToleranceSeconds.ToString(
-                System.Globalization.CultureInfo.InvariantCulture) + ",", StringComparison.Ordinal) > 0);
+            Expect("out no sql", GlSaveSvc.OutNoSql.IndexOf("coutno_id=? AND i_id > CONVERT(bigint, ?)", StringComparison.Ordinal) > 0);
             GlSaveAsk big = Ask(null);
             Expect("limit small", GlSaveSvc.Limit(big) == 1000);
             for (int i = 0; i < 1500; i++)

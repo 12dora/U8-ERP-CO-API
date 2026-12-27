@@ -9,11 +9,13 @@ namespace U8Co
     {
         // U8 回应里有合法的凭证号（200 {"id"}，与年度期间、类别相符；键已知时与请求的号相同）。
         public bool IdValid;
-        // 回读到的、能证明是本次请求写的凭证张数（0、1 或多张）。
-        public int Ours;
-        // 那一张的每行都有凭证线索号 cpzchcode。
+        // 回读到了能证明是本次请求写的凭证（内容也相符）。
+        public bool Ours;
+        // 新增时：带本次外部业务号的新凭证张数（0、1，2 表示重号）。不为 0 就是已经保存了，不论内容是否相符。
+        public int Sent;
+        // Ours 那一张的每行都有凭证线索号 cpzchcode。
         public bool OursCode;
-        // 键已知时：该键下有行。
+        // 修改时：该键下有行。
         public bool KeyRows;
         // 修改时：该键下的第 1 行已不是保存前读到的那一行（被替换过）。
         public bool KeyChanged;
@@ -31,7 +33,7 @@ namespace U8Co
     internal static class GlSaveCheck
     {
         // U8 写的 tvouchtime（应用服务所在机器的时钟）与保存前取的数据库时间比较时的容差：两台机器可能有时钟差；
-        // 是否本次请求写的靠 i_id 高水位和分录内容、制单人核对，时间只是辅助。CandidateSql 用同一常量。
+        // 是否本次请求写的靠外部业务号（新增）、i_id 高水位和分录内容、制单人核对，时间只是辅助。
         internal const int ToleranceSeconds = 60;
         const string TimeFormat = "yyyy-MM-dd HH:mm:ss.fff";
 
@@ -156,15 +158,15 @@ namespace U8Co
             {
                 return idle;
             }
-            if (f.Ours == 1)
+            if (f.Ours)
             {
                 return Found(key, reply, f);
             }
-            if (f.Ours > 1)
+            if (f.Sent > 1)
             {
-                return Unknown(key, "回读到多张可能是本次保存的凭证");
+                return Unknown(key, "回读到多张凭证使用本次的外部业务号");
             }
-            if (f.IdValid)
+            if (f.IdValid || f.Sent == 1)
             {
                 return Saved(key, "回读到的凭证与请求不符");
             }
@@ -186,21 +188,16 @@ namespace U8Co
         static BridgeException NotOurs(GlKey key, GlFxReply reply, GlSaveFacts f, bool update)
         {
             string rejected = GlFxHttp.WebApiError(reply.Body);
-            // 线索号是 U8 提交凭证之后才生成的：这时凭证已在库里。
-            if (rejected != null && rejected.IndexOf("线索号", StringComparison.Ordinal) >= 0)
+            // 修改：发送前还在的凭证已被替换或已不在这个号上（别人改的，或 U8 提交之后才报错），不知道 U8 对本次请求做了什么。
+            if (update && (!f.KeyRows || f.KeyChanged))
             {
-                return Unknown(key, "U8 " + rejected);
-            }
-            // 修改：这张凭证已被别人替换过，不知道 U8 对本次请求做了什么。
-            if (update && f.KeyRows && f.KeyChanged)
-            {
-                return Unknown(key, "凭证已被其他人改动");
+                return Unknown(key, "凭证已有改动");
             }
             if (rejected != null)
             {
                 return new BridgeException(409, "u8_rejected", rejected);
             }
-            if (OldIntact(reply, f, update))
+            if (OldIntact(reply, update))
             {
                 return new BridgeException(502, "u8_service_error", "U8 应用服务返回 HTTP " + Int(reply.Status)
                     + "：" + Clip(GlPostTx.FirstLine(reply.Body)) + "，原凭证未改动，未保存");
@@ -209,9 +206,9 @@ namespace U8Co
         }
 
         // 其他 HTTP 错误：只有修改时原凭证原样还在（有行、第 1 行没换），才能说没有保存。
-        static bool OldIntact(GlFxReply reply, GlSaveFacts f, bool update)
+        static bool OldIntact(GlFxReply reply, bool update)
         {
-            return reply.Status != 0 && reply.Status != 200 && update && f.KeyRows && !f.KeyChanged;
+            return reply.Status != 0 && reply.Status != 200 && update;
         }
 
         // 登录失效、404：服务没有执行保存。

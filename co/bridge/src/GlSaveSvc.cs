@@ -25,25 +25,29 @@ namespace U8Co
     // 总账凭证新增、修改经本机 U8 应用服务（U8FAGHttpPool）的 voucher/SaveVoucher，同 U8 客户端：GlSave 的检查都做完之后才到这里，
     // U8 自己写库、补 GL_CashTable.csign、生成凭证线索号 cpzchcode 并提交，所以不包 CoTrans、不补 SQL。
     // 发送前取高水位（数据库时间 since 和 GL_accvouch 最大的 i_id；本次写的行 i_id 都更大，U8 保存时写 tvouchtime）；
-    // 登录失效、404 不回读，直接 502。其余在一条新连接上回读：回应有合法 id 时读那张，键已知（修改、手工编号）时读该键，
-    // 自动编号时在本期本类别里按制单人、i_id 和 tvouchtime 找候选；能证明是本次写的（GlSaveCheck.Ours）才算成功，定性见 GlSaveCheck.Verdict。
+    // 登录失效、404 不回读，直接 502。其余在一条新连接上回读：修改按键读；新增（含复制）发送前先取外部业务号 coutno_id 随凭证送出
+    // （U8 只在它为空时才自己取，同一个过程、同一个计数），回读只按这个号找，不按制单人和分录内容猜；
+    // 能证明是本次写的（GlSaveCheck.Ours）才算成功，定性见 GlSaveCheck.Verdict。
     internal static class GlSaveSvc
     {
         // 发送前要剩下的时间（秒）：一次调用的最短等待 5 秒加回读预留 10 秒，再留余量。不够就不发送。
         internal const int SaveSeconds = 20;
-        internal const string LineSql = "SELECT CONVERT(varchar(20), i_id) id, inid, ISNULL(ccode,'') ccode, md, mc, ISNULL(cdigest,'') cdigest, ISNULL(cbill,'') cbill,"
+        const string LineCols = "CONVERT(varchar(20), i_id) id, inid, ISNULL(ccode,'') ccode, md, mc, ISNULL(cdigest,'') cdigest, ISNULL(cbill,'') cbill,"
             + " ISNULL(cpzchcode,'') code, CONVERT(varchar(23), tvouchtime, 121) t,"
             + " ISNULL(coutsysname,'') outsys, ISNULL(coutno_id,'') outno,"
             + " CONVERT(int, ISNULL(bvalueedit,1)) ve, CONVERT(int, ISNULL(bcodeedit,1)) ce, ISNULL(ccodecontrol,'') cc,"
-            + " CONVERT(varchar(12), i_id) + '/' + ISNULL(CONVERT(varchar(40), RowGuid),'') mark FROM GL_accvouch"
-            + GlState.KeyWhere + " ORDER BY inid";
+            + " CONVERT(varchar(12), i_id) + '/' + ISNULL(CONVERT(varchar(40), RowGuid),'') mark FROM GL_accvouch";
+        internal const string LineSql = "SELECT " + LineCols + GlState.KeyWhere + " ORDER BY inid";
+        // 新增的凭证按外部业务号一次读出全部分录（不先找号再按号读：两次之间凭证号可能被整理）；i_id 高于发送前，
+        // 号即使与旧凭证重复也不会读到旧的。正常只有一张，多张是重号。
+        internal const string OutNoSql = "SELECT ino_id, " + LineCols + " WHERE iyear=? AND iperiod=? AND csign=?"
+            + " AND coutno_id=? AND i_id > CONVERT(bigint, ?) ORDER BY ino_id, inid";
         internal const string ArapAimSql = "SELECT CONVERT(varchar(12), COUNT(*)) FROM {detail} d WHERE d.cPZid=? AND ISNULL(d.ino_id,0)>0"
             + " AND NOT EXISTS (SELECT 1 FROM GL_accvouch g WHERE g.iyear=? AND g.iperiod=? AND g.csign=? AND g.ino_id=?"
             + " AND g.inid=d.ino_id AND g.ccode=d.cCode)";
-        // 容差取 GlSaveCheck.ToleranceSeconds（与 C# 端的时间核对同一个数）；按号倒序，新凭证在前。
-        internal static readonly string CandidateSql = "SELECT DISTINCT TOP 20 ino_id FROM GL_accvouch WHERE iyear=? AND iperiod=? AND csign=?"
-            + " AND cbill=? AND i_id > ? AND tvouchtime >= DATEADD(second, -"
-            + GlSaveCheck.ToleranceSeconds.ToString(CultureInfo.InvariantCulture) + ", CONVERT(datetime, ?, 121)) ORDER BY ino_id DESC";
+        // U8 填制凭证的取号过程（VoucherRule：GetXHNum("PZ", "GL")），自带事务并提交；没有保存成功只留断号，与 U8 一样。
+        const string NumberSql = "SET NOCOUNT ON; DECLARE @n nvarchar(30); "
+            + "EXEC Ap_Proc_CancelNo @cType=?, @cFlag=?, @cID=N'', @iNum=@n OUTPUT; SELECT @n AS no";
         const string StartSql = "SELECT CONVERT(varchar(23), GETDATE(), 121) t, CONVERT(varchar(20), ISNULL(MAX(i_id),0)) id FROM GL_accvouch";
 
         // 新增：手工编号（总账选项 bProofSndSprt）时桥取号（本期该类别最大号 + 1），自动编号时 U8 保存时取号。
@@ -53,7 +57,18 @@ namespace U8Co
             bool manual;
             key.No = GlFxCheck.Number(ctx.Conn, key.Year, key.Period, key.Sign, 0, out manual);
             ask.Known = manual;
+            ask.OutNo = NewOutNo(ctx.Conn);
             return Save(ctx, ask, null);
+        }
+
+        static string NewOutNo(object conn)
+        {
+            string no = (Rows.Scalar(conn, NumberSql, new object[] { "PZ", "GL" }) ?? "").Trim();
+            if (no.Length == 0)
+            {
+                throw new BridgeException(409, "u8_rejected", "U8 未返回外部业务号（Ap_Proc_CancelNo 返回空），未保存");
+            }
+            return no;
         }
 
         // 修改：U8 整张删掉重插（同一凭证号，新的 i_id / RowGuid）。保存前记下第 1 行，回读时用来判断是否已被替换。
@@ -184,7 +199,7 @@ namespace U8Co
             string token = ctx.Session.Token;
             GlFxHttp.CheckToken(token);
             string json = GlSaveDto.Json(ask);
-            CoRows.Note(ctx.Item, "GlSave SaveVoucher " + (ask.Update ? "update " : "create ") + Desc(ask.Key));
+            CoRows.Note(ctx.Item, "GlSave SaveVoucher " + (ask.Update ? "update " : "create ") + Desc(ask.Key) + " " + ask.OutNo);
             int seconds = GlFxSave.Budget(GlFxConfig.Seconds, ctx.Item.DeadlineUtcTicks, DateTime.UtcNow.Ticks);
             GlFxReply reply = GlFxHttp.Post(GlFxConfig.Base + GlFxHttp.SavePath, token, json, seconds);
             reply.Body = GlFxHttp.Scrub(reply.Body, token);
@@ -206,15 +221,11 @@ namespace U8Co
             try
             {
                 fresh = ctx.OpenFresh();
-                if (no > 0 || ask.Known)
+                if (no > 0)
                 {
-                    if (no > 0)
-                    {
-                        ask.Key.No = no;
-                    }
-                    return ByKey(fresh, ask, no > 0, start, before);
+                    ask.Key.No = no;
                 }
-                return ByContent(fresh, ask, start);
+                return ask.Update ? ByKey(fresh, ask, no > 0, start, before) : ByOutNo(fresh, ask, no, start);
             }
             catch (Exception ex)
             {
@@ -237,41 +248,35 @@ namespace U8Co
             f.KeyChanged = before != null && f.KeyRows && Mark(rows) != before;
             if (GlSaveCheck.Ours(ask, rows, start, before))
             {
-                f.Ours = 1;
+                f.Ours = true;
                 f.OursCode = GlSaveCheck.HasCode(rows);
             }
             return f;
         }
 
-        // 自动编号、回应没有凭证号：本期本类别里制单人相同、i_id 高于发送前、tvouchtime 不早于 since 的凭证逐张核对，只认恰好一张。
-        static GlSaveFacts ByContent(object conn, GlSaveAsk ask, GlSaveStart start)
+        // 新增：按本次送出的外部业务号找。no：回应里的凭证号（0 没有），有时须与找到的相同。找到恰好一张时把凭证号填进键。
+        static GlSaveFacts ByOutNo(object conn, GlSaveAsk ask, int no, GlSaveStart start)
         {
             GlKey key = ask.Key;
             GlSaveFacts f = new GlSaveFacts();
-            if (string.IsNullOrEmpty(start.Since))
+            f.IdValid = no > 0;
+            List<Dictionary<string, object>> rows = Rows.Query(conn, OutNoSql, new object[] { key.Year, key.Period, key.Sign, ask.OutNo,
+                start.BeforeId.ToString(CultureInfo.InvariantCulture) }, Limit(ask));
+            if (rows.Count == 0)
             {
                 return f;
             }
-            List<Dictionary<string, object>> cands = Rows.Query(conn, CandidateSql,
-                new object[] { key.Year, key.Period, key.Sign, ask.Maker, (int)start.BeforeId, start.Since }, 20);
-            foreach (Dictionary<string, object> cand in cands)
+            int first = GlSql.Int(rows[0], "ino_id");
+            f.Sent = first == GlSql.Int(rows[rows.Count - 1], "ino_id") ? 1 : 2;
+            if (f.Sent > 1)
             {
-                GlKey one = new GlKey();
-                one.Year = key.Year;
-                one.Period = key.Period;
-                one.Sign = key.Sign;
-                one.No = GlSql.Int(cand, "ino_id");
-                List<Dictionary<string, object>> rows = Rows.Query(conn, LineSql, GlSql.KeyArgs(one), Limit(ask));
-                if (GlSaveCheck.Ours(ask, rows, start, null))
-                {
-                    f.Ours++;
-                    f.OursCode = GlSaveCheck.HasCode(rows);
-                    key.No = one.No;
-                }
+                return f;
             }
-            if (f.Ours > 1)
+            key.No = first;
+            if ((no == 0 || no == first) && GlSaveCheck.Ours(ask, rows, start, null))
             {
-                key.No = 0;
+                f.Ours = true;
+                f.OursCode = GlSaveCheck.HasCode(rows);
             }
             return f;
         }

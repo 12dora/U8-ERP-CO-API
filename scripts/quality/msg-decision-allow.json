@@ -1,5 +1,5 @@
 {
-  "max_count": 23,
+  "max_count": 22,
   "entries": [
     {
       "file": "co/bridge/src/GlFxNet.cs",
@@ -20,11 +20,6 @@
       "file": "co/bridge/src/GlPnlNet.cs",
       "contains": "FirstLine(ex.Message).IndexOf(\"余额为零\"",
       "reason": "U8 BalanceRule 余额为零异常暂无类型化错误号，待实测替换"
-    },
-    {
-      "file": "co/bridge/src/GlSaveCheck.cs",
-      "contains": "rejected.IndexOf(\"线索号\"",
-      "reason": "回读事实无法证明凭证归属，需保留线索号文本兜底避免提交后失败被误判 409 导致重复保存"
     },
     {
       "file": "co/bridge/src/GlSaveCheck.cs",
