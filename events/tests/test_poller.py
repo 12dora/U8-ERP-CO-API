@@ -467,8 +467,24 @@ def test_scan_moved_out_of_type_is_dropped_without_deleted(env) -> None:
     assert lister.loads == [] and _kinds(store) == [(5, "deleted")]
 
 
+def test_scan_row_still_there_is_dropped_without_deleted(env) -> None:
+    path, store, lister, clock = env
+    for i in range(1, 4):
+        lister.put("sale_order", doc(i, i))
+    poller = _poller(path, store, lister, clock, delete_scan_minutes=30)
+    poller.run_once()
+    lister.drop("sale_order", 3)
+    unreadable = U8CoError(404, "not_found", "单据不存在")
+    unreadable.detail = {"reason": "document_unreadable"}
+    lister.load_errors[3] = unreadable
+    clock.advance(31)
+    poller.run_once()
+    assert _kinds(store) == []
+    assert store.all_snapshot_ids("999", "sale_order") == {1, 2}
+
+
 def test_scan_other_load_answers_keep_the_deleted_event(env) -> None:
-    # 只有 type_mismatch 才算改属；别的错照旧发 deleted（没有 load 确认时的原有口径）。
+    # 只有 type_mismatch 和 document_unreadable 才算还在；别的错照旧发 deleted（没有 load 确认时的原有口径）。
     path, store, lister, clock = env
     for i in range(1, 4):
         lister.put("sale_order", doc(i, i))

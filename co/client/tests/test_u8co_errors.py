@@ -62,6 +62,21 @@ class DetailTests(unittest.TestCase):
             with self.subTest(status=status, detail=detail):
                 self.assertIsNone(error_from(status, {"code": "x", "message": "m", "detail": detail}).detail)
 
+    def test_503_unavailable_keeps_only_no_connection_reason(self) -> None:
+        ok = error_from(
+            503,
+            {"code": "unavailable", "message": "无可用连接", "detail": {"reason": "no_connection", "extra": "drop"}},
+        )
+        self.assertEqual(ok.detail, {"reason": "no_connection"})
+        for code, detail in (
+            ("unavailable", {"reason": "other"}),
+            ("unavailable", {"k": 1}),
+            ("com_unavailable", {"reason": "no_connection"}),
+            ("ia_timeout", {"reason": "no_connection"}),
+        ):
+            with self.subTest(code=code, detail=detail):
+                self.assertIsNone(error_from(503, {"code": code, "message": "m", "detail": detail}).detail)
+
     def test_failed_preview_keeps_the_number_warning(self) -> None:
         body = {"ok": False, "code": "u8_rejected", "message": "m", "step": 1, "path": "vouchers/create", "rolled_back": True}
         self.assertEqual(error_from(409, {**body, "warnings": ["number_may_skip", 7]}).warnings, ("number_may_skip",))

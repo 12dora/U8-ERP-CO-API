@@ -1,12 +1,12 @@
 """参照多张来源单据生单（vouchers/generate，正文 sources 代替 id + lines）。混入 U8CoClient。
 
-目标与来源见 MULTI_SOURCES：销售发票参照发货单 / 退货单，采购发票参照采购入库单 / 采购订单，
+目标与来源见 MULTI_SOURCES：销售发票参照发货单 / 退货单，发货单参照销售订单，采购发票参照采购入库单 / 采购订单，
 采购入库单参照采购订单 / 到货单 / 来料检验单，到货单参照采购订单，材料出库单参照生产订单，
 产成品入库单参照产品检验单 / 产品不良品处理单 / 生产订单。
 
 sources 每项 {id: 来源单据主键, lines: [...]}，行形状同 generate_voucher 的 lines（source_line_id、quantity，另可带 cmemo、
 cdefine22–37 和表体扩展自定义项 cbdefineN；入库、出库单的行可带 cposition 或 positions）。1 到 200 张、id 不重复，
-合计行数上限由桥按 maxLines 校验。同一客户（供应商）、业务类型、币种、汇率，销售发票另须同表头税率，数量不超过来源剩余：由桥查库核对。
+合计行数上限由桥按 maxLines 校验。同一客户（供应商）、业务类型、币种、汇率，销售发票另须同表头税率，发货单另须同销售类型、部门、业务员、付款与收货条件，数量不超过来源剩余：由桥查库核对。
 只有一张来源单时也可以用 generate_voucher（id + lines），两者在桥上是同一条路径。
 """
 
@@ -27,6 +27,7 @@ _MAX_SOURCES = 200
 # 目标类型 → 可用的来源类型，第一个是缺省（同桥 GenSourceTargets）。
 MULTI_SOURCES = {
     "sale_invoice": ("dispatch", "sale_return"),
+    "dispatch": ("sale_order",),
     "purchase_invoice": ("purchase_in", "purchase_order"),
     "purchase_in": ("purchase_order", "arrival", "qm_incoming_check", "purchase_return", "qm_incoming_reject"),
     "arrival": ("purchase_order",),

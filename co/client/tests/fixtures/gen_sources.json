@@ -5,6 +5,12 @@
     "signed": ["dispatch"],
     "signed_single": true
   },
+  "dispatch": {
+    "sources": ["sale_order"],
+    "gated": [],
+    "signed": [],
+    "signed_single": true
+  },
   "purchase_invoice": {
     "sources": ["purchase_in", "purchase_order"],
     "gated": [],

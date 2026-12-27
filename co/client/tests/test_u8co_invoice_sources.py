@@ -100,7 +100,9 @@ class InvoiceSourcesTests(unittest.TestCase):
         self.assertEqual((sent["type"], sent["source_type"]), ("purchase_in", "arrival"))
         self.assertEqual(sent["sources"], _SOURCES)
         self.assertEqual(invoice_body(_call(), InvoiceSources(_SOURCES, kind="arrival"))["type"], "arrival")
-        for kind, source in (("arrival", "dispatch"), ("purchase_in", "production_order"), ("dispatch", "")):
+        note = invoice_body(_call(), InvoiceSources(_SOURCES, None, "sale_order", "dispatch"))
+        self.assertEqual((note["type"], note["source_type"], note["sources"]), ("dispatch", "sale_order", _SOURCES))
+        for kind, source in (("arrival", "dispatch"), ("purchase_in", "production_order"), ("sale_order", "")):
             with self.subTest(kind=kind), self.assertRaises(ValueError):
                 invoice_body(_call(), InvoiceSources(_SOURCES, None, source, kind))
 
@@ -125,7 +127,7 @@ class InvoiceSourcesTests(unittest.TestCase):
             raise AssertionError("不应调用")
 
         with _JsonFile({"sources": _SOURCES}) as path:
-            for extra in (("--type", "sale_invoice", "--id", "801"), ("--type", "dispatch")):
+            for extra in (("--type", "sale_invoice", "--id", "801"), ("--type", "sale_order")):
                 with self.subTest(extra=extra), self.assertRaises(SystemExit):
                     _run_main(_argv("generate", *extra, "--file", path), "generate_from_sources", _never)
         with _JsonFile({"lines": [{"source_line_id": 1, "quantity": 1}]}) as path, self.assertRaises(SystemExit) as caught:

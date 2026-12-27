@@ -14,7 +14,7 @@ _HINT_LIMIT = 300
 
 class U8CoError(Exception):
     # field 是出错字段的请求体路径（如 lines.0.cinvcode），hint 是桥给的修正提示；桥没给时为空串。
-    # detail 是桥给的结构化补充（只在 4xx 和 502 u8_fields_ignored，如存货核算记账拒绝时的 uncosted、uncosted_total），由 error_from 赋值；
+    # detail 是桥给的结构化补充（4xx、502 u8_fields_ignored，以及 503 unavailable 的 reason=no_connection），由 error_from 赋值；
     # 没有时为 None。
     # step / path / rolled_back / warnings 仅在组合写入 /v1/transactions 出错时由 error_from 赋值，单路由错误为 None / "" / None / ()。
     detail: dict | None = None
@@ -194,6 +194,22 @@ _BY_STATUS = {
 }
 
 
+_UNAVAILABLE_REASONS = frozenset(("no_connection",))
+
+
+def _detail_of(status: int, code: str, raw: object) -> dict | None:
+    # 4xx 带 detail；档案已保存但 U8 没写某些列（502 u8_fields_ignored）也带；503 unavailable 仅保留已知 reason（no_connection）。
+    if not isinstance(raw, dict) or not raw:
+        return None
+    if 400 <= status < 500 or code == "u8_fields_ignored":
+        return raw
+    if status == 503 and code == "unavailable":
+        reason = raw.get("reason")
+        if isinstance(reason, str) and reason in _UNAVAILABLE_REASONS:
+            return {"reason": reason}
+    return None
+
+
 def error_from(status: int, data: dict[str, Any]) -> U8CoError:
     code = data.get("code")
     if not isinstance(code, str) or code == "":
@@ -202,12 +218,8 @@ def error_from(status: int, data: dict[str, Any]) -> U8CoError:
     if not isinstance(message, str):
         message = ""
     field, hint = _text(data, "field", _FIELD_LIMIT), _text(data, "hint", _HINT_LIMIT)
-    detail = data.get("detail")
-    # 4xx 带 detail；档案已保存但 U8 没写某些列（502 u8_fields_ignored）也带，列出这些列。
-    if not isinstance(detail, dict) or not detail or not (400 <= status < 500 or code == "u8_fields_ignored"):
-        detail = None
     error = _BY_CODE.get(code, U8CoError)(status, code, message, field, hint)
-    error.detail = detail
+    error.detail = _detail_of(status, code, data.get("detail"))
     _attach_compose(error, data)
     return error
 

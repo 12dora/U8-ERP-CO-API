@@ -5,8 +5,8 @@ vouchers/load 只在主键扫描（或水位倒退后的整轮读取）一张都
 票据（notes 数据源的 ar_note / ap_note）同样走 vouchers/list，确认改走 notes/get（SQL 只读，不登录 U8）。
 附加数据源（应收应付处理、基础档案、总账凭证、现存量）走 SourceLister 的方法，都是桥的只读 SQL 路由，不登录 U8。
 「单据不存在」只认桥自己的错误体：确认用的读取路由（_PROOF_PATHS）、HTTP 404、
-JSON 里显式写着 code=not_found、且不是「未知路径」。
-没带 code 的 404（反向代理、别的网关）、未知路径的 404 都不算删除的证据（见 DocumentNotFound）。
+JSON 里显式写着 code=not_found，且 detail.reason 命中该路由允许列表（仅旧版桥响应不含 detail.reason 时退回排除「未知路径」）。
+没带 code 的 404（反向代理、别的网关）、未知路径或其他未列入允许列表的 detail.reason 都不算删除的证据（见 DocumentNotFound）。
 操作员凭证文件是 JSON 对象：{"acc", "year", "operator", "password"}，权限必须是 0600。
 year 可省略，省略时每次请求按配置时区取当年；开了按会计年度存放的档案时必须写：换年时列表只剩新年度的行，
 与上一年度的快照比对会发出实际没有发生的 deleted。
@@ -96,15 +96,24 @@ _PROOF_PATHS = frozenset((_LOAD_PATH, "/u8co/v1/archives/get", "/u8co/v1/gl/vouc
 # 票据（ar_note / ap_note）不是单据类型，vouchers/load 不收；空扫描确认走 notes/get（SQL 只读池，不登录 U8）。
 _NOTE_PATH = "/u8co/v1/notes/get"
 _PROOF_PATHS = _PROOF_PATHS | {_NOTE_PATH}
-# 桥对没登记的路由也回 404 not_found，message 固定是这句（HttpServer / Dispatch）。
+# 桥对没登记的路由也回 404 not_found，旧版桥无 detail.reason 时 message 固定是这句（HttpServer / Dispatch）。
 _UNKNOWN_ROUTE = "未知路径"
+_DOCUMENT_MISSING = "document_missing"
+_ARCHIVE_MISSING = "archive_missing"
+_PROOF_REASONS = {
+    _LOAD_PATH: frozenset((_DOCUMENT_MISSING,)),
+    "/u8co/v1/gl/vouchers/load": frozenset((_DOCUMENT_MISSING,)),
+    _NOTE_PATH: frozenset((_DOCUMENT_MISSING,)),
+    "/u8co/v1/archives/get": frozenset((_ARCHIVE_MISSING, _DOCUMENT_MISSING)),
+}
 _ERROR_LIMIT = 65536
 _TYPE_MISMATCH = "type_mismatch"
+_DOCUMENT_UNREADABLE = "document_unreadable"
 
 
 class DocumentNotFound(U8CoNotFound):
-    """桥明确回答的「单据不存在」：确认用的读取路由（vouchers/load 等）的 HTTP 404，
-    JSON 错误体里显式带 code=not_found，且不是未知路径。"""
+    """桥明确回答的缺失证明：确认用的读取路由（vouchers/load 等）的 HTTP 404，
+    JSON 错误体显式带 code=not_found，且 detail.reason 命中路由允许列表（旧版桥不含 reason 时排除未知路径）。"""
 
 
 def not_found_from(path: str, status: int, raw: bytes) -> DocumentNotFound | None:
@@ -120,6 +129,15 @@ def not_found_from(path: str, status: int, raw: bytes) -> DocumentNotFound | Non
         return None
     message = payload.get("message")
     text = message.strip() if isinstance(message, str) else ""
+    detail = payload.get("detail")
+    if detail is not None and not isinstance(detail, dict):
+        return None
+    if isinstance(detail, dict) and "reason" in detail:
+        reason = detail["reason"]
+        if isinstance(reason, str) and reason in _PROOF_REASONS[path]:
+            return DocumentNotFound(404, "not_found", text)
+        return None
+    # 旧版桥未返回 detail.reason：仅保留原消息排除规则。
     if text == _UNKNOWN_ROUTE:
         return None
     return DocumentNotFound(404, "not_found", text)
@@ -128,6 +146,17 @@ def not_found_from(path: str, status: int, raw: bytes) -> DocumentNotFound | Non
 def is_not_found(exc: BaseException) -> bool:
     """只有 DocumentNotFound 才算单据不存在。按状态码推出来的 not_found、未知路径、403、503、连不上……都不算。"""
     return isinstance(exc, DocumentNotFound)
+
+
+def is_still_there(exc: BaseException) -> bool:
+    """桥明确说这个主键的记录还在、只是按本类型读不出（404，detail.reason 是 document_unreadable）：不是删除。"""
+    detail = getattr(exc, "detail", None)
+    return (
+        isinstance(exc, U8CoError)
+        and exc.status == 404
+        and isinstance(detail, dict)
+        and detail.get("reason") == _DOCUMENT_UNREADABLE
+    )
 
 
 def is_type_mismatch(exc: BaseException) -> bool:

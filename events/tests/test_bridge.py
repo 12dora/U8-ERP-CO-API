@@ -68,3 +68,48 @@ def test_proof_client_passes_other_404_through(monkeypatch) -> None:
     raw = _body(message="单据不存在")
     client = _client(monkeypatch, 404, raw)
     assert client._exchange("POST", _LOAD, b"{}", {}, 5.0) == (404, raw)
+
+
+@pytest.mark.parametrize(
+    ("path", "reason"),
+    [
+        (_LOAD, "document_missing"),
+        ("/u8co/v1/gl/vouchers/load", "document_missing"),
+        ("/u8co/v1/notes/get", "document_missing"),
+        ("/u8co/v1/archives/get", "archive_missing"),
+        ("/u8co/v1/archives/get", "document_missing"),
+    ],
+)
+def test_reason_proves_deletion_even_with_scrambled_message(path: str, reason: str) -> None:
+    for msg in ("打乱后的文本", "未知路径"):
+        got = not_found_from(path, 404, _body(code="not_found", message=msg, detail={"reason": reason}))
+        assert isinstance(got, DocumentNotFound)
+        assert got.message == msg
+
+
+@pytest.mark.parametrize(
+    ("path", "detail"),
+    [
+        (_LOAD, {"reason": "route_missing"}),
+        ("/u8co/v1/gl/vouchers/load", {"reason": "route_missing"}),
+        ("/u8co/v1/notes/get", {"reason": "route_missing"}),
+        ("/u8co/v1/archives/get", {"reason": "route_missing"}),
+        (_LOAD, {"reason": "archive_missing"}),
+        (_LOAD, {"reason": "document_unreadable"}),
+        (_LOAD, {"reason": "type_mismatch"}),
+        ("/u8co/v1/notes/get", {"reason": "type_mismatch"}),
+        (_LOAD, {"reason": "other_unknown"}),
+        (_LOAD, {"reason": None}),
+        (_LOAD, {"reason": ""}),
+        (_LOAD, {"reason": 123}),
+        (_LOAD, "not-a-dict"),
+    ],
+)
+def test_route_missing_or_unknown_reason_is_never_proof_even_with_scrambled_message(path: str, detail: object) -> None:
+    assert not_found_from(path, 404, _body(code="not_found", message="打乱后的单据不存在文本", detail=detail)) is None
+
+
+def test_older_bridge_without_reason_uses_legacy_text_rule() -> None:
+    assert isinstance(not_found_from(_LOAD, 404, _body(code="not_found", message="单据不存在")), DocumentNotFound)
+    assert isinstance(not_found_from(_LOAD, 404, _body(code="not_found", message="单据不存在", detail={})), DocumentNotFound)
+    assert not_found_from(_LOAD, 404, _body(code="not_found", message="未知路径")) is None

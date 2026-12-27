@@ -33,7 +33,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
-from u8co_events.bridge import Lister, PageRequest, SourceLister, is_not_found, is_type_mismatch
+from u8co_events.bridge import Lister, PageRequest, SourceLister, is_not_found, is_still_there, is_type_mismatch
 from u8co_events.config import AccountConf, Config
 from u8co_events.diff import Scope, changes, deletions, refill, utc_text
 from u8co_events.source import (
@@ -267,7 +267,7 @@ class Poller:
 
     def _moved_out(self, scope: Scope, ids: list[int]) -> set[int]:
         """扫描里不见了的快照 id 里，哪些其实还在、只是改属了别的类型（桥读取回答 type_mismatch，例如红字发货单
-        不再属于 dispatch）：它们离开了这个类型的范围，不是删除，快照清掉但不发 deleted。
+        不再属于 dispatch；或明确说记录还在、按本类型读不出）：它们离开了这个类型的范围，不是删除，快照清掉但不发 deleted。
 
         每张逐一 load 确认，最多 empty_scan_confirm_max 张（0 或超出的部分不确认，照旧发 deleted）。
         读到的是不存在、仍能读取、别的错，都不算改属，照旧发 deleted（权限收窄等原有口径不变）。
@@ -279,7 +279,7 @@ class Poller:
             try:
                 self._lister.load(scope.acc, scope.type, doc_id)
             except Exception as exc:
-                if is_type_mismatch(exc):
+                if is_type_mismatch(exc) or is_still_there(exc):
                     moved.add(doc_id)
         return moved
 
