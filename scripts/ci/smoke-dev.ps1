@@ -3,6 +3,12 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root "dev.ps1") build-bridge
 if ($LASTEXITCODE -ne 0) { throw "dev.ps1 build-bridge 失败,退出码 $LASTEXITCODE" }
+# 运行机工作目录的 ACL 因机器而异，有的允许其他账户写入，建密钥时会按设计被拒绝；先收紧 .dev，不依赖运行机。
+& icacls.exe $root
+$devFolder = Join-Path $root ".dev"
+New-Item -ItemType Directory -Force -Path $devFolder | Out-Null
+& icacls.exe $devFolder /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "icacls 失败" }
 $port = 18480
 $arguments = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $root "dev.ps1"),
     "run", "--port", "$port", "--bridge-port", "18490")
