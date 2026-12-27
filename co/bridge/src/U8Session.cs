@@ -198,6 +198,7 @@ namespace U8Co
             }
             try
             {
+                ClearError(login);
                 object ok = ComUtil.Call(login, "Login", new object[]
                 {
                     subId, ask.Acc, ask.Year, ask.User, ask.Password, ask.Date, cfg.U8Server, ""
@@ -222,9 +223,25 @@ namespace U8Co
             {
                 if (login != null)
                 {
+                    ClearError(login);
                     Shut(login);
                     ComUtil.Final(login);
                 }
+            }
+        }
+
+        // LogState、ShareString 是登录组件按线程保存的「上一次错误」，同一线程上所有 clsLogin 对象共用，登录成功也不清零。
+        // 不清除时，一次被拒的登录（口令错误、年度不存在、许可饱和）会让这个线程上所有操作员后面的登录都读到 LogState 不是 0，
+        // 复用缓存里的登录也被判为不可用。登录前清一次（别处留下的），登录失败、取走原因之后再清一次。
+        static void ClearError(object login)
+        {
+            try
+            {
+                ComUtil.Call(login, "ClearError", new object[0]);
+            }
+            catch (Exception)
+            {
+                // 清不掉时按原来的规则判断登录结果，不能盖住原来的错误。
             }
         }
 

@@ -8,6 +8,7 @@
 
 ## COM 调用
 
+- `clsLogin.LogState` / `ShareString` 是按线程保存的上一次错误，登录成功不清零。新增登录调用点一律走 `U8Session.Open`；确需自己登录时，登录前和失败取走原因后各调一次 `ClearError`。（`docs/u8-notes.md` §2；`U8Session.cs`）
 - 尾部可选的 ByRef 参数不传，也不要传 `Type.Missing`；两种都会 `DISP_E_TYPEMISMATCH`。（`docs/u8-notes.md` §3）
 - 必须占位、调用方又用不到的 ByRef 对象槽，传 `new System.Runtime.InteropServices.DispatchWrapper(null)`。普通 `null` 会 `DISP_E_TYPEMISMATCH`。（`docs/u8-notes.md` §3）
 - by-ref 只标文档写明的下标，不要多标、不要漏标：`Save` / `VoucherSave2` 的新主键、`Delete` `{0,1}`、整单 `OrderClose` `{0,1}`、按行 `OrderClose` `{0,1,2}`、`GetVoucherNO`、库存 `Update` `{4,5,6,7,8}`、`MakeOutVouch` `{1,2,3,4,5}`、调拨 `Verify` `{2,3,4,5,6,7,8,10,11}`、`ClosePOItems` / `OpenPOItems` `{2,3}`。（`docs/u8-notes.md` §3）
