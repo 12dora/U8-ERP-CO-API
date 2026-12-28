@@ -112,7 +112,6 @@ NOT_PROGID = {
     "TargetProviderFactory.m_cstBFProvider": ".NET 字段",
     "ThreadDBConnInfo.DBConnectionType": ".NET 字段",
     "VoucherRule.FilingVoucher": ".NET 类型名.方法名",
-    "U8PzInsert.Transact": "审计与预演里的步骤名",
     "UFQMCo.AddVoucher": "审计里的步骤名",
     "UFQMCo.DelVoucher": "审计里的步骤名",
 }
@@ -164,7 +163,6 @@ UNREGISTERED_MEMBERS = {
         loadXML nodeName ownerDocument parentNode removeAttribute removeChild selectNodes selectSingleNode setAttribute
         setProperty text xml""",
     "Scripting.Dictionary": "Keys Items Count Add",
-    "U8 API 框架返回的扩展实体": "GetSubEntity NewItem Serialize SetValue",
     "U8 组件返回的对象：报表过滤条件项、制单公共对象、现金流量集合": "Key RangeInput varValue varValue2 WbTableName Save Count",
 }
 ALLOWED_MEMBERS = {word for words in UNREGISTERED_MEMBERS.values() for word in words.split()}
@@ -263,7 +261,7 @@ NOT_ASSEMBLY = {
 _ASSEMBLY = re.compile(r"(?:UFIDA|UFSoft|Newtonsoft|U8|SI_UFSoft|Yonyou\w*|YonYou)(?:\.\w+)+")
 # 没有导入样式表的 EAI 根标签（U8 安装目录的 EAI\XML\StyleSheet 里没有同名文件）。
 ROOTS_WITHOUT_STYLESHEET = frozenset(
-    "aa_bank bank capitalvouchers currency currencyrate define dsign expenseitem purchasetype reason saletype shippingchoice".split())
+    "aa_bank bank capitalvouchers currency define dsign expenseitem purchasetype reason saletype shippingchoice".split())
 
 
 def eai_roots() -> set[str]:
@@ -313,7 +311,7 @@ class EaiTest(unittest.TestCase):
     def test_every_root_has_its_stylesheet(self) -> None:
         sheets = {value.split("\\")[1][:-4].lower() for value in EAI_FILES if value.startswith("StyleSheet\\")}
         roots = eai_roots()
-        self.assertGreaterEqual(roots, {"customer", "storeqc", "voucher", "customerlinker", "currencyrate"})
+        self.assertGreaterEqual(roots, {"customer", "customerlinker", "capitalvouchers"})
         self.assertEqual(roots - sheets - ROOTS_WITHOUT_STYLESHEET, set(), "EAI 根标签的样式表没有登记")
         self.assertEqual(ROOTS_WITHOUT_STYLESHEET - roots, set(), "ROOTS_WITHOUT_STYLESHEET 有过期项")
         self.assertEqual(sheets - roots, set(), "登记了没有用到的样式表")
@@ -323,8 +321,7 @@ class ScannerTest(unittest.TestCase):
     def test_resolve_and_rows(self) -> None:
         self.assertGreater(len(sigtable_rows()), 150)
         self.assertIn("u8apvoucher.voucher_proc", SIG_PROGIDS)
-        self.assertIn("u8distribute.idistribute", SIG_PROGIDS)
-        self.assertIn("ProcessEx", SIG_MEMBERS)
+        self.assertIn("Transact", SIG_MEMBERS)
 
 
 if __name__ == "__main__":

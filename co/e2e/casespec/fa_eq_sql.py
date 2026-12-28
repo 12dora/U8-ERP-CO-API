@@ -54,8 +54,8 @@ def fa_depr_sql(year: int, period: int) -> str:
 
 
 def fa_ref_sql() -> str:
-    """参照卡片：最新一张在役、单部门（比例 1）的卡片的当前版本，类别是末级（没有以它为前缀的下级类别）、部门是末级。
-    类别|增加方式|使用状况|折旧方法|使用部门|使用年限（月）；没有为空。"""
+    """参照卡片：最新一张在役、单部门（比例 1）的卡片的当前版本，类别是末级（没有以它为前缀的下级类别）、部门是末级，
+    折旧方法不是工作量法（接口不支持新增这种卡片）。类别|增加方式|使用状况|折旧方法|使用部门|使用年限（月）；没有为空。"""
     cols = ("h.sTypeNum", "h.sOrgAddID", "h.sStatusID", "h.sDeprMethodID", "sc.sDeptNum")
     expr = "\n  + N'|' + ".join(_txt(col) for col in cols) + "\n  + N'|' + CONVERT(varchar(12), ISNULL(h.lLife, 0))"
     safe = "".join(f"\n  AND {_txt(col)} <> N'' AND {_txt(col)} {_SAFE}" for col in cols)
@@ -68,6 +68,7 @@ WHERE h.dDisposeDate IS NULL AND ISNULL(sc.dblScale, 0) = 1{safe}
   AND (SELECT COUNT(*) FROM dbo.fa_DeptScale AS s2 WHERE s2.sCardNum = h.sCardNum AND s2.lOptID = h.lOptID) = 1
   AND NOT EXISTS (SELECT 1 FROM dbo.fa_AssetTypes AS t WHERE t.sNum LIKE LTRIM(RTRIM(h.sTypeNum)) + N'_%')
   AND EXISTS (SELECT 1 FROM dbo.Department AS d WHERE d.cDepCode = sc.sDeptNum AND ISNULL(d.bDepEnd, 0) = 1)
+  AND NOT EXISTS (SELECT 1 FROM dbo.fa_Depreciations AS m WHERE m.sID = h.sDeprMethodID AND ISNULL(m.bNeedWorkInfo, 0) = 1)
 ORDER BY h.sCardID DESC;
 """
 

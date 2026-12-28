@@ -101,6 +101,6 @@ EXCH_OPS = {"exch_write": exch_write}
 
 def exch_cases() -> list[CaseSpec]:
     step = Step("custom", sql_name="exch_write", id_from="none")
-    title = "汇率新增（EAI）读取修改删除（受控 SQL），已存在时新增 409"
+    title = "汇率新增读取修改删除，已存在时新增 409"
     tags = frozenset({"arc:" + _ARCHIVE, "arc:exchange"})
     return [CaseSpec("archive-exchange-rate-write", title, (), (step,), True, tags=tags, routes=_ROUTES)]

@@ -26,7 +26,7 @@ _NAMES = (
 _SPEC = CaseSpec("s", "s")
 _STEP = Step("custom")
 _DAY = "2026-09-01"
-_DRY = {"ok": True, "dry_run": True, "mode": "validate", "warnings": ["validate_only"]}
+_DRY = {"ok": True, "dry_run": True, "mode": "rollback", "warnings": ["locks_held"]}
 _STATE = "9|2026-09-01|0|8"
 _REF = "50|101|1001|3|D01|60"
 

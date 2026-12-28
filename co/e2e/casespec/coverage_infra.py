@@ -86,6 +86,7 @@ INFRA = (
 # 只由命令行开关和 --selftest 执行、回归用例经不到的桥源码。
 OFFLINE = (
     "Admin*.cs",
+    "AppServerCli*.cs",
     "Database*.cs",
     "Diag*.cs",
     "FileAclSelfTest.cs",

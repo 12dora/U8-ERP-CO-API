@@ -98,7 +98,7 @@ def _dry_card(run: _Run, body: dict, before: tuple[int, int, str]) -> None:
     status, payload = run.send(_CREATE, dict(body, dry_run=True))
     if status != 200:
         raise _Fail(f"预演新增卡片：{status} {payload.get('code')} {payload.get('message')}"[:240])
-    problem = preview_problem(payload, Want("validate", "any", CARD, 0, True))
+    problem = preview_problem(payload, Want("rollback", "any", CARD, 0, False))
     if problem:
         raise _Fail("预演新增卡片：" + problem)
     if _mark(run, body["code"])[:2] != before[:2]:
@@ -195,7 +195,7 @@ def fa_eq_cases() -> list[CaseSpec]:
     # 卡片写都带 arc:fa_card（同表最大 sCardID 断言，彼此互斥，也让 archive-read-fa-card 避开）和 arc:write（桥的全局档案写键）。
     arc = ("arc:" + CARD, "arc:write")
     return [
-        _case("fa-card-cycle", "固定资产卡片新增（EAI）：预演、新增、读取、撤销本期新增、读取 404", "fa_card_cycle",
+        _case("fa-card-cycle", "固定资产卡片新增：预演、新增、读取、撤销本期新增、读取 404", "fa_card_cycle",
               (_CREATE, _GET, _DELETE), arc),
         _case("fa-card-period-refuse", "固定资产卡片新增：登录日期在已结账期间 409，卡片表不变", "fa_period_refuse",
               (_CREATE, _DELETE), arc),

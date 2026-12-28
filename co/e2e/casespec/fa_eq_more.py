@@ -98,7 +98,7 @@ def _create(run: _Run) -> tuple[str, str]:
         raise _NotApplicable(f"设备编码 {code} 已存在")
     key = {"archive": EQ, "code": code}
     status, payload = run.send(_ARC + "create", dict(key, fields=fields, dry_run=True))
-    problem = preview_problem(payload, Want("validate", "any", EQ, 0, True)) if status == 200 else f"{status}"
+    problem = preview_problem(payload, Want("rollback", "any", EQ, 0, False)) if status == 200 else f"{status}"
     if problem or run.cell(eq_count_sql(code)) != "0":
         raise _Fail(f"预演新增设备：{problem or '预演之后编码已存在'} {payload.get('message') or ''}"[:240])
     made = run.ok(_ARC + "create", dict(key, fields=fields), "新增设备")
@@ -143,6 +143,6 @@ def more_cases() -> list[CaseSpec]:
              (_VCREATE, _ARC + "update", _VLOAD), ("probe",)),
         case("archive-read-equipment", "设备台账列表、读取、keys_only、code_prefix（没有设备 N/A）", "eq_read", arc,
              ("arc-read:" + EQ,)),
-        case("equipment-create", "设备台账新增（EAI eqdata）、读取；修改删除 400；新设备留给快照还原", "eq_create",
+        case("equipment-create", "设备台账新增、读取；修改删除 400；新设备留给快照还原", "eq_create",
              (*arc[1:], *(_ARC + op for op in ("create", "update", "delete"))), ("arc:" + EQ, "arc:write")),
     ]

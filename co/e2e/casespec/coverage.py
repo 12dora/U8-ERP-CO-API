@@ -75,7 +75,6 @@ _BRIDGE = (
     ("Compose*.cs", COMPOSE),
     ("MetaDryRun*.cs", DRY + META),
     ("GlDry*.cs", DRY + GL),
-    ("EaiDistribute*.cs", ARC + STOCK),  # EAI 分发器（库存期初导入、汇率与供应商联系人新增）
     ("ArcDry*.cs", DRY + ARC),
     ("Arap*Dry*.cs", DRY + ARAP),
     ("BomDry*.cs", DRY + BOM),

@@ -15,6 +15,7 @@ ar-voucher-fixed-no：自建两张销售发票并依次制单（得号 N 与 N+1
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, timedelta
 
 from co.e2e.casespec.arap_voucher_income import _finish, _invoice
@@ -161,10 +162,10 @@ def _single_invoice(run: _Run, so: int, wh: str) -> int:
     return inv
 
 
-def _next_day_same_month(today_str: str) -> str:
-    cur = date.fromisoformat(today_str)
-    nxt = cur + timedelta(days=1)
-    return nxt.isoformat() if nxt.month == cur.month else ""
+def _day_before(today: str) -> str:
+    """同月的前一天；当天是 1 日时返回空串（凭证日期不能晚于当天，用例需要同月的两天）。"""
+    cur = date.fromisoformat(today)
+    return (cur - timedelta(days=1)).isoformat() if cur.day > 1 else ""
 
 
 def _expect_409(run: _Run, body: dict, label: str, needle: str) -> None:
@@ -230,7 +231,8 @@ def _check_latest_date_refusal(run: _Run, invs: tuple[int, int], pzs: tuple[str,
     return _fill_gap(run, inv_a, no_a, nxt)
 
 
-def _fixed_no_body(run: _Run) -> tuple[str, str]:
+def _fixed_no_body(run: _Run, nxt: str) -> tuple[str, str]:
+    """run.env.today 是同月的前一天（单据日期与登录日期），nxt 是当天。"""
     parts = run.pick(pick_sql(), 7)
     if parts is None:
         return "N/A", "账套挑不到在两个仓库里可用量都 >= 2 的可销售简单存货"
@@ -248,9 +250,8 @@ def _fixed_no_body(run: _Run) -> tuple[str, str]:
     base = {"flag": "AR", "type": "sale_invoice", "id": inv_a, "sign": "转"}
     _expect_409(run, {**base, "no": no_b}, "占用凭证号", "已存在")
     _expect_409(run, {**base, "no": no_b + 2}, "超过 max+1", "超过当前最大号 + 1")
-    nxt = _next_day_same_month(run.env.today)
-    if run.cell(sort_order_sql()) != "1" or not nxt:
-        return _finish_two(run, "账套未开启 bMakShtSort 或业务日期为月末，无法验证序时拒绝", "N/A")
+    if run.cell(sort_order_sql()) != "1":
+        return _finish_two(run, "账套未开启 bMakShtSort，无法验证序时拒绝", "N/A")
     _expect_409(run, {**base, "no": no_a, "voucher_date": nxt, "dry_run": True}, "日期晚于后一张序时拒绝", "不能晚于本期")
     pz_gap = _fill_gap(run, inv_a, no_a, run.env.today)
     pz_gap2 = _check_latest_date_refusal(run, (inv_a, inv_b), (pz_b, pz_gap), no_a, nxt)
@@ -262,7 +263,10 @@ def voucher_redo_rebuild(env: Env, spec: CaseSpec, _step: Step) -> tuple[str, st
 
 
 def voucher_fixed_no(env: Env, spec: CaseSpec, _step: Step) -> tuple[str, str]:
-    return _guard(env, spec, _fixed_no_body)
+    before = _day_before(env.today)
+    if not before:
+        return "N/A", "当天是 1 日，同月没有前一天"
+    return _guard(replace(env, today=before), spec, lambda run: _fixed_no_body(run, env.today))
 
 
 VOUCHER_INPLACE_OPS = {

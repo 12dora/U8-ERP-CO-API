@@ -1,5 +1,5 @@
 {
-  "max_count": 22,
+  "max_count": 21,
   "entries": [
     {
       "file": "co/bridge/src/GlFxNet.cs",
@@ -25,11 +25,6 @@
       "file": "co/bridge/src/GlSaveCheck.cs",
       "contains": "body.IndexOf(\"token失效\"",
       "reason": "U8 应用服务 AuthFilterOutside 可返回 HTTP 200 令牌失效文本，待实测确认结构化信号"
-    },
-    {
-      "file": "co/bridge/src/MoApi.cs",
-      "contains": "text.IndexOf(\"IPC\"",
-      "reason": "U8 U8ApiComBroker 返回远程调用 IPC 失败文本，待实测异常类型或 HResult"
     },
     {
       "file": "co/bridge/src/PeriodGlSvc.cs",

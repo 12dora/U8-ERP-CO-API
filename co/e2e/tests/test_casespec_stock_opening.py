@@ -100,7 +100,7 @@ class StockOpeningCatalogTests(unittest.TestCase):
         for path in (
             "co/bridge/src/StockOpening.cs",
             "co/bridge/src/StockOpeningAdd.cs",
-            "co/bridge/src/StockOpeningEai.cs",
+            "co/bridge/src/StockOpeningEntries.cs",
             "api/u8co_api/co_models_stock_opening.py",
         ):
             picked = select_changed([path], catalog)
