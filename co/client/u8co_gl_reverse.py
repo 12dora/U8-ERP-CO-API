@@ -2,7 +2,7 @@
 
 把一张已记账的总账手工凭证原样复制成红字凭证（金额、外币、数量、现金流量取负，同 U8「冲销凭证」）。原凭证用
 period、sign、no 定位，fiscal_year 缺省取登录日期的年份（可以是上一年度）；voucher_date 是红字凭证日期，缺省取登录日期。
-预演用 client.dry()（桥 validate 模式，停在凭证导入之前），幂等键用 idempotency_key 或 client.keyed(key)。
+预演用 client.dry()（桥 validate 模式，停在 U8 应用服务保存之前），幂等键用 idempotency_key 或 client.keyed(key)。
 """
 
 from __future__ import annotations

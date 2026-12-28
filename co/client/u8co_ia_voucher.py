@@ -5,7 +5,7 @@
 ids 最多 10 张；按月份时一次做前 10 张，其余在响应的 pending）或 all（全部合成一张，最多 100 张）。取消制单按外部业务号 pz_id（4 位年度 + IA + 13 位数字）。
 第二级写入：桥 config.json 的 enableReplicatedWrites 缺省关闭（403 feature_disabled）；打开后
 只对 testAccounts 里的账套开放，其余账套桥在登录前返回 403 test_account_only。
-预演用 client.dry()（制单是桥 validate 模式，停在凭证导入之前；取消制单 rollback），幂等键用 idempotency_key 或 client.keyed(key)。
+预演用 client.dry()（制单是桥 validate 模式，停在 U8 应用服务保存之前；取消制单 rollback），幂等键用 idempotency_key 或 client.keyed(key)。
 """
 
 from __future__ import annotations

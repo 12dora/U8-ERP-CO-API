@@ -14,7 +14,7 @@ FA_DELETE_ARCHIVES = ("fa_card",)
 FA_UPDATE_ARCHIVES = ("fa_card",)
 # 不能修改的说明（与桥同文）。
 NO_UPDATE_TEXT = {
-    EQ_ARCHIVE: "设备台账的 U8 官方导入（EAI eqdata）只支持新增，修改请在 U8 客户端处理",
+    EQ_ARCHIVE: "设备台账只支持新增，修改请在 U8 客户端处理",
 }
 # 不收 template 的固定资产档案。
 NO_TEMPLATE_ARCHIVES = FA_WRITE_ARCHIVES
