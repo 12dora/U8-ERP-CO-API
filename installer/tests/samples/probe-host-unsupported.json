@@ -44,6 +44,11 @@
    "text": "U8 \u5e94\u7528\u670d\u52a1\u5668 APPHOST"
   },
   {
+   "id": "u8_app_service",
+   "state": "ok",
+   "text": "U8 \u5e94\u7528\u670d\u52a1 U8FAGHttpPool \u6b63\u5728\u8fd0\u884c"
+  },
+  {
    "id": "license_server",
    "state": "ok",
    "text": "\u52a0\u5bc6\u670d\u52a1\u5668 APPHOST"

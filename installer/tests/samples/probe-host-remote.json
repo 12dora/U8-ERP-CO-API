@@ -44,6 +44,11 @@
    "text": "U8 \u5e94\u7528\u670d\u52a1\u5668 APPHOST"
   },
   {
+   "id": "u8_app_service",
+   "state": "warn",
+   "text": "\u672a\u5b89\u88c5 U8 \u5e94\u7528\u670d\u52a1 U8FAGHttpPool\uff0c\u5f71\u54cd\u603b\u8d26\u3001\u5e94\u6536\u5e94\u4ed8\u3001\u5b58\u8d27\u6838\u7b97\u51ed\u8bc1\u7684\u4fdd\u5b58\u4e0e\u6708\u672b\u7ed3\u8d26\uff1b\u8bf7\u786e\u8ba4\u672c\u673a\u4e3a U8 \u5e94\u7528\u670d\u52a1\u5668"
+  },
+  {
    "id": "license_server",
    "state": "ok",
    "text": "\u52a0\u5bc6\u670d\u52a1\u5668 APPHOST"

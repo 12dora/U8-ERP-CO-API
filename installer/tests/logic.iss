@@ -95,11 +95,12 @@ procedure TestProbe;
 var
   S, Line: String;
 begin
-  S := '{"checks":[{"id":"u8_home","text":"目录不存在"},{"id":"u8_version","text":"U8 V18.0"}],"signature_problems":[' +
+  S := '{"checks":[{"id":"u8_home","text":"目录不存在"},{"id":"u8_version","text":"U8 V18.0"},{"id":"u8_app_service","text":"U8 应用服务 U8FAGHttpPool 正在运行"}],"signature_problems":[' +
     '{"title":"销售单据","components":["A.Save","A.Init"],"routes":["/v1/a","/v1/b"]},' +
     '{"title":"U8 登录","components":["B.Login"],"routes":["*"]}]}';
   Line := #13#10;
   Equal('检查项说明', CheckText(S, 'u8_version'), 'U8 V18.0');
+  Equal('应用服务检查项', CheckText(S, 'u8_app_service'), 'U8 应用服务 U8FAGHttpPool 正在运行');
   Equal('没有的检查项', CheckText(S, 'port'), '');
   Equal('组件问题个数', IntToStr(ProblemCount(S)), '2');
   Equal('没有组件问题', IntToStr(ProblemCount('{"signature_problems":[]}')), '0');

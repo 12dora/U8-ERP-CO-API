@@ -79,13 +79,20 @@
     </StackPanel>
   </DataTemplate>
 
+  <!-- 操作员编码和密码，登录测试和 U8 应用服务器共用 -->
+  <DataTemplate x:Key="OperatorPasswordFields">
+    <StackPanel>
+      <local:Field Label="操作员编码"><TextBox Text="{Binding Operator, UpdateSourceTrigger=PropertyChanged}"/></local:Field>
+      <local:Field Label="密码" Margin="0"><PasswordBox local:Secret.Text="{Binding Password}"/></local:Field>
+    </StackPanel>
+  </DataTemplate>
+
   <DataTemplate DataType="{x:Type local:LoginDialog}">
     <StackPanel>
       <local:Field Label="账套号"><TextBox Text="{Binding Request.Account, UpdateSourceTrigger=PropertyChanged}"/></local:Field>
       <local:Field Label="年度"><TextBox Text="{Binding Request.Year, UpdateSourceTrigger=PropertyChanged}"/></local:Field>
       <local:Field Label="登录日期"><TextBox Text="{Binding Request.Date, UpdateSourceTrigger=PropertyChanged}"/></local:Field>
-      <local:Field Label="操作员编码"><TextBox Text="{Binding Request.Operator, UpdateSourceTrigger=PropertyChanged}"/></local:Field>
-      <local:Field Label="密码" Margin="0"><PasswordBox local:Secret.Text="{Binding Request.Password}"/></local:Field>
+      <ContentControl Content="{Binding Request}" ContentTemplate="{StaticResource OperatorPasswordFields}" Focusable="False"/>
       <Border Background="{StaticResource GoodSoft}" CornerRadius="{StaticResource Radius}" Padding="12,8" Margin="0,16,0,0">
         <Border.Style>
           <Style TargetType="Border"><Style.Triggers><DataTrigger Binding="{Binding Success}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style>

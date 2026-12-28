@@ -7,8 +7,10 @@ namespace U8CoManager
         // 主机探测的 U8 版本和签名问题在诊断页上的名称。
         static void ReadsU8Checks()
         {
-            List<CheckItem> host = Readers.Host(JsonMap.Parse("{\"checks\":[{\"id\":\"u8_version\",\"state\":\"warn\",\"text\":\"t\"}]}"));
+            List<CheckItem> host = Readers.Host(JsonMap.Parse(
+                "{\"checks\":[{\"id\":\"u8_version\",\"state\":\"warn\",\"text\":\"t\"},{\"id\":\"u8_app_service\",\"state\":\"warn\",\"text\":\"s\"}]}"));
             Same("U8 版本|Warn", host[0].Name + "|" + host[0].Level);
+            Same("U8 应用服务|Warn", host[1].Name + "|" + host[1].Level);
             List<CheckItem> parts = Readers.Components(JsonMap.Parse(
                 "{\"summary\":\"mismatch:1\",\"features\":{\"sa\":{\"title\":\"销售单据\",\"status\":\"mismatch\",\"routes\":[\"/x\"]}}}"));
             Same("销售单据", parts[0].Name);

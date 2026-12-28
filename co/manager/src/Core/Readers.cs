@@ -13,8 +13,8 @@ namespace U8CoManager
         static readonly Dictionary<string, string> HostNames = new Dictionary<string, string>
         {
             { "windows", "操作系统" }, { "os64", "系统位数" }, { "dotnet", ".NET Framework" }, { "powershell", "PowerShell" },
-            { "u8_home", "U8 安装目录" }, { "u8_version", "U8 版本" }, { "u8_server", "U8 应用服务器" }, { "license_server", "加密服务器" },
-            { "u8_products", "U8 产品与补丁" }, { "signatures", "U8 组件" }
+            { "u8_home", "U8 安装目录" }, { "u8_version", "U8 版本" }, { "u8_server", "U8 应用服务器" }, { "u8_app_service", "U8 应用服务" },
+            { "license_server", "加密服务器" }, { "u8_products", "U8 产品与补丁" }, { "signatures", "U8 组件" }
         };
 
         public static KeyInfo Key(JsonMap map)

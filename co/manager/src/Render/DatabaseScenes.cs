@@ -71,6 +71,48 @@ namespace U8CoManager
                 Page(shell).Restore.Execute(null);
             });
             Script(list);
+            AppServerDialogs(list);
+        }
+
+        static void AppServerDialogs(List<Scene> list)
+        {
+            Scene(list, "dialog-app-server", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs) { AppServer(shell, "192.0.2.20"); });
+            Scene(list, "dialog-app-server-independent", new Sample { DedicatedLogin = true }, delegate(ShellViewModel shell, SampleJobs jobs)
+            {
+                AppServer(shell, "192.0.2.20");
+            });
+            Scene(list, "dialog-app-server-tested", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
+            {
+                AppServer(shell, "192.0.2.20").Test.Execute(null);
+            });
+            Scene(list, "dialog-app-server-failed", new Sample { AppServerUnreachable = true }, delegate(ShellViewModel shell, SampleJobs jobs)
+            {
+                AppServer(shell, "192.0.2.99").AcceptCommand.Execute(null);
+            });
+            Scene(list, "dialog-app-server-db-failed", new Sample { AppServerDbFailed = true }, delegate(ShellViewModel shell, SampleJobs jobs)
+            {
+                AppServer(shell, "192.0.2.20").Test.Execute(null);
+            });
+            Scene(list, "dialog-app-server-restart", new Sample(), delegate(ShellViewModel shell, SampleJobs jobs)
+            {
+                AppServer(shell, "192.0.2.30").AcceptCommand.Execute(null);
+            });
+            Scene(list, "app-server-changed", new Sample { AppServerChanged = true }, delegate(ShellViewModel shell, SampleJobs jobs)
+            {
+                AppServer(shell, "192.0.2.30").AcceptCommand.Execute(null);
+            });
+        }
+
+        static AppServerDialog AppServer(ShellViewModel shell, string server)
+        {
+            Page(shell).ChangeAppServer.Execute(null);
+            AppServerDialog dialog = (AppServerDialog)shell.Dialog;
+            dialog.Server = server;
+            dialog.Account = "801";
+            dialog.Year = "2026";
+            dialog.Operator = "op001";
+            dialog.Password = "示例";
+            return dialog;
         }
 
         static void Script(List<Scene> list)

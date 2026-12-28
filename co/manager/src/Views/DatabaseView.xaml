@@ -4,7 +4,12 @@
       <Button Content="刷新" Tag="Refresh" Command="{Binding Refresh}"/>
     </local:PageFrame.Actions>
     <StackPanel>
-      <local:Section Header="当前连接">
+      <local:Section Header="U8 应用服务器">
+        <local:SettingRow Icon="Computer" Title="服务器地址" Text="{Binding AppServer}">
+          <Button Content="更改" Command="{Binding ChangeAppServer}"/>
+        </local:SettingRow>
+      </local:Section>
+      <local:Section Header="数据库连接">
         <StackPanel>
           <local:SettingRow Icon="Link" Title="连接账号" Text="{Binding InUse}">
             <StackPanel Orientation="Horizontal">

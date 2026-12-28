@@ -192,6 +192,23 @@ namespace U8CoManager
             return args;
         }
 
+        /// <summary>u8co-bridge.exe --app-server 的参数。</summary>
+        public static List<string> AppServer(Installation place, string action)
+        {
+            return new List<string> { "--app-server", action, "--root", place.BridgeRoot, "--json" };
+        }
+
+        /// <summary>--app-server set 的参数。revision 为 null 时不核对版本。</summary>
+        public static List<string> SetAppServer(Installation place, string revision)
+        {
+            List<string> args = AppServer(place, "set");
+            if (!string.IsNullOrEmpty(revision))
+            {
+                args.AddRange(new string[] { "--expect", revision });
+            }
+            return args;
+        }
+
         static List<string> Accounts(AccessSettings settings, bool readOnlyOnly)
         {
             List<string> found = new List<string>();

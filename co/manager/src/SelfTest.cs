@@ -17,6 +17,7 @@ namespace U8CoManager
                 ReadsPolicy, GroupsPolicyTypes, KeepsWildcards, EditsPolicyDocument, EditsPolicyTimes, ReadsPolicyInput, GroupsWidening, KeepsPolicyLimits, KeepsUnwritablePolicyReadOnly, BuildsPolicyArguments,
                 ReadsUsage, DescribesU8Changes, ReadsBackup, BuildsRestoreArguments, ChecksKeyNames, ReadsPeers, DescribesPeers, PicksOwnRow, DescribesLink,
                 ReadsDatabase, ReadsDatabaseSave, BuildsDatabaseArguments, FindsBridgeWithoutRoot, FindsLogFolders,
+                ReadsAppServer, ReadsAppServerSave, BuildsAppServerArguments, AppServerDialogClearsResultOnEdit, SavesAppServerAndOffersRestart,
                 BuildsGuideCalls, ChecksGuideAddress, WritesGuideExamples, ReadsGuideReplies, DescribesGuideErrors, RejectsMalformedGuideReplies,
                 LimitsGuideReplies, SuggestsGuideAddress, IgnoresLateGuideAnswers,
                 ReadsRootSwitchInAnyCase, KeepsTestForItsSettings, DropsOutdatedTestOnPage, DropsRestartForOtherInstallation,

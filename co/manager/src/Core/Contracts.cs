@@ -90,6 +90,7 @@ namespace U8CoManager
         public IUsageCommands Usage { get; set; }
         public IMaintenance Maintenance { get; set; }
         public IDatabaseCommands Database { get; set; }
+        public IAppServerCommands AppServer { get; set; }
         public IApiCaller Caller { get; set; }
         public IEventsCommands Events { get; set; }
         public AccountNames AccountNames { get; set; }

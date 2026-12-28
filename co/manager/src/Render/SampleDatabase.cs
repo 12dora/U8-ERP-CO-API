@@ -1,13 +1,18 @@
 namespace U8CoManager
 {
-    /// <summary>数据库连接页的虚构数据，经与实际相同的解析得到。</summary>
-    public sealed partial class Sample : IDatabaseCommands
+    /// <summary>服务器连接页的虚构数据，经与实际相同的解析得到。</summary>
+    public sealed partial class Sample : IDatabaseCommands, IAppServerCommands
     {
         public bool DedicatedLogin;
         public bool RightsMissing;
         public bool LoginRefused;
         public bool DatabaseChanged;
         public string SavedRevision = "sample";
+        public string AppServerAddress = "192.0.2.20";
+        public string AppServerRevision = "app-sample";
+        public bool AppServerUnreachable;
+        public bool AppServerDbFailed;
+        public bool AppServerChanged;
 
         DatabaseConnection IDatabaseCommands.Show()
         {
@@ -77,6 +82,68 @@ namespace U8CoManager
         public string LogFolder()
         {
             return "C:\\ProgramData\\U8Co\\u8co\\logs";
+        }
+
+        AppServerConnection IAppServerCommands.Show()
+        {
+            Check();
+            return new AppServerConnection
+            {
+                Server = AppServerAddress,
+                Revision = AppServerRevision,
+                DatabaseServerFollows = !DedicatedLogin
+            };
+        }
+
+        public AppServerReport Test(AppServerTest request)
+        {
+            Check();
+            return AppServerJson.Report(JsonMap.Parse(AppServerTestText(request)));
+        }
+
+        public AppServerSave Save(AppServerTest request, string revision)
+        {
+            Check();
+            if (AppServerChanged)
+            {
+                throw new ToolException("U8 应用服务器设置已被其他会话修改，请重新核对后再保存。", AppServerJson.Conflict);
+            }
+            AppServerReport report = AppServerJson.Report(JsonMap.Parse(AppServerTestText(request)));
+            if (!report.Ok)
+            {
+                return new AppServerSave { Saved = false, Report = report };
+            }
+            string next = (request.Server ?? "").Trim();
+            bool changed = !string.Equals(next, AppServerAddress, System.StringComparison.Ordinal);
+            if (changed)
+            {
+                AppServerAddress = next;
+                AppServerRevision = "app-saved";
+            }
+            return new AppServerSave
+            {
+                Saved = true,
+                RestartRequired = changed,
+                DatabaseServerFollows = !DedicatedLogin,
+                Report = report
+            };
+        }
+
+        string AppServerTestText(AppServerTest request)
+        {
+            string server = string.IsNullOrEmpty(request.Server) ? AppServerAddress : request.Server.Trim();
+            if (AppServerUnreachable)
+            {
+                return "{\"ok\":false,\"server\":\"" + server + "\",\"database_ok\":false,\"error\":\"server_unreachable\","
+                    + "\"code\":\"server_unreachable\",\"message\":\"无法连接 " + server + "，请核对服务器地址和网络\"}";
+            }
+            if (AppServerDbFailed)
+            {
+                return "{\"ok\":false,\"server\":\"" + server + "\",\"operator\":\"op001\",\"operator_name\":\"张三\",\"database_ok\":false,"
+                    + "\"error\":\"database_unreachable\",\"code\":\"database_unreachable\",\"message\":\"已登录 " + server + "，但无法打开账套数据库\"}";
+            }
+            return "{\"ok\":true,\"server\":\"" + server + "\",\"operator\":\"op001\",\"operator_name\":\"张三\",\"database_ok\":true,"
+                + "\"message\":\"登录成功：op001 张三，账套数据库已连通\"}";
         }
     }
 }

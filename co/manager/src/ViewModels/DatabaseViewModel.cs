@@ -6,27 +6,41 @@ using System.Windows.Input;
 
 namespace U8CoManager
 {
-    /// <summary>数据库连接：U8 连接服务读写数据库用 U8 登录的连接，还是专用账号。</summary>
+    /// <summary>服务器连接：U8 应用服务器地址与数据库连接配置。</summary>
     public sealed class DatabaseViewModel : PageViewModel
     {
+        sealed class Loaded
+        {
+            public AppServerConnection AppServer;
+            public DatabaseConnection Database;
+        }
+
+        AppServerConnection _appServer;
         DatabaseConnection _connection;
         DatabaseTest _test;
         bool _testing;
 
         public DatabaseViewModel(ShellViewModel shell)
-            : base(shell, "数据库连接", "Service")
+            : base(shell, "服务器连接", "Service")
         {
             Func<bool> idle = delegate { return !Shell.Busy && !_testing; };
+            ChangeAppServer = new Command(delegate { AskAppServer(); }, idle);
             UseLogin = new Command(delegate { AskLogin(); }, idle);
             Test = new Command(delegate { Forget(TestSaved()); }, idle);
             Restore = new Command(delegate { AskRestore(); }, idle);
             Script = new Command(delegate { Shell.Open(new GrantScriptDialog(Shell, Backend.Database, _connection.User)); });
         }
 
+        public ICommand ChangeAppServer { get; private set; }
         public ICommand UseLogin { get; private set; }
         public ICommand Test { get; private set; }
         public ICommand Restore { get; private set; }
         public ICommand Script { get; private set; }
+
+        public string AppServer
+        {
+            get { return _appServer == null || _appServer.Server == null ? "未能读取" : _appServer.Server; }
+        }
 
         public bool Dedicated
         {
@@ -50,7 +64,14 @@ namespace U8CoManager
 
         public string ServerSource
         {
-            get { return _connection != null && _connection.ServerSpecified ? "单独指定" : "取自 U8 配置"; }
+            get
+            {
+                if (_connection != null && _connection.ServerSpecified)
+                {
+                    return "单独指定";
+                }
+                return Dedicated ? "取自 U8 应用服务器" : "取自 U8 应用服务器，随登录测试一并验证";
+            }
         }
 
         // 只显示与页面上当前设置对应的测试结果。
@@ -100,6 +121,7 @@ namespace U8CoManager
         public override void Reset()
         {
             base.Reset();
+            _appServer = null;
             _connection = null;
             _test = null;
         }
@@ -111,19 +133,23 @@ namespace U8CoManager
                 Status = Loading();
             }
             Backend backend = Backend;
-            DatabaseConnection read = await Shell.Jobs.Run(delegate { return backend.Database.Show(); });
+            Loaded read = await Shell.Jobs.Run(delegate
+            {
+                return new Loaded { AppServer = backend.AppServer.Show(), Database = backend.Database.Show() };
+            });
             if (backend != Backend)
             {
                 return;
             }
-            _connection = read;
+            _appServer = read.AppServer;
+            _connection = read.Database;
             Status = null;
             Shown();
         }
 
         void Shown()
         {
-            Changed("Dedicated", "InUse", "UseLoginText", "Server", "ServerSource", "TestText", "TestState", "TestLevel", "Databases", "HasDatabases");
+            Changed("AppServer", "Dedicated", "InUse", "UseLoginText", "Server", "ServerSource", "TestText", "TestState", "TestLevel", "Databases", "HasDatabases");
             CommandManager.InvalidateRequerySuggested();
         }
 
@@ -158,6 +184,37 @@ namespace U8CoManager
         }
 
         // 以下操作都记下发起时的安装；每次等待之后换了安装的，后面的步骤和提示一律丢掉。
+        void AskAppServer()
+        {
+            Backend backend = Backend;
+            Shell.Open(new AppServerDialog(Shell, backend.AppServer, _appServer,
+                delegate(AppServerSave save) { Forget(AppServerSaved(backend, save)); },
+                delegate(string message) { Forget(Finish(backend, new Notice(Level.Bad, message))); }));
+        }
+
+        async Task AppServerSaved(Backend backend, AppServerSave save)
+        {
+            if (backend != Backend)
+            {
+                return;
+            }
+            _test = null;
+            await Reload();
+            if (backend != Backend)
+            {
+                return;
+            }
+            if (!save.RestartRequired)
+            {
+                Notice = new Notice(Level.Good, "U8 应用服务器地址未变化，测试已通过。");
+                return;
+            }
+            string done = save.DatabaseServerFollows
+                ? "U8 应用服务器已保存，数据库服务器地址将随之更新。"
+                : "U8 应用服务器已保存。";
+            await OfferRestart(backend, done);
+        }
+
         void AskLogin()
         {
             Backend backend = Backend;

@@ -34,4 +34,4 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Version 0.2.0
 
 - 工具不重复校验规则，错误说明取自命令的返回；只有新建密钥的调用方名称在对话框里先核对一次。密码只经标准输入传递，新密钥只经标准输出读取，不进参数、日志和临时文件。
 - 图标是主题里的矢量图形，不依赖图标字体。改动程序图标后用 `--render` 生成的 `app.ico` 替换本目录的同名文件；安装程序也用这个文件。
-- 保存访问设置和写入规则、导入证书、导出连接文件、更换连接密钥、备份和恢复、修改事件推送的设置运行 `api\windows` 下的 `set-access.ps1`、`set-policy.ps1`、`install-api.ps1`、`export-connection.ps1`、`rotate-secret.ps1`、`backup-config.ps1`、`restore-config.ps1`、`set-events.ps1`，从程序所在目录逐级向上（至多四级）查找。安装目录要保持仓库的相对位置；导入证书还需要 `api\windows\out\payload`。
+- 更改 U8 应用服务器（`--app-server`）与数据库连接（`--database`）直接调用 `u8co-bridge.exe`；保存访问设置和写入规则、导入证书、导出连接文件、更换连接密钥、备份和恢复、修改事件推送的设置运行 `api\windows` 下的 `set-access.ps1`、`set-policy.ps1`、`install-api.ps1`、`export-connection.ps1`、`rotate-secret.ps1`、`backup-config.ps1`、`restore-config.ps1`、`set-events.ps1`，从程序所在目录逐级向上（至多四级）查找。安装目录要保持仓库的相对位置；导入证书还需要 `api\windows\out\payload`。

@@ -9,6 +9,27 @@
     </Grid>
   </DataTemplate>
 
+  <DataTemplate DataType="{x:Type local:AppServerDialog}">
+    <StackPanel>
+      <StackPanel x:Name="Inputs">
+        <TextBlock Style="{StaticResource Para}" Margin="0,0,0,16" Text="填写 U8 应用服务器地址，并使用允许访问的账套和 U8 操作员验证登录及账套数据库连通。"/>
+        <TextBlock Style="{StaticResource Small}" Margin="0,-8,0,16" TextWrapping="Wrap" Text="当前未单独指定数据库服务器，保存后数据库服务器地址将随之更新。" Visibility="{Binding DatabaseServerFollows, Converter={StaticResource Show}}"/>
+        <local:Field Label="服务器地址" Hint="U8 应用服务器的计算机名或 IP 地址"><TextBox Text="{Binding Server, UpdateSourceTrigger=PropertyChanged}" Tag="例如 192.0.2.20"/></local:Field>
+        <local:Field Label="账套号"><TextBox Text="{Binding Account, UpdateSourceTrigger=PropertyChanged}" Tag="例如 801"/></local:Field>
+        <local:Field Label="年度"><TextBox Text="{Binding Year, UpdateSourceTrigger=PropertyChanged}"/></local:Field>
+        <ContentControl Content="{Binding}" ContentTemplate="{DynamicResource OperatorPasswordFields}" Focusable="False"/>
+      </StackPanel>
+      <Button Content="测试" Command="{Binding Test}" HorizontalAlignment="Left" Margin="0,12,0,0"/>
+      <StackPanel x:Name="Result" Margin="0,16,0,0">
+        <local:Badge Level="{Binding Level}" Text="{Binding Report.Summary, Mode=OneWay}"/>
+      </StackPanel>
+    </StackPanel>
+    <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding Report}" Value="{x:Null}"><Setter TargetName="Result" Property="Visibility" Value="Collapsed"/></DataTrigger>
+      <DataTrigger Binding="{Binding Working}" Value="True"><Setter TargetName="Inputs" Property="IsEnabled" Value="False"/></DataTrigger>
+    </DataTemplate.Triggers>
+  </DataTemplate>
+
   <DataTemplate DataType="{x:Type local:DatabaseLoginDialog}">
     <StackPanel>
       <StackPanel x:Name="Inputs">
