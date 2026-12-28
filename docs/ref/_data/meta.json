@@ -2942,10 +2942,14 @@
   "archives/create": {
    "*": "validate",
    "customer_bank": "rollback",
+   "equipment": "rollback",
+   "exchange_rate": "rollback",
+   "fa_card": "rollback",
    "pay_agreement": "rollback",
    "project": "rollback",
    "project_category": "rollback",
-   "vendor_bank": "rollback"
+   "vendor_bank": "rollback",
+   "vendor_contact": "rollback"
   },
   "archives/customer_address": "validate",
   "archives/customer_address_add": "validate",
@@ -2961,6 +2965,7 @@
    "customer_bank": "rollback",
    "customer_inventory": "rollback",
    "exchange_rate": "rollback",
+   "fa_card": "rollback",
    "pay_agreement": "rollback",
    "project": "rollback",
    "project_category": "rollback",
@@ -7377,7 +7382,7 @@
     "verifier"
    ],
    "dry_run": {
-    "create": "validate",
+    "create": "rollback",
     "delete": "rollback",
     "update": "rollback",
     "verify": "rollback"
@@ -13745,7 +13750,7 @@
   "transfer_request",
   "vendor_price_adjust"
  ],
- "revision": "d8bfe9f6b51b796f8307d2ffd653f28ceed1004ed5419168415d3c395d0fab89",
+ "revision": "853aa06eef1bbe7aa14753d859f2de0e636e2dbef06b80acf4697a03c6938458",
  "routes": [
   {
    "keys": [

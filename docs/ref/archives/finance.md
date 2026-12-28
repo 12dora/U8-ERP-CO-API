@@ -11,7 +11,7 @@ archives: account, currency, exchange_rate, settle_style, voucher_sign, bank, aa
 | --- | --- | --- |
 | `settle_style`、`bank`、`aa_bank`、`expense_item` | U8 EAI | U8 EAI |
 | `currency`、`voucher_sign` | U8 EAI（按总账 `GL` 登录） | 受控 SQL |
-| `exchange_rate` | U8 EAI 分发器（按 `GL` 登录） | 受控 SQL |
+| `exchange_rate` | 受控 SQL | 受控 SQL |
 | `pay_agreement` | 受控 SQL（U8 的 EAI 目录里没有这个档案） | 受控 SQL |
 
 费用项目（`expense_item`）走 U8 EAI `expenseitem` 读写，写入权限 `AS024`；不做费用项目分类档案。
@@ -312,9 +312,8 @@ archive: exchange_rate
 - 汇率必须大于 0、不超过 1000000000（400）。不收 `template`，其他标签 400「未知字段 x」。
 - 新增时 `rate`、`adjust_rate` 必须恰好给一个（400）。
 - 编码的年度必须是登录日期的年份（400）；浮动汇率的日必须在编码的年度、期间（自然月）里（400）。
-- 同一（币种、年度、期间、类型[、日]）已有汇率时 409 `state_mismatch`，请用修改。
-- U8 自行提交。调用后在新连接上回读，恰好一行且汇率一致才成功（浮动汇率按实际日期改写响应的 `code`）；有行但不唯一或汇率不符 504 `outcome_unknown`。
-- 未读到新行时按 U8 应答处理：U8 拒绝返回 409 `u8_rejected`，U8 返回成功但未写入返回 504 `outcome_unknown`。
+- 同一（币种、年度、期间、类型[、日]）已有汇率时 409 `state_mismatch`，请使用 `update` 修改。
+- 事务内先以 `HOLDLOCK` 锁定币种与总账期间结账状态，再以 `UPDLOCK, HOLDLOCK` 校验重复并写入 `exch`；提交前事务内复查不一致则回滚并返回 500，提交后新连接回读不一致返回 504 `outcome_unknown`。预演模式为 `rollback`。
 
 ### 修改 {#exchange-rate-update}
 
@@ -706,10 +705,10 @@ archive: pay_agreement
 <details markdown="1"><summary>U8 实现</summary>
 
 - 读取表：`code`（科目）、`foreigncurrency`、`exch`、`SettleStyle`、`dsign`、`Bank`、`AA_Bank`、`AA_Agreement`。科目按年度存，`exchange_rate` 的 `get`（按日期）和固定汇率口径同 U8 单据取汇率的逻辑。
-- EAI 对照文件与根标签：币种 `CurrencyXmlRs.xml`（EAI 报文发成 `<name>`），凭证类别 `DsignXmlRs.xml`（`<type>`），开户银行 `BankXmlRs.xml`（`bank`），结算方式 `BalanceTypeXmlRs.xml`（`balancetype`），银行档案 `AA_BankXmlRs.xml`（`aa_bank`）；汇率经 U8 EAI 分发器 `U8Distribute.iDistribute.ProcessEx`（根标签 `currencyrate`）。
+- EAI 对照文件与根标签：币种 `CurrencyXmlRs.xml`（EAI 报文发成 `<name>`），凭证类别 `DsignXmlRs.xml`（`<type>`），开户银行 `BankXmlRs.xml`（`bank`），结算方式 `BalanceTypeXmlRs.xml`（`balancetype`），银行档案 `AA_BankXmlRs.xml`（`aa_bank`）。
 - 币种、凭证类别新增走各自的 EAI 导入组件（总账登录），修改、删除走受控 SQL（EAI 组件只提供新增，按 `AS` 登录）：一个事务里锁住要改的行、重查门槛、写，提交后在新连接上回读，不一致 504 `outcome_unknown`。
 - 凭证类别新增时排序号在桥里串行计算，新增后核对排序号不重复（重复只记审计）。EAI 组件不可用时新增也可走受控 SQL。
-- 汇率修改、删除走受控 SQL：一个事务里锁住该编码下的汇率行、过门槛、逐行写、事务内复查，提交后在新连接上回读。预演新增停在调用之前（`validate`）。
+- 汇率新增、修改、删除均走受控 SQL：同一事务内先对币种与总账期间结账状态加共享锁，再锁住该编码下的汇率行、过门槛、写入并在事务内复查（不一致回滚返回 500），提交后在新连接上回读（不一致返回 504 `outcome_unknown`）。预演模式均为 `rollback`。
 - 汇率行 `exch`：`itype` 2 是记账汇率，3 是调整汇率，1 是浮动汇率，浮动汇率的日期在 `cdate`。
 - 读取表的主键列：科目 `ccode`、币种 `cexch_name`、结算方式 `cSSCode`、凭证类别 `csign`、开户银行 `cBCode`、银行档案 `cBankCode`、收付款协议 `cCode`。
 - 开户银行修改发整条记录（`proc=diffedit`）。

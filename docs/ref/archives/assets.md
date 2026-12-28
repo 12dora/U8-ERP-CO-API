@@ -105,13 +105,13 @@ archive: fa_card, equipment
 
 ## 固定资产卡片 {#fa-card}
 
-卡片新增经 U8 EAI 导入，由 U8 自行提交；卡片修改走受控 SQL。
+卡片新增、修改可直改项与撤销本期新增均通过受控 SQL 在单事务内执行，写入后于事务内回读核对（新增与撤销另核对汇总表 `fa_Total`，不一致则回滚），提交后再于新连接上回读确认。
 
-- U8 拒绝时 409 `u8_rejected`；回读不一致或应答无法解析 504 `outcome_unknown`。
-- 功能权限：新增 `FA1502`、撤销 `FA1506`、修改 `FA1505`（互不连带），另按使用部门查数据权限（403）。
-- 预演：新增、撤销是 `validate`，修改是 `rollback`。
+- 提交后回读不一致或确认失败返回 504 `outcome_unknown`。
+- 功能权限：新增 `FA1502`、撤销 `FA1506`、修改 `FA1505`（互不连带），另按使用部门核对数据权限（403）。
+- 预演：新增、修改、撤销均为 `rollback`。
 
-新增、撤销的期间检查（在调用 EAI 之前）：账套启用了固定资产，登录日期在固定资产当前期间，且该期间固定资产未结账，否则 409 `state_mismatch`。
+新增、撤销的期间检查：账套须已启用固定资产，登录日期须位于固定资产当前期间，且该期间固定资产未结账，否则返回 409 `state_mismatch`。
 
 ### 新增 {#fa-card-create}
 
@@ -134,23 +134,25 @@ archive: fa_card
 {"ok": true, "archive": "fa_card", "code": "000001", "asset_num": "A0001", "card_id": 1}
 ```
 
-- `code` 是**资产编号**（EAI 的 `assetno`，1 到 20 个字符，已存在 409），不是卡片编号；卡片编号由 U8 按编号规则编。响应的 `code` 是新卡片的卡片编号（之后 `get`、`delete` 用它），`asset_num` 是资产编号，`card_id` 是 U8 卡片内部编号。
+- `code` 是**资产编号**（`fa_Cards.sAssetNum`，1 到 20 个字符，已存在 409），不是卡片编号；卡片编号按账套选项 `bAutoFillNumber`、`iCardNumLen`、`sBeginCardNum` 分配。响应的 `code` 是新卡片的卡片编号（之后 `get`、`delete` 使用该编号），`asset_num` 是资产编号，`card_id` 是 U8 卡片内部编号。
 - 数字字段可以是 JSON 数字或数字字符串。`code` 之外的取值约束：
 
 | 字段 | 约束 |
 | --- | --- |
 | `name` | 最长 50 |
-| `original_value` | 大于 0，不超过 1e12 |
-| `start_date` | 必须早于固定资产当前期间的第一天（EAI 导入的是原始卡片） |
-| `type_code`、`dept_code` | 须是末级；`dept_code` 只支持单部门（比例 1） |
-| `useful_life_months`、`used_months` | 0 到 11988 的整数 |
-| `impairment` | 不小于 0，不超过 1e12 |
-| `accumulated_depreciation`、`net_salvage` | 不小于 0，不超过 1e12，且不超过原值 |
-| `net_salvage_rate` | 0 ≤ x < 1 |
+| `original_value` | 保留两位小数后须大于 0，不超过 1e12 |
+| `start_date` | 须早于固定资产当前期间的第一天（新增的是原始卡片） |
+| `type_code`、`origin_code`、`status_code`、`dept_code` | 须为末级；`origin_code` 须为增加方式；`dept_code` 仅支持单部门（比例 1） |
+| `depreciation_method_code` | 须存在；不支持工作量法（`bNeedWorkInfo = 1` 返回 400） |
+| `useful_life_months` | 0 到 11988 的整数；留空取资产类别默认值；计提折旧资产须大于 0 |
+| `used_months` | 0 到 11988 的整数，且不超过当前期间与开始使用期间之差减 1；留空为 0 |
+| `impairment` | 仅支持 0 或留空（非 0 返回 409，请在 U8 客户端处理） |
+| `accumulated_depreciation` | 不小于 0，不超过 1e12，且不超过原值减净残值 |
+| `net_salvage`、`net_salvage_rate` | `net_salvage` 不小于 0 且不超过原值，`net_salvage_rate` 满足 0 ≤ x < 1；仅传其一时自动换算另一项，两者皆留空时取资产类别默认净残值率，两者同传时须一致 |
 | `spec`、`location` | 最长 50 |
-| `keeper` | 最长 20 |
-| `currency` | 只收本位币名称，缺省本位币 |
-- 不收 `template`（400）。编码不存在或不是末级 400。
+| `keeper` | 最长 20；非空时须是人员档案里的编码或姓名 |
+| `currency` | 仅收本位币名称，留空取本位币 |
+- 不收 `template`（400）。编码不存在或不是末级返回 400。账套启用按资金来源或按项目计提折旧，或卡片编号方式非纯数字流水号时返回 409 `state_mismatch`。
 
 ### 修改 {#fa-card-update}
 
@@ -221,12 +223,12 @@ archive: fa_card
 ```
 
 - `code` 是卡片编号；不存在返回 404。
-- 只能撤销满足全部条件的卡片，否则 409 `state_mismatch`：当前期间录入；只有一个版本（没有变动单、没有减少、没有制单）；本期未计提折旧；资产编号不与其他卡片重复。
+- 仅可撤销满足全部条件的卡片，否则返回 409 `state_mismatch`：当前期间录入；单部门、单版本（无变动单、减少、制单、设备台账关联、工作量、资金来源、项目分配、存货关联、附属设备、附件、评估、拆卡、盘点、附表记录及减值准备）；本期未计提折旧；无人正在 U8 客户端编辑；资产编号不与其他卡片重复。
 - 资产减少、变动单删除不在 API 里，在 U8 客户端做。
 
 ## 设备台账 {#equipment}
 
-设备台账 `equipment` 只能新增，经 U8 官方 EAI 导入。修改 400「设备台账的 U8 官方导入（EAI eqdata）只支持新增，修改请在 U8 客户端处理」；删除 400「档案 equipment 不支持删除，请在 U8 客户端处理」。
+设备台账 `equipment` 仅支持新增，采用受控 SQL 写入 `EQ_EQData`（预演模式 `rollback`）。修改返回 400，删除返回 400，请在 U8 客户端处理。
 
 ### 新增 {#equipment-create}
 
@@ -241,16 +243,16 @@ archive: equipment
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "archive": "equipment", "code": "E0001",
- "fields": {"name": "示例设备", "cdepcode": "D901", "cmemo": "示例备注"}}
+ "fields": {"name": "示例设备", "ceqtypecode": "01", "cstacode": "01", "cdepcode": "D901", "cmemo": "示例备注"}}
 ```
 
 ```json 响应
 {"ok": true, "archive": "equipment", "code": "E0001"}
 ```
 
-- `fields` 必填 `name`，其余可选标签见上方字段表。制单人（登录操作员姓名）和日期（登录日期）由接口填写。
-- 功能权限「设备台账增加」`EQ0020208`，没有返回 403 `no_permission`。
-- 不收 `template`（400）。编码已存在 409。
+- `fields` 必填 `name`，写入时须提供已审核的设备类别 `ceqtypecode` 与设备状态 `cstacode`（未提供或不存在返回 409），部门 `cdepcode`、供应商 `cvencode`、ABC 分类 `cabccode`、上级设备 `csupeqcode`、安装位置 `cpcode`、固定资产编号 `cassetnum` 传入时逐项校验存在性（固定资产编号须唯一对应一张卡片，多于一张返回 409，并带出当前版本的 `cAssetName`、`cCardNum`）。制单人（登录操作员姓名）和日期（登录日期）由接口填写。
+- 功能权限「设备台账增加」`EQ0020208`，无权限返回 403 `no_permission`。
+- 不支持 `template`（400）。编码已存在返回 409。
 
 ## 固定资产变动单 {#changes-create}
 
@@ -345,9 +347,9 @@ POST fa/changes/create
 
 <details markdown="1"><summary>U8 实现</summary>
 
-- 卡片新增、设备新增经 U8 EAI 分发器（`U8Distribute.iDistribute.ProcessEx`；卡片根标签 `capitalasserts`，设备 `eqdata`）；表：`fa_Cards`（卡片，每次变动、减少新增一个版本）、`EQ_EQData`（设备台账）。
-- 卡片修改：U8 的 EAI 不提供卡片修改（`proc=edit` 回 710），所以桥用受控 SQL：一个事务里 `UPDLOCK, HOLDLOCK` 锁住该卡片的全部版本行，只写请求列出的可直改列，写后事务内回读并核对其余列没变，预演回滚，提交后在新连接上再回读（不符 504 `outcome_unknown`）。U8 自身的批量修改也按卡片编号写全部版本。
-- 卡片撤销：EAI `proc=delete`。
+- 卡片新增与撤销：U8 客户端的卡片保存与删除位于界面程序 `GDZC/GdzcSql.dll`，无独立无界面组件，接口采用受控 SQL（单事务内锁定 `fa_Objects` 计数器并持锁复核固定资产当前期间与结账标志，写入或删除 `fa_Cards`、`fa_DeptScale`、`fa_Cards_Detail`、`fa_DeprTransactions`、`fa_DeprTransactions_Detail`、`fa_ItemsManual`，更新 `fa_Total` 与基础档案引用计数，事务内回读并与 `fa_Total` 对账，预演回滚，提交后在新连接上回读确认）。表：`fa_Cards`（卡片，每次变动、减少新增一个版本）。
+- 卡片修改：U8 的 EAI 不提供卡片修改（`proc=edit` 回 710），接口采用受控 SQL：单事务内 `UPDLOCK, HOLDLOCK` 锁定该卡片的全部版本行并持锁复核当前期间未结账，仅写请求列出的可直改列，写后事务内回读并核对其余列未变，预演回滚，提交后在新连接上回读确认（不符返回 504 `outcome_unknown`）。U8 自身的批量修改也按卡片编号写全部版本。
+- 设备台账新增走受控 SQL（表 `EQ_EQData`）：同一事务内对编码加 `UPDLOCK, HOLDLOCK`，对引用的设备类别、设备状态、部门、供应商、ABC 分类、上级设备、安装位置及固定资产卡片加 `HOLDLOCK`（资产编号须唯一对应一张卡片，取 `sCardID` 最大的当前版本），补齐默认列并在事务内与提交后新连接各回读一次，预演模式为 `rollback`。
 - 变动单经 U8 官方 EAI 组件 `EAIFaCards.clsFaVouchers.Transact` 直接调用（分发器 `ProcessEx` 对变动单不可用），由 U8 自行提交；变动类型 1 到 13 对应的表和列：`fa_Cards`（`original_value` 等）、`fa_Status.sID`（使用状况）、`fa_Depreciations.sID`（折旧方法，`bNeedWorkInfo=1` 为按工作量计提）、`fa_AssetTypes.sNum`（类别）、`fa_Cards.dblCanWork`（工作总量）、`fa_Vouchers.sNum`（变动单号）、`fa_Cards.lOptID`（卡片版本号）。工作总量调整的报文：工作总量取 `value`，工作量单位取卡片的 `sWorkUnit`，累计工作量取卡片现有的累计工作量（`fa_WorkLoad` 当前年度 `iyear` 行的 `dblWorkT<固定资产当前期间>`，没有为 0），只改总量。EAI `proc=delete` 对变动单回 710「固定资产模块暂不提供delete功能」。
 - 锁键：卡片 `arc:fa_card:<编码>`。
 

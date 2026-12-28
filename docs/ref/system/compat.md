@@ -67,7 +67,7 @@ U8 被服务商打补丁或升级后，桥所在的 U8 可能与上次验收时�
 
 - 库对象：桥的 SQL 和登记表引用的表、视图、存储过程、函数；项目大类表、扩展自定义项表按名字模式监控。
 - COM：桥创建的组件和按名字调用的成员（系统组件和组件返回的子对象除外），以及 EAI 分发表转给的组件。
-- `assemblies`：除桥加载的 .NET 程序集和原生 DLL 外，含 U8 应用服务（`U8FAGHttpPool`）、生产制造服务（`U8MPool`）的程序文件和它们自身的程序集。
+- `assemblies`：除桥加载的 .NET 程序集和原生 DLL 外，含 U8 应用服务（`U8FAGHttpPool`）的程序文件和它自身的程序集。
 - `eai`：档案的字段表（`EAI\XML\RsXml`）、分发表与目录（`EAI\XML\Operation`）、桥用到的根标签的导入样式表（`EAI\XML\StyleSheet`）。
 
 ## 账套授权 {#authorization}

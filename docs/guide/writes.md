@@ -72,20 +72,20 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 | 模式 | 实现方式 | 覆盖程度 |
 | --- | --- | --- |
 | `rollback` | 桥在事务内实际调用 U8 业务组件或执行 SQL，在同一连接上读取事务内的新增或修改后单据，随后回滚 | 高：U8 的校验、编号、金额计算均已执行，返回的 `docs` 即为 U8 将保存的结果 |
-| `validate` | U8 组件自行提交、桥的事务无法控制（凭证导入、档案导入、U8 API 框架、审批服务等）。桥执行调用组件前的全部检查，停在调用之前 | 中：桥的检查已通过，但 U8 组件保存时的校验（必输项、结构完整性等）未执行，正式写入时仍可能被拒绝 |
+| `validate` | U8 组件或本机 U8 应用服务自行提交、桥的事务无法控制（凭证保存、档案导入、生产制造与物料清单组件、审批服务等）。桥执行调用前的全部检查，停在调用之前 | 中：桥的检查已通过，但 U8 保存时的校验（必输项、结构完整性等）未执行，正式写入时仍可能被拒绝 |
 | `plan` | 只出配对计划。仅 `arap/writeoff/auto` | 响应带 `mode: "plan"` |
 
 ### 各路由的模式 {#dry-run-routes}
 
 | 路由 | `rollback` | `validate` |
 | --- | --- | --- |
-| `vouchers/create`、`update`、`delete`、`verify`、`close`、`lock`、`generate` | 除 `validate` 清单以外的全部单据类型和操作，包括：生产订单的关闭、打开；报检单（`qm_*_inspect`）的生单；期初结存单（`stock_opening`）的删除、审核、弃审；供应商退款、客户退款、无来源销售出库、采购手工结算、红冲蓝字发票、参照退货申请单生成退货单 | 见表后的「`validate` 清单」 |
+| `vouchers/create`、`update`、`delete`、`verify`、`close`、`lock`、`generate` | 除 `validate` 清单以外的全部单据类型和操作，包括：生产订单的关闭、打开；报检单（`qm_*_inspect`）的生单；期初结存单（`stock_opening`）的新增、修改、删除、审核、弃审；供应商退款、客户退款、无来源销售出库、采购手工结算、红冲蓝字发票、参照退货申请单生成退货单 | 见表后的「`validate` 清单」 |
 | `gl/vouchers/*` | `void`、`unvoid`、`verify`、`unverify`、`sign`、`unsign`、`delete`（不调用 U8 应用服务，事务里按 SQL 写出预览后回滚）、`unpost`、`cash_flow` | `create`、`update`、`post`、`reverse`、`copy`、`compact` |
 | `gl/transfer/pnl` | — | 全部：U8 组件生成完停在 U8 应用服务保存之前，分录在 `detail.transfer`（收入、费用各一张） |
-| `gl/transfer/custom` | — | 全部：停在凭证导入之前，分录在 `detail.transfer` |
+| `gl/transfer/custom` | — | 全部：停在 U8 应用服务保存之前，分录在 `detail.transfer` |
 | `gl/transfer/fx` | — | 全部：U8 组件算完停在 U8 应用服务保存之前，分录在 `detail.transfer` |
 | `gl/options` | — | 全部 |
-| `archives/create`、`update`、`delete` | 项目、项目分类（`project`、`project_category`）、客户和供应商银行账户（`customer_bank`、`vendor_bank`）、收付款协议（`pay_agreement`）：新增、修改、删除。<br>币种、凭证类别、汇率、供应商联系人（`currency`、`voucher_sign`、`exchange_rate`、`vendor_contact`）：修改、删除。<br>固定资产卡片、自定义项（`fa_card`、`user_define`）：修改。<br>客户、供应商存货对照（`customer_inventory`、`vendor_inventory`）：修改、删除。 | 不在左列的组合，见下面的「档案的 `validate` 清单」 |
+| `archives/create`、`update`、`delete` | 项目、项目分类（`project`、`project_category`）、客户和供应商银行账户（`customer_bank`、`vendor_bank`）、收付款协议（`pay_agreement`）、汇率（`exchange_rate`）、供应商联系人（`vendor_contact`）：新增、修改、删除。<br>固定资产卡片（`fa_card`）：新增、修改、删除。<br>设备台账（`equipment`）：新增。<br>币种、凭证类别（`currency`、`voucher_sign`）：修改、删除。<br>自定义项（`user_define`）：修改。<br>客户、供应商存货对照（`customer_inventory`、`vendor_inventory`）：修改、删除。 | 不在左列的组合，见下面的「档案的 `validate` 清单」 |
 | `archives/customer_*` 专用路由（清单见下） | — | 全部（SQL，不走 EAI） |
 | `vouchers/head_fix`、`vouchers/so_defines`、`vouchers/tax_fix` | — | 全部（SQL，不走单据修改） |
 | `vouchers/position_clear` | 全部（采购入库、其他入出库、产成品入库、材料出库、销售出库） | — |
@@ -93,13 +93,13 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 | `archives/person_salesperson` | — | 全部：停在人员档案 EAI 修改之前，响应带 `archive`、`code`、`salesperson`、`changed` |
 | `archives/person_operator` | 全部：真实写入并回读，提交前回滚 | — |
 | `workflow/*` 写操作 | — | `submit`、`withdraw`、`approve`、`disagree`、`return`、`abandon`、`resubmit` |
-| `arap/*` | `writeoff`、`writeoff/cancel`、`voucher/delete`、`transfer`、`merge`、`red_offset`、`process/cancel`、`bad_debt`、`exchange_gain`、`exchange_gain/cancel` | `voucher`、`process/voucher`：桥算完分录、停在凭证导入之前，计划的凭证在 `detail` 里；`voucher/redo`：检查、重拼、前后对比后停在凭证导入之前，响应同正式重做（见 [凭证重做](../ref/arap/voucher.md#voucher-redo)） |
+| `arap/*` | `writeoff`、`writeoff/cancel`、`voucher/delete`、`transfer`、`merge`、`red_offset`、`process/cancel`、`bad_debt`、`exchange_gain`、`exchange_gain/cancel` | `voucher`、`process/voucher`：算完分录后停在 U8 应用服务保存之前，计划的凭证在 `detail` 里；`voucher/redo`：检查、重拼、前后对比后停在 U8 应用服务保存之前，响应同正式重做（见 [凭证重做](../ref/arap/voucher.md#voucher-redo)） |
 | `notes/create`、`notes/delete`、`notes/process` | 全部 | — |
 | `openings/post` | `post`、`unpost` | — |
 | `openings/arap` | `create`、`delete`、`verify`、`unverify` | — |
 | `periods/close` | `close`、`reopen`（含 `through`；预演不调用 U8 应用服务，总账也只在事务里改标志后回滚） | 涉及 U8 存货核算月结组件时（回滚后返回，不调用组件） |
 | `ia/post`、`ia/period_end` | `post`、`unpost`；`run`、`cancel`（走事务脚本时） | 走 U8 存货核算组件时（只做预检） |
-| `ia/voucher`、`ia/voucher/delete` | `ia/voucher/delete` | `ia/voucher`：拼好分录、取到外部业务号后停在凭证导入之前，计划在 `detail.vouchers` |
+| `ia/voucher`、`ia/voucher/delete` | `ia/voucher/delete` | `ia/voucher`：拼好分录、取到外部业务号后停在 U8 应用服务保存之前，计划在 `detail.vouchers` |
 | `ia/estimate_cost` | 全部：事务里实际写入、回读，提交前回滚 | — |
 | `fa/changes/create` | — | 全部：核对卡片、期间和变动内容后停在 U8 组件之前，`detail.fa_change` 带卡片、变动类型、期间、日期、变动前版本（有工作量信息时另带 `work_total`、`work_unit`、`work_done`） |
 | `arap/writeoff/auto` | — | —（`plan`） |
@@ -107,7 +107,7 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 档案的 `validate` 清单：
 
 - `archives/create`、`update`、`delete` 中走 EAI 的档案（含原因码 `reason`）。
-- 币种、凭证类别、汇率、供应商联系人的新增。
+- 币种、凭证类别的新增。
 - 客户联系人（`customer_contact`）。
 
 `archives/customer_*` 专用路由是指 `archives/` 下的 `customer_person`、`customer_fields`、`customer_address`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company`。
@@ -116,7 +116,6 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 
 | 单据 | 操作 |
 | --- | --- |
-| 期初结存单 `stock_opening` | 新增（EAI 导入） |
 | 生产订单 `production_order` | 新增、修改、删除、审核、弃审、参照销售订单生单 |
 | 物料清单 `bom` | 全部写操作 |
 | 退货申请单 `sale_return_apply` | 新增、修改、删除、审核、弃审（关闭、打开为 `rollback`） |
@@ -203,7 +202,7 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 
 | 键 | 出现在 | 含义 |
 | --- | --- | --- |
-| `stopped_before` | `validate` | 停在了哪个组件调用之前，如凭证导入、总账记账、U8 API 框架、质量检验或审批服务的入口（具体名称见页末「U8 实现」） |
+| `stopped_before` | `validate`（在调用前直接停止的路由） | 停在了哪个组件或服务调用之前，如凭证保存、总账记账、生产制造与物料清单组件、质量检验或审批服务的入口（具体名称与不带该键的预演见页末「U8 实现」） |
 | `gl` | 总账作废、审核、签字、删除等；`arap/voucher/delete` | 操作后（事务里）的凭证：`op`、`iyear`、`iperiod`、`csign`、`ino_id`、`lines`、`state` |
 | `voucher` | 总账 `create` / `update` / `copy`；`arap/voucher` | 将要保存的凭证：`op`、`iyear`、`iperiod`、`csign`、`ino_id`（修改时）、`date`、`maker`、`attachments`、`lines`、`lines_total` |
 | `post` | 总账 `post` | `iyear`、`iperiod`、`poster`、`vouchers`（`[{csign, ino_id}]`）、`first_posting_checks: "not_run"`（年度首张凭证的期初对账只有正式写入才执行） |
@@ -441,7 +440,7 @@ POST transactions
   - 写入限额和 API 频率限制按步骤数计；步骤数超过账套限额或 API 每分钟上限时返回 400。
 - **可组合的路由**：清单见 `meta` 的 `features.compose`（`{max_steps, max_ms, self_block_ms, routes}`）。只支持能在桥的单个事务内完成的路由和类型，下列返回 400 `not_composable`：
   - 超过 200 行的单据步骤（多来源按各来源行数合计，按行关闭按 `line_ids` 个数），即使 `maxLines` 更大；
-  - U8 自行提交的组件（EAI、U8API、质量组件、审批流、总账应用服务等）；总账凭证状态操作仅在 `glStateViaService=false` 时可组合；
+  - U8 自行提交的组件（EAI、生产制造与物料清单组件、质量组件、审批流、总账应用服务等）；总账凭证状态操作仅在 `glStateViaService=false` 时可组合；
   - 多段事务：制单（预演除外）、凭证重做、月末结账；
   - 长时操作 `ia/post`、`ia/period_end`，`openings/post` 的 `module=ia`；
   - `gl/vouchers/cash_flow`、专用审核路由、`arap/writeoff/auto`。
@@ -469,8 +468,9 @@ POST transactions
 - 预演的权威模式表在桥的 `DryRunModes`。
 - `rollback` 模式在提交点检查本连接上的事务还在（`@@TRANCOUNT` ≥ 1）。
 - `detail.stopped_before` 的取值举例：
-  - `U8FAGHttpPool voucher/SaveVoucher`（总账凭证新增、修改、复制；`glSaveViaService=false` 时为 `U8PzInsert.Transact`）。
-  - `U8PzInsert.Transact`、`GlPostTx.VouchPostAll`、`U8API MOrderAdd`、`UFQMCo.VoucherOperate(add)`、`AuditServiceProxy`。
+  - `U8FAGHttpPool voucher/SaveVoucher`（`gl/vouchers/create`、`update`、`copy`，`gl/transfer/*`，以及走 U8 制单引擎路径的 `arap/voucher`、`arap/process/voucher`）。
+  - `GlPostTx.VouchPostAll`、`U8 BFMomProcess_HMOSaveWithDocNoPara`、`UFQMCo.VoucherOperate(add)`、`AuditServiceProxy`。
+  - 经准备事务提交点回滚结束的 `validate` 预演（`gl/vouchers/reverse`、非引擎路径的 `arap/voucher` / `arap/process/voucher`、`ia/voucher`）以及返回专用正文的预演（如 `arap/voucher/redo`）不带 `stopped_before`。
 
 - 组合事务：开启后建临时表使连接进入 SQL 事务并记录 `transaction_id`。每步提交点、每步结束和最终提交前核对 `@@TRANCOUNT` 为 1 且标识不变；不符时停止后续步骤、回滚残留事务，台账记 `claimed`，返回 504 `outcome_unknown`。
 - 自阻塞看门狗：独立连接约每秒检测。当前步骤超过 `composeSelfBlockMs`、组合会话空闲超过该值、且本机本桥进程有会话被本组合阻塞超过该值时动作：进程内没有其他任务时中止被阻塞的会话，否则只中止组合自身的会话。

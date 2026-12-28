@@ -112,7 +112,7 @@
 | `u8AppServiceUrl` | 否 | `http://localhost:11525/u8api/fag/` | 本机 U8 应用服务地址。见下文「本机 U8 应用服务」 |
 | `u8AppServiceSeconds` | 否 | 60 | 单次调用本机 U8 应用服务的超时（秒），10 到 60 |
 | `glStateViaService` | 否 | `true` | 总账凭证状态操作是否经本机 U8 应用服务。见下文「本机 U8 应用服务」 |
-| `glSaveViaService` | 否 | `true` | 总账凭证新增、修改、复制是否经本机 U8 应用服务保存 |
+| `glSaveViaService` | 否 | `true` | 已停用，填写后不生效（保留读取以兼容既有配置；所有凭证均经本机 U8 应用服务保存） |
 | `glCloseViaService` | 否 | `true` | 总账月末结账、取消结账是否经本机 U8 应用服务 |
 | `serializeWrites` | 否 | `true` | 写闸门：`true`、`false` 或 `"account"`。见下文「写闸门」 |
 | `templateCache` | 否 | `true` | 空白模板缓存开关，只能写 `true` / `false`。见下文「空白模板缓存」 |
@@ -433,6 +433,7 @@ API 的 `U8CO_MAX_LINES` 与桥 `maxLines` 不一致时，API 启动时记一条
 - 只许 `http://localhost` 或 `http://127.0.0.1`（含端口和路径，末尾的 `/` 可省），其他地址服务不启动。
 - 端口是 U8FAGHttpPool 配置里的 `HttpListenPort`。
 - 用到它的操作：汇兑损益结转（`gl/transfer/fx`）和期间损益结转（`gl/transfer/pnl`）保存凭证，以及下表三个开关控制的操作。
+- 安装前探测（`--probe-host`）的检查项 `u8_app_service` 核对本机 `U8FAGHttpPool` 服务状态：运行中为 `ok`，未运行或未安装为 `warn`（不阻止安装，读取与其余业务单据不受影响）。
 
 `u8AppServiceSeconds` 是单次调用超时，连接、发送、接收共用一个时限：
 
@@ -440,18 +441,16 @@ API 的 `U8CO_MAX_LINES` 与桥 `maxLines` 不一致时，API 启动时记一条
 - 超时后桥回读定性：结转按外部业务号查到完整凭证、状态操作和结账 / 取消结账回读到目标状态才算成功，否则 504 `outcome_unknown`。
 - 月末结账检查超时返回 502 `u8_service_error`（未结账）。
 
-三个开关只能写 `true` / `false`（写成其他值服务不启动）。`true`：桥做完自己的检查后调用 U8FAGHttpPool，U8 自己写库并提交。`false`：供 U8 应用服务异常时运维回退，改后重启桥生效，不需要重新部署。
+以下开关只能写 `true` / `false`（写成其他值服务不启动）。`true`：桥做完自己的检查后调用 U8FAGHttpPool，U8 自己写库并提交。`false`：供 U8 应用服务异常时运维回退，改后重启桥生效，不需要重新部署。
 
 | 开关 | 控制的操作 | `true` 时调用 | `false` 时 |
 | --- | --- | --- | --- |
 | `glStateViaService` | 凭证作废、取消作废、审核、取消审核、出纳签字、取消签字、删除（`gl/vouchers/void` 等） | `voucher/CancelVoucher`、`RestoreVoucher`、`VoucherAudit`、`CancelVoucherAudit`、`CashierSign`、`CancelCashierSign`、`DeleteVoucher` | 桥按 U8 界面 SQL 写入 |
-| `glSaveViaService` | `gl/vouchers/create`、`update`、`copy` | `voucher/SaveVoucher`（同时补现金流量的凭证类别、生成凭证线索号） | EAI 凭证导入 `U8PzInsert`，桥补写现金流量凭证类别 |
 | `glCloseViaService` | `periods/close` 的总账步骤 | `balance/MonthCheck`（只在结账时，按结账条件 `GLMonthCheck` 放行）和 `balance/MonthSettle`；不在桥的事务里 | 只改 `GL_mend.bflag`，不做 U8 的对账检查，不改 `bflag_GLGZ`；与其他模块同一事务 |
 
-- `glStateViaService`、`glSaveViaService`：两种做法的门槛和响应相同，差异见 [U8 说明](u8-notes.md)第 10 节。
+- `glSaveViaService`：已停用，填写后不生效；所有凭证保存（新增、修改、复制、红字冲销、自定义转账、应收应付制单与重做、存货核算制单）均经本机 U8 应用服务 `voucher/SaveVoucher`。预演在保存前直接停止的路由（`gl/vouchers/create`、`update`、`copy`，`gl/transfer/*`，以及走 U8 制单引擎路径的 `arap/voucher`、`arap/process/voucher`）返回 `detail.stopped_before` 为 `U8FAGHttpPool voucher/SaveVoucher`；`gl/vouchers/reverse`、非引擎路径的 `arap/voucher` / `arap/process/voucher` 和 `ia/voucher` 在准备事务提交点回滚结束，`arap/voucher/redo` 返回专用前后对比正文，均不带 `stopped_before`。
+- `glStateViaService`：两种做法的门槛和响应相同，差异见 [U8 说明](u8-notes.md)第 10 节。
 - 预演（`dry_run`）：状态操作和结账不论开关都走 `false` 的做法（状态操作在事务里写完回滚）。
-- 预演保存凭证停在保存之前，`stopped_before` 分别是 `U8FAGHttpPool voucher/SaveVoucher` 和 `U8PzInsert.Transact`。
-- 红字冲销、自定义转账不受 `glSaveViaService` 影响。
 - 月末结账检查超过超时时也可用 `glCloseViaService: false`。见 [结账与取消结账](ref/period/close.md#gl-step)。
 
 #### 写闸门
@@ -888,7 +887,7 @@ U8 系统表清单（6 张核心表、删除顺序、6 张运行期清理表、`
 
 ### sql.json（可选） {#sql-json}
 
-缺省情况下，桥使用 U8 登录对象给出的数据库连接串（`UfDbName`），与 U8 客户端相同；U8 自己的连接通常是数据库的特权登录。需要让桥的直接 SQL 使用专用登录时，用管理工具的「数据库连接」页，或按下面的步骤：
+缺省情况下，桥使用 U8 登录对象给出的数据库连接串（`UfDbName`），与 U8 客户端相同；U8 自己的连接通常是数据库的特权登录。需要让桥的直接 SQL 使用专用登录时，用管理工具的「服务器连接」页，或按下面的步骤：
 
 1. 生成授权脚本，由 DBA 填写密码后在 U8 的 SQL Server 上执行：`u8co-bridge.exe --database script --user u8co_sql --root <目录>`。
 2. 从标准输入给出登录名和密码（数据库服务器不是 `u8Server` 的 1433 端口时再给 `server`），核对通过后保存：`u8co-bridge.exe --database set --root <目录>`。
@@ -968,6 +967,7 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）。
 | `--accounts` | 查看已缓存的账套名称清单 |
 | `--write-policy show\|check\|set\|draft` | 查看、校验和修改写入策略，见下文「修改策略」 |
 | `--database show\|test\|set\|clear\|script` | 查看、核对和切换桥连接数据库用的登录，生成授权脚本，见下文「管理命令」 |
+| `--app-server show\|test\|set` | 查看、测试和更改 `config.json` 中的 `u8Server`，见下文「管理命令」 |
 | `--json` | 只用于 `--check-config` 和上面的管理命令：标准输出一行纯 ASCII JSON |
 | `--root <目录>` | 运行目录 |
 | `--service-name <名字>` | 服务名，缺省 `u8co`。只含字母、数字、`.`、`_`、`-`，以字母或数字开头，最长 64 |
@@ -991,12 +991,13 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）。
 
 #### 管理命令
 
-供安装程序和管理工具调用。不加 `--json` 时输出简短中文。退出码：0 成功；1 命令行写法错误或意外错误；2 执行了但结果为否（探测有 `fail`、登录失败、输入被拒绝等，JSON 里有 `code`）；3 需要管理员身份或无权读写。`--login-check`、`--set-access`、`--diagnose`、`--accounts`、`--write-policy`、`--database` 需要管理员身份；除 `--probe-host`、`--compat-report` 外都必须给 `--root`。标准输入按 UTF-8 读。
+供安装程序和管理工具调用。不加 `--json` 时输出简短中文。退出码：0 成功；1 命令行写法错误或意外错误；2 执行了但结果为否（探测有 `fail`、登录失败、输入被拒绝等，JSON 里有 `code`）；3 需要管理员身份或无权读写。`--login-check`、`--set-access`、`--diagnose`、`--accounts`、`--write-policy`、`--database`、`--app-server` 需要管理员身份；除 `--probe-host`、`--compat-report` 外都必须给 `--root`。标准输入按 UTF-8 读。
 
 `--probe-host`：
 
 - 不要配置和运行目录，没装 .NET Framework 4.8 的机器也能运行（exe 可单独复制出来执行）。
-- 检查项 `id`：`windows`、`os64`、`dotnet`、`powershell`、`u8_home`、`u8_version`、`u8_server`、`license_server`、`u8_products`、`signatures`、`port`、`existing`，注册表读不出时另有 `u8_registration`、`u8_install_records`（`warn`），各有 `state`（`ok` / `warn` / `fail`）和中文 `text`。
+- 检查项 `id`：`windows`、`os64`、`dotnet`、`powershell`、`u8_home`、`u8_version`、`u8_server`、`u8_app_service`、`license_server`、`u8_products`、`signatures`、`port`、`existing`，注册表读不出时另有 `u8_registration`、`u8_install_records`（`warn`），各有 `state`（`ok` / `warn` / `fail`）和中文 `text`。
+- `u8_app_service` 检查本机 Windows 服务 `U8FAGHttpPool`：运行中为 `ok`，未运行或未安装为 `warn`（不会是 `fail`），影响总账、应收应付、存货核算凭证的保存与月末结账。
 - `u8_version`（`"18.0"` 或 `null`）取 U8 安装目录下 `Framework\UFSoft.U8.Framework.Login.BO.dll` 的文件版本，读不到时取安装记录中补丁的名称（`CP-U8V18.0-…`、`KB-U8V18.0-…`，版本不一致时不认）。检查项 `u8_version` 在版本为 18.0 时是 `ok`，其他版本或认不出时是 `warn`，不会是 `fail`；没有找到安装目录时不列。
 - `signature_problems` 列出 COM 签名自检中不匹配或缺失的功能（至多 50 项，没有为空数组）：`feature`、名称 `title`、组件成员 `components`、受影响的路由 `routes`。
 - `api_service` 表示本机能否运行 API 服务（64 位 Windows 6.3 及以上，即 Server 2012 R2、Windows 8.1 起）。
@@ -1023,6 +1024,17 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）。
 - `clear`：删除 `sql.json`，不留副本。
 - `set`、`clear` 可带 `--expect <revision>`，现有文件与它不符时不改，返回 `conflict`（退出码 1）。成功时带 `restart_required`，记审计 `database_login_changed`。
 - `script [--user <登录名>]`：输出 `script` 和 `file_name`。脚本可以重复执行：登录名不存在时用脚本里填写的密码建立，在需要的各库建用户并授权；启用 `idemLedger` 时建台账库和表。不给 `--user` 时用 `sql.json` 的登录名。脚本的说明里写明专用登录连接的数据库服务器。
+
+`--app-server`（不影响运行中的服务，每次登录用完即关；密码仅从标准输入读取，不进输出、报错和审计）：
+
+- `show`：`server`（当前 `u8Server`）、`revision`（`config.json` 原始字节的 SHA-256）、`database_server_follows`（未配置 `sql.json` 或 `sql.json` 未指定 `server` 时为 `true`，表示数据库服务器地址随 `u8Server` 走）。
+- `test`：标准输入 `{"server":"…","acc":"…","year":"…","operator":"…","password":"…","date":"…"}`（`date` 可省略，省略时取当天日期）。经目标服务器执行真实 U8 登录（与 `--login-check` 同一路径，登录等待上限 30 秒），登录成功后使用登录返回的连接对账套数据库执行 `SELECT 1`（连接与查询超时各 10 秒）。
+  - 返回 `server`、`database_ok`（布尔值）、`message`；登录成功时另含 `operator` 和 `operator_name`。
+  - 未通过时退出码 2，`error` 与 `code` 同值（如 `server_unreachable`、`login_failed`、`database_unreachable`、`login_refused`、`account_not_allowed`）。服务器地址错误或无法连接时，`message` 包含目标服务器地址。
+  - 输入格式无效时未作测试即拒绝（退出码 2），仅返回 `ok`、`code` 和 `message`，不含 `database_ok`。
+- `set`：标准输入同 `test`。先执行相同测试，通过后方写入 `config.json`（不提供强制保存）。仅修改顶层 `u8Server`（校验规则同 `config.json`），其余内容及 BOM、文件权限逐字保留并原子替换；写入后记审计 `app_server_changed`。
+  - 可带 `--expect <revision>`；`config.json` 已被其他会话修改时拒绝写入，返回 `conflict`（退出码 1）。
+  - 成功时另含 `changed`、`restart_required`、`database_server_follows` 和新的 `revision`；地址有变化时须重启服务方可生效。
 
 `--diagnose`：
 
@@ -1074,6 +1086,8 @@ u8co-bridge.exe --write-policy draft --freeze all|<账套,账套>|none [--reason
 u8co-bridge.exe --database show|test|clear [--expect <SHA-256>|none] [--json] --root <目录>
 u8co-bridge.exe --database set [--force] [--expect <SHA-256>|none] [--json] --root <目录>
 u8co-bridge.exe --database script [--user <登录名>] [--json] --root <目录>
+u8co-bridge.exe --app-server show|test [--json] --root <目录>
+u8co-bridge.exe --app-server set [--expect <SHA-256>|none] [--json] --root <目录>
 ```
 
 ### 安装脚本参数

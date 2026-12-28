@@ -27,7 +27,7 @@
 | 服务账号 | LocalSystem。服务没有桌面，U8 若弹出交互对话框，工作线程会被卡住，由看门狗处理（[架构](architecture.md)「超时和看门狗」） |
 | 网络 | 桥监听一个 TCP 端口（缺省 18089），只对 API 服务主机开放。桥使用 HTTP，必须放在受信任的网段（[安全](../SECURITY.md)） |
 | 数据库 | 缺省使用 U8 登录给出的连接串，无需另建登录。使用专用 SQL 登录见 [配置参考](configuration.md)「sql.json」，不能是 `sa`。带幂等键的写请求另用一个独立的[台账库](manual-install.md#幂等台账库) |
-| U8 服务 | U8 自身的服务须在运行。生产订单审核另需生产制造服务 `U8MPool` |
+| U8 服务 | U8 自身的服务须在运行 |
 | API 服务主机 | Windows 服务方式（自带 Python）、Docker，或 Python 3.12 以上（使用 [uv](https://docs.astral.sh/uv/)）；能访问桥的端口 |
 | 身份提供方 | 可选，见 [调用方认证](authentication.md)。使用时须是支持 client credentials 的 OIDC 提供方，API 主机能访问它的 JWKS |
 

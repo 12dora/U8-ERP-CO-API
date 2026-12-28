@@ -186,7 +186,7 @@ flag: AR, AP
 | 项 | 说明 |
 | --- | --- |
 | `lines`、`bills` | `lines` 是提交后回读的凭证行，每行另有 `bill_code`（来源单据号）。`bills` 是本凭证覆盖的单据 `[{"type","id","code","vouch_type"}]`（按请求顺序，单张制单也有一项）；`type`、`id`、`code` 是第一张。 |
-| `making_system` | `making_system` 是实际的制单系统（`AR` / `AP`，被拒时可能为 `GL`）。 |
+| `making_system` | `making_system` 是制单系统（`AR` 或 `AP`）。 |
 | `income_lines` | 销售发票另有 `income_lines`，见下节。 |
 | `lines` 辅助项 | 按科目给 `dept`、`person`、`customer`、`supplier`、`item_class`、`item`、`settle`、`bill_code`（没有为 `null`）；外币行另有 `currency`、`rate`、`debit_fc`、`credit_fc` |
 
@@ -420,7 +420,7 @@ off: partial
 | 应收（应付）在凭证月份或单据登记期间已结账 | 409 |
 | 提交前核对：凭证行、往来明细、发票线索号、表头凭证号仍引用该外部业务号 | 409 `u8_rejected`（回滚）；提交后读不出或仍有引用 504 `outcome_unknown`，已提交，先核对，请勿直接重试 |
 
-外部业务号不回退（同 U8）。凭证正处于一次未完成的重做中（见下文）时 409「凭证正在重做…」，再提交一次重做补完后即可取消。
+外部业务号不回退（同 U8）。若凭证由旧版导入器重做中断且尚未补回来源列（见下文），返回 409「凭证正在重做…」，补完后方可取消；经应用服务保存后中断的重做凭证保留外部业务号，可直接按外部业务号取消制单。
 
 ## 凭证重做 {#voucher-redo}
 
@@ -536,9 +536,7 @@ flag: AR, AP
 | `rebuild` | 请求带 `rebuild: true` 时返回 `true` |
 | `income_lines` | 同 [改写收入科目](#income-accounts) |
 
-预演（`dry_run: true`）过全部检查并重拼后停下，不调用 U8 凭证导入、不写任何数据；响应同正式响应，另有 `dry_run`、`mode: validate`。
-
-每次正式重做，U8 凭证导入另占一个总账外部业务号，留下的空号无害。
+预演（`dry_run: true`）完成全部检查并重拼后停下，不调用本机 U8 应用服务保存凭证、不写任何数据；响应同正式响应，另有 `dry_run`、`mode: validate`。
 
 ### 拒绝 {#redo-refusals}
 
@@ -554,7 +552,7 @@ flag: AR, AP
 | 现金、银行结算 | 收付款单、退款单的凭证含现金或银行科目：「现金或银行结算的收付款单、退款单不支持原号重做，请取消制单后重新制单」 |
 | 正负混行销售发票 | 「分录按单据的往来金额切分不开」，不支持重做；在 U8 客户端修改，或取消制单后重新制单 |
 | 其他无法补回来源列 | 重拼的分录导入后无法按单据补回，请在 U8 客户端修改 |
-| 检查后被改动 | 导入前发现凭证号、状态或分录变了（分录变化按 `stale`） |
+| 检查后被改动 | 保存前发现凭证号、状态或分录变了（分录变化按 `stale`） |
 
 U8 拒绝保存为 409 `u8_rejected`（带原文，凭证未变）。
 
@@ -573,13 +571,13 @@ U8 拒绝保存为 409 `u8_rejected`（带原文，凭证未变）。
 
 | 项 | 规则 |
 | --- | --- |
-| 504 | U8 凭证导入原号保存（自行提交）后，接口再补回来源列；此后的失败均为 504 `outcome_unknown`，凭证号和外部业务号不变 |
-| 处理 | 先核对凭证，再提交 `repair: true`，或用新的幂等键重做一次（同一个键会原样重放 504）。建议带[幂等键](../../guide/writes.md#idempotency) |
-| `repair: true` | 不能与 `digest`、`income_accounts`、`opposite_accounts`、`line_digests`、`expect`、`rebuild` 同给（400）。凭证正常时不做任何事 |
+| 504 | 本机 U8 应用服务原号保存（自行提交）后，接口再补写 `GL_CodeRemark`、`iprice`、四项分录元数据及往来明细；此后的失败均为 504 `outcome_unknown`，凭证号和外部业务号不变 |
+| 处理 | 先核对凭证并重新预演，以新的 `expect` 和新的幂等键再次提交凭证重做（按单据重拼、保存并完整回写；原幂等键会重放 504），或直接调用 [`arap/voucher/delete`](#voucher-delete) 按外部业务号取消制单。建议带[幂等键](../../guide/writes.md#idempotency) |
+| `repair: true` | 仅用于修复旧版导入器重做中断后来源列被清空的历史凭证（正常凭证或经应用服务保存后中断的凭证不做修改），不能与 `digest`、`income_accounts`、`opposite_accounts`、`line_digests`、`expect`、`rebuild` 同给（400） |
 | `repair` 响应 | `after` = `before`、`after_hash` = `rows_hash`，没有 `income_lines`。预演只在回滚的事务里补，`needs_repair: true` 表示正式提交会补 |
-| 补回条件 | 凭证未审核、未出纳签字、未记账、未被打开，且经核对确是那次重做的凭证；否则 409、不写任何数据，请在 U8 客户端核对 |
+| 补回条件 | 凭证未审核、未出纳签字、未记账、未被打开，且经核对确是旧版导入器中断的凭证；否则 409、不写任何数据，请在 U8 客户端核对 |
 | 补回时不检查 | 应收月结、单据登记期间、数据权限、修改他人凭证 |
-| 补回之前 | [`arap/voucher/delete`](#voucher-delete) 返回 409「凭证正在重做…」 |
+| 补回之前 | 仅针对旧版导入器遗留的待补回凭证，[`arap/voucher/delete`](#voucher-delete) 返回 409「凭证正在重做…」 |
 
 **权限**：功能权限同制单 `AR0508` / `AP0508`（没有单独的授权）；数据权限按单据表头的往来单位（客户或供应商）、部门、业务员。
 
@@ -682,11 +680,11 @@ off: partial
 - 取消制单的核对列：往来明细的 `cFlag` = `flag`、`cProcStyle = cVouchType`。
 - 外部业务号核对：总账凭证按 `coutbillsign` = 单据类型、`coutid` = 单号、`coutno_id` = 外部业务号匹配；`bill_code` 是凭证行的 `coutid`；往来明细上的凭证标记是 `cPZid`（= 凭证的 `coutno_id`）。
 - 分录来源：常规单据制单由接口按 U8 的制单规则拼分录；合并选项开启的合并制单、现结发票（`XJ`）、核销（`9P`）、外币坏账发生（`9G`）、直接转销法坏账（`9G` / `9H`）和 `use_engine` 预演经 U8 制单引擎 `U8ApVoucher.Voucher_Proc.AP_ZD` 生成分录。
-- 保存：经 U8 凭证导入组件 `U8PzInsert.clsPZInsert.Transact`（同总账新增，组件自行提交，不套在接口的事务里；调用前连接上有未结束的事务时不调用、返回 500），再做与 U8 相同的回写。
+- 保存：经本机 U8 应用服务（`U8FAGHttpPool` 的 `voucher/SaveVoucher`，自行提交，不套在接口的事务里；调用前连接上有未结束的事务时不调用、返回 500），保存后回读核对，再做与 U8 相同的回写。
 - 三步：
   1. 事务：带锁读单据、过前置检查、拼分录，取外部业务号：`Ap_CancelNo` 里 `cType='PZ'`、`cFlag=AR|AP` 的号加一（`AR` / `AP` 加 13 位补零数字，如 `AR0000000000001`；已被占用就往后跳），提交。
-  2. `Transact` 保存凭证（缺省 `renewproofno="y"`、U8 取凭证号；请求指定 `no` 时桥在第 1 步已复用 `GlCheck` 校验前后凭证序时与本期最新日期，预演与正式一致，再发 `renewproofno="n"` 与 `<voucher_id>`，U8 在手工编号账套上按该号保存）。报文带外部来源：`voucher_making_system` = `AR` / `AP`、`reserve1`（`coutsign`：付款单 `RP`、应付单 `AR`，其余同 `flag`；退款单两种均为 `RP`）、`reserve2` = 外部业务号、每条分录 `bill_type` / `bill_id` / `bill_date`（单据类型、单号、制单日期）。按 `AR` / `AP` 被拒且确认未写入时（指定 `no` 且目标号已被他人凭证占用时直接 409，不重试也不误报 504）改用 `GL` 再导一次（响应 `making_system` 说明实际值），仍被拒 409 `u8_rejected`。指定 `no` 时若 U8 编到了别的号，仅当未降级为 `GL`、目标号未写且新号上分录、外部业务号 `coutno_id`、制单日期与制单人均明确匹配本次调用时才补偿删除并 409，否则绝不删除、返回 504 并带出目标号与实际返回号。然后（不在事务里）核对 U8 返回的凭证号上正是这张凭证（行数、借贷合计、未记账），否则 504，不碰它。
-  3. 事务：补齐凭证的来源列（`coutsysname`、`coutsign`、`coutno_id`、`coutbillsign`、`coutid` 等）、与 U8 制单一致的列（受控科目行 `ccodecontrol` = 科目的 `cother`、`bvalueedit`、`bPCSedit`、`bCusSupInput` 为 0，其余行 `ccodecontrol='! AR AP #'`、这三列为 1；`bvouchmoneyhold=0`、`iprice=0`、`ctext1` / `ctext2` 为空、`doutdate` = 该行来源单据的单据日期；`GL_CodeRemark` 每个分录一行，U8 制的凭证通常也是这样，少数没有）和 `GL_CashTable.csign`，做回写：往来明细 `cPZid`、`dPZDate`、`cGLSign`、`iGLno_id`、`isignseq`（凭证的会计期间）、`ino_id`（该明细行所在分录的分录号）；发票表体 `cClue` = 外部业务号、`cPZNum`（如 `转-0001`）、`dSignDate`；收付款单、应收应付单表头 `cPzID`、`cPZNum`、`doutbilldate`。核对回写完整、外部业务号没有撞号（U8 客户端取号不等接口的锁：总账里只有本凭证用这个号，往来明细里用这个号的正好是本单的原始行），都对才提交。
+  2. 调用 `voucher/SaveVoucher` 保存凭证（未指定 `no` 时，自动编号由 U8 分配凭证号，手工编号由桥取本期该类别最大号加 1；请求指定 `no` 时桥在第 1 步已复用 `GlCheck` 校验前后凭证序时与本期最新日期，预演与正式一致，并按该号发送）。请求带完整来源列与逐行受控锁标志：`coutsysname` = `AR` / `AP`、`coutsign`（付款单 `RP`、应付单 `AR`，其余同 `flag`；退款单两种均为 `RP`）、`coutno_id` = 外部业务号、`coutaccset`、`ioutyear`、`ioutperiod`、`bvouchAddordele=1`、`bvouchmoneyhold=0`，以及每条分录的 `coutbillsign`、`coutid`、`doutbilldate`（制单日期）、`doutdate`（单据日期）、`cname`（业务员）与受控锁标志（受控科目行 `ccodecontrol` = 科目的 `cother`、`bvalueedit` / `bPCSedit` / `bCusSupInput` 为 0，其余行 `ccodecontrol='! AR AP #'`、三列为 1）。U8 提交时同时写入 `GL_CashTable.csign` 与 `cpzchcode`，不留 `GL_mvcontrol` 锁行。保存后在新连接上按 `coutno_id` 与发送前 `i_id` 高水位回读核对全部分录与 `cpzchcode`：U8 拒绝返回 409 `u8_rejected`（原文带回，未保存），服务不可达或登录失效返回 502 `u8_service_error`，结果不明返回 504 `outcome_unknown`。
+  3. 事务：幂等补写 `iprice=0`、`GL_CodeRemark`（每个分录一行，U8 制的凭证通常也是这样，少数没有）及来源列，做回写：往来明细 `cPZid`、`dPZDate`、`cGLSign`、`iGLno_id`、`isignseq`（凭证的会计期间）、`ino_id`（该明细行所在分录的分录号）；发票表体 `cClue` = 外部业务号、`cPZNum`（如 `转-0001`）、`dSignDate`；收付款单、应收应付单表头 `cPzID`、`cPZNum`、`doutbilldate`。核对回写完整、外部业务号没有撞号（U8 客户端取号不等接口的锁：总账里只有本凭证用这个号，往来明细里用这个号的正好是本单的原始行），都对才提交。
 - 第 3 步失败：撞号时仅按凭证键删除本凭证，不清除其他凭证的回写。
 - 锁键：单据键（`sale_invoice:<id>` 等）、`new:gl`（与总账新增共用）、`arap:voucher:AR|AP`，受全局写闸门约束。合并制单锁键是每张单据的单据键加凭证键。
 - 凭证之后可在总账审核、记账。
@@ -707,8 +705,8 @@ off: partial
 - 找凭证：按外部业务号（`GL_accvouch.coutno_id`）；找不到时按往来明细（`cPZid` = 外部业务号）记的 `dPZDate`、`cGLSign`、`iGLno_id` 找同年度、同类别、同凭证号、同制单日期的凭证，若它每一行的 `coutsysname` 为空、`coutno_id` 是 `GL` 开头的，并且都带导入器保留下来的制单标记（`bvouchAddordele=1`、`ioutperiod` 有值、`doutbilldate` = 往来明细的 `dPZDate`），即上次重做在导入之后中断的凭证。这些标记只排除在总账客户端录入的凭证；经凭证导入进总账的凭证（外部导入、本桥的总账接口等）同样带着，标记分不开，认错由补回前的核对挡住：按各单据的往来金额切分（借方、贷方合计都须等于往来金额）、往来分录的科目和往来单位须是该单据往来明细上的，再过带行锁的凭证状态闸门，任何一项不符均不写入。
 - 三步：
   1. 事务：带锁找凭证（中断的先在单独的事务里补回来源列）、闸门同取消制单的凭证闸门（文案「不能修改」），另要求引用它的往来明细均为本侧请求 `type` 对应单据类型（全部 8 类 AR/AP 单据：销售发票 `26`/`27`、采购发票 `01`/`02`/`03`、收付款单与退款单 `48`/`49`、应收应付单 `R0`/`P0`）的原始行（正负混行销售发票重做拒绝 409）；读前像、识别当前的收入 / 对方科目和摘要；核对 `expect`；按来源单据重拼（`ArapVoucherPlan` 同制单，没给的科目、摘要沿用当前值，给了 `line_digests` 时没给的行沿用认得出的按行摘要；凭证类别、制单日期、附单据数取原凭证；合并制单的单据按各自往来行的分录号排序，没有分录的行不参与）；核对不变量，并用第 3 步的算法在拼出的分录上试算一遍分录归属和往来明细对应，与拼出的不同就 409；提交（预演在此停止）。
-  2. 导入前复核凭证号、凭证状态、分录摘要（发生变化时返回 409，未写入任何数据；复核到导入器读凭证之间仍有毫秒级窗口），再 `U8PzInsert.Transact` 原号修改（`proc="edit"`、`renewproofno="false"`、`voucher_id` = 原凭证号，`enter` = 原制单人，导入器按它写 `cbill`）。导入器修改时删旧行插新行（`i_id`、`RowGuid`、`tvouchtime`、`cpzchcode` 重写），并将来源列改为总账自身的值：`coutsysname` 空、`coutsign` 空串、`coutno_id` 替换为新的 `GL` 外部业务号、`coutbillsign` / `coutid` / `coutaccset` / `ioutyear` / `doutdate` 清空、`ccodecontrol` 空、受控行的 `bvalueedit` / `bPCSedit` / `bCusSupInput` 改 1、`bvouchmoneyhold=1`、`ctext1` / `ctext2` 空串、`iprice` = 单价，删除 `GL_CodeRemark`；`ioutperiod`、`doutbilldate`、`bvouchAddordele`、往来明细、发票表体均不变。
-  3. 事务：用与制单第 3 步同一段回写补回全部来源列和 U8 制单的列。
+  2. 保存前复核凭证号、凭证状态、分录摘要（发生变化时返回 409，未写入任何数据），再经本机 U8 应用服务 `voucher/SaveVoucher` 原号替换（`_status="Update"`，原凭证号、原制单人、原外部业务号 `coutno_id` 与来源列、受控标志一并送出）。U8 删旧行插新行（重写 `i_id`、`RowGuid`、`tvouchtime`、`cpzchcode`）并直接保留全部来源列与锁标志，不留 `GL_mvcontrol` 锁行；保存后在新连接上按键回读核对全部分录、`cpzchcode` 与行替换标记。
+  3. 事务：用与制单第 3 步同一段回写幂等补写 `iprice=0`、`GL_CodeRemark` 及往来明细。
      - 每行属于哪张单据只按持久的数据算：借方行、贷方行各按单据顺序、按每张单据的往来金额切分（单张也要正好凑满）。
      - 写之前核对每张单据的往来分录：科目、借贷方向和往来单位是该单据往来明细上的，合计等于往来金额，每条分录的金额等于归到它的明细行合计。
      - 往来明细的 `ino_id` 按制单合并的规则指向本单据里科目、借贷方向、往来单位（以及分录带的部门、个人、项目）相符的分录；几条分录分不开（没有合并）时按顺序一行一条。金额为 0 或合并后抵消为 0 的行没有分录。

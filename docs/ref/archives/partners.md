@@ -374,8 +374,8 @@ archive: customer_bank, vendor_bank
 | 新增权限 | `CS020204` | `AS020305` |
 | 修改权限 | `CS020201` | `AS020301` |
 | 删除权限 | `CS020205` | `AS020306` |
-| 写入方式 | 新增、修改、删除都走 EAI（`customerlinker`） | 新增走 EAI，修改、删除走受控 SQL |
-| 预演 | `validate` | 新增 `validate`，修改、删除 `rollback` |
+| 写入方式 | 新增、修改、删除均走 EAI（`customerlinker`） | 新增、修改、删除均走受控 SQL |
+| 预演 | `validate` | `rollback` |
 
 ### 新增 {#contact-create}
 
@@ -414,11 +414,9 @@ archive: customer_contact, vendor_contact
 | `memo` | 240 |
 | 其余 | 100 到 255 |
 
-- 客户联系人没给性别、婚姻状况按「不详」；供应商联系人未传则不发。供应商联系人没有 `position`、`favorite`，列宽相同，字段见上方字段表。
-- 主要联系人 `be_main_linker`：供应商每家至多一个，已有其他主要联系人时新增或改成主要 409（须先修改原主要联系人）。
-- 调用后回读新行：恰好一行且字段一致才成功。
-- 有新行但不唯一或字段不符返回 504 `outcome_unknown`，消息带新行编码；请勿重发，以免重复。
-- 未读到新行时按 U8 应答处理：U8 拒绝返回 409，U8 返回成功但未写入返回 504。
+- 客户联系人未提供性别、婚姻状况时按「不详」写入；供应商联系人未提供则写入空值，新增时按供应商编码加 8 位流水号在事务内自动编号并生成 `OID`，不改供应商档案的主要联系人。供应商联系人不开放 `position`、`favorite`，列宽相同，字段见上方字段表。
+- 主要联系人 `be_main_linker`：供应商每家至多一个，已有其他主要联系人时新增或设为主要返回 409（须先修改原主要联系人）。
+- 客户联系人调用后回读新行：恰好一行且字段一致方可成功，不唯一或字段不符返回 504 `outcome_unknown`（消息带新行编码）；未读到新行时按 U8 应答返回 409 或 504。供应商联系人事务内写完并回读核对，提交后新连接回读不一致返回 504 `outcome_unknown`。
 
 ### 修改 {#contact-update}
 
@@ -802,7 +800,7 @@ POST archives/customer_fields
 - 读取：客户、供应商、两类分类的 EAI 标签来自 U8 的 RsXml 对照文件；`get` 读表后按对照表转换为标签。EAI 档案的 RsXml 与根标签：客户 `CustomerXmlRs.xml`（`customer`）、供应商 `VendorXmlRs.xml`（`vendor`）、客户分类 `CustomerClassXmlRs.xml`、供应商分类 `VendorClassXmlRs.xml`、地区分类 `DistrictClassXmlRs.xml`（`districtclass`）。表：`Customer`、`Vendor`、`CustomerClass`、`VendorClass`、`DistrictClass`、`TradeClass`、`CustomerBank`、`VendorBank`、`Crm_Contact`、`Ven_Contact`、`CusDeliverAdd`、`sa_invoicecustomers`。
 - 银行账户写入是桥的受控 SQL：一个事务里锁住上级行和它的全部账户，只改目标行，目标设为默认时清其他默认，并将上级档案的开户银行、银行账号、所属银行编码改为该账户的值（同 U8）；删除最后一个账户时，若上级档案上的账号即该账户则清空这三列。提交后在新连接上回读该上级的全部账户，与预期有任何不同 504。
 - 客户联系人写入走 EAI（`customerlinker`，`proc` 为 `add`、`edit`、`Delete`）；修改发整条当前记录再叠 `fields`，修改后回读比较整行，调用方没改的列（变更人、变更日期、rowversion 除外）有变化 504。
-- 供应商联系人新增经 U8 EAI 分发器（`U8Distribute.iDistribute.ProcessEx`，根标签 `vendorcontact`），U8 编号为供应商编码加 8 位流水，回读另要求与应答的 `u8key` 一致；修改、删除走受控 SQL（EAI 不支持）：一个事务里锁住该行，修改只写给出的标签，变更人、变更日期按本操作员、当前时间补上，事务内和提交后各回读一次。
+- 供应商联系人新增、修改、删除均走受控 SQL（表 `Ven_Contact`）：同一事务内加锁，新增按供应商编码加 8 位流水号生成编码并写入 `OID`、创建人、创建日期；修改仅写传入标签并更新变更人、变更日期；事务内和提交后各回读一次，预演模式均为 `rollback`。
 - `customer_person`：只写 `Customer.cCusPPerson`（EAI 的客户修改会改动银行账号、最后收款日等无关列）。部门对比 `Person.cDepCode` 与客户分管部门 `cCusDepart`；新部门须在 `Department` 中、末级（`bDepEnd=1`）且 `dDepEndDate` 为空或晚于登录日期。分管部门实际改动时，同一事务同步 `Customer_Auth`：`Account_ID` 为客户编码且 `Privilege_Type=0` 的行将 `Privilege_ID` 写成新部门，没有则插入（`autoId` 是 IDENTITY，插入不写该列）。U8 自维护列（修改人、修改日期、行版本）正常更新。
 - `customer_fields`：一个事务内 `UPDLOCK` 读出请求的列和校验要用的列，核对 `expect`，只 `UPDATE` 请求里列出的列，加修改人（操作员姓名）和修改日期，乐观锁 `pubufts`，写后同事务回读，不符回滚并返回 504。列对应见下表。建档日期列 `dCusCreateDatetime`。账套开启客户名称唯一指 `AccInformation` 的 AA `RptCusName=1`；唯一索引冲突码 2627、2601。
 

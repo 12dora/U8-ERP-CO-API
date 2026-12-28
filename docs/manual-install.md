@@ -13,6 +13,7 @@
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 .\out\u8co-bridge.exe --selftest
+.\out\u8co-bridge.exe --probe-host
 .\out\u8co-bridge.exe --check-signatures
 ```
 
@@ -21,6 +22,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
   产品版本号取自仓库根的 `VERSION`，写进程序的文件版本和健康检查的 `release`。
 - `--selftest` 核对协议测试向量并运行桥内部各模块的自检，退出码 0 为通过、1 为失败；不连 U8，不读密钥（[测试](testing.md)「桥的自检」）。
   U8 不在 `C:\U8SOFT` 时加 `--u8-home <U8 安装目录>`，自检会顺带核对该目录下的 EAI 字段对照表；没有 U8 的机器上这几项跳过。
+- `--probe-host` 检查本机操作系统、.NET Framework、PowerShell、U8 安装目录、本机 U8 应用服务（`U8FAGHttpPool`）、COM 签名与端口；`u8_app_service` 未运行或未安装时为 `warn`，影响总账、应收应付、存货核算凭证的保存与月末结账，不影响读取和其余业务单据。
 - `--check-signatures` 核对本机 U8 组件的注册和方法签名（[签名自检](#签名自检)），无需配置文件。安装前先执行一次，确认 U8 组件已注册且与桥的调用方式一致。
 
 ### 安装
@@ -110,7 +112,7 @@ $CLI login-check --base-url http://192.0.2.10:18089/u8co --acc 801 --year 2026 -
 
 - `summary`：`ok` 或 `mismatch:<n>`（n 为不通过的功能个数）。
 - `counts`：各状态的行数。
-- `features`：按功能（`login`、`sa`、`pu`、`st`、`arap`、`gl-write`、`arc-write`、`wf`、`mo` 等）给出名称 `title`、`status`、受影响的 `routes`，以及不通过或带提示的行（`progid`、`member`、`status`、`detail`、`note`）。
+- `features`：按功能（`login`、`sa`、`pu`、`st`、`arap`、`arc-write`、`wf`、`mo` 等）给出名称 `title`、`status`、受影响的 `routes`，以及不通过或带提示的行（`progid`、`member`、`status`、`detail`、`note`）。
 
 | 状态 | 含义 |
 | --- | --- |
@@ -129,7 +131,7 @@ $CLI login-check --base-url http://192.0.2.10:18089/u8co --acc 801 --year 2026 -
 - `GET health` 带 `"signatures"`（`pending`、`ok`、`mismatch:<n>`，自检本身失败时为 `unknown`，不含细节）。
 - 完整报告在签名调用的 `meta` 的 `features.signatures` 中。
 
-生产订单审核加载 U8 API 框架的 .NET 程序集时，桥先查找 `u8Home\UFMOM\U8APIFramework`，再查找 `Interop`、`EAI` 等其余目录；
+加载 U8 的 .NET 程序集时，桥按固定顺序查找 `u8Home` 下的 `U8M`、`Interop`、`EAI` 等子目录；
 
 每个实际加载的程序集按完整路径在审计日志中记一次 `"event":"assembly_loaded"`（`name`、`path`、`version`、`file_version`）。打补丁后据此确认使用的是哪一份程序集。
 

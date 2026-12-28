@@ -194,7 +194,7 @@ POST ia/voucher
 ```
 
 - 选单：`ids` 或 `month` 二选一（见下表）。凭证未审核、未记账。
-- `dry_run` 是 `validate` 模式：拼好分录、取到外部业务号后停在凭证导入之前，计划在 `detail.vouchers`。
+- `dry_run` 是 `validate` 模式：拼好分录、取到外部业务号后停在 U8 应用服务保存之前，计划在 `detail.vouchers`。
 - 逐张制单时每张凭证依次保存、回写、提交。第 2 张起失败时前面的保留：
     - 结果明确（如 409）时返回原状态码和错误码，结果不明时 504 `outcome_unknown`；
     - `error.detail.done` 是已完成的凭证（`pz_id`、`year`、`period`、`sign`、`no`、`bills`），`error.detail.pending` 是未制单的单据（`[{type, id}]`），消息里也列出已完成的凭证；
@@ -368,7 +368,7 @@ POST ia/estimate_cost
 
 **制单**
 
-- U8 的制单是界面（`CHHSSQL.DLL` 的制单窗体），没有无界面组件：桥照它的规则拼分录，经凭证导入 `U8PzInsert` 保存（同 `arap/voucher`），再按 U8 制单后的样子补凭证来源列、回写存货明细账。科目的取法同 U8 制单程序。
+- U8 的制单是界面（`CHHSSQL.DLL` 的制单窗体），没有无界面组件：桥照它的规则拼分录，经本机 U8 应用服务 `voucher/SaveVoucher` 保存（带上存货核算来源列与逐行编辑标志），再按 U8 制单后的样子补凭证来源列、回写存货明细账。科目的取法同 U8 制单程序。
 - 选单：
   - `type` 是 `IA_Subsidiary.cVouType`，`ids` 的 `id` 是出入库单 `RdRecordNN.ID`、调整单 `JustInVouch.id`；按月份选取 `IA_Subsidiary.iMonth`。
   - `merge` 的 `per_bill` / `all` 对应 U8 的 OneToOne / AllToOne。
@@ -379,7 +379,7 @@ POST ia/estimate_cost
   - 每行 `coutbillsign` / `coutid` / `doutdate` 是合并进来的单据中最大的类型、单号（成对业务是业务单号 `cBusCode`，同 U8）、日期。
   - `ccodecontrol`、`bvalueedit` 按科目的受控系统。
   - 存货方和发出商品方的分录 `bcodeedit=0`（不可改科目），其余 1（32 的对方科目可改）。
-- 导入：制单系统按 `IA` 导入。只有 U8 的拒绝原文指向制单系统（不认 `IA`）且确认没有写入时，才改按 `GL` 再导一次（来源列仍补成 `IA`）。其余拒绝 409 `u8_rejected`，带 U8 原文。
+- 保存：制单系统按 `IA` 经本机 U8 应用服务保存并按外部业务号回读，拒绝时 409 `u8_rejected`（带 U8 原文）。
 - 回写（同 U8）：
   - 存货明细账 `cPZID`、`iPZDate`、`cPZtype`（凭证类别）、`cPZdigest`、`cInvHead`、`cOppHead`；成对业务的 `cOppHead` 留空。
   - 销售出库（3201）的发出商品明细 `IA_EnSubsidiary`。

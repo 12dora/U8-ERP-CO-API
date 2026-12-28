@@ -96,7 +96,7 @@ type: stock_opening
 
 行上的 `cwhcode` 覆盖表头的仓库；`ddate` 不使用。字段名单以外的字段 `400`「期初结存单不能设置字段 x」。
 
-以下检查在调用 U8 之前完成，不通过 `400` 并带 `field`，避免只导入一部分行：
+以下检查在调用 U8 之前完成，不通过 `400` 并带 `field`：
 
 | 条件 | 说明 |
 | --- | --- |
@@ -109,8 +109,8 @@ type: stock_opening
 - 单据日期固定为库存启用日前一天，传入的 `ddate` 不使用，响应 `warnings` 给出提示。库存管理未启用 `409 state_mismatch`。
 - 只给单价或金额时，接口补另一项。
 - 保质期管理的存货没给 `imassdate`、`cmassunit` 时，新增和修改新增行都取存货档案。
-- 预演（`dry_run`）只做上述调用前的检查，不导入，响应 `detail.entries` 是将要建成的张数。见 [预演](../../guide/writes.md#dry-run)。
-- 部分行被 U8 拒绝时，接口删除本次已导入的单据再 `409 u8_rejected`（多行时按「第 n 行：原文」列出）。导入结果与请求对不上、回读失败或补偿删除失败时 `504 outcome_unknown`：先按列表核对，请勿直接重发。
+- 预演（`dry_run`）为 `rollback` 模式：在事务内执行新增并回读预览后回滚，响应 `detail.entries` 是将要建成的张数。见 [预演](../../guide/writes.md#dry-run)。
+- 全部请求行在单个事务内保存；任一行被 U8 拒绝时整笔回滚并返回 `409 u8_rejected`（多行时按「第 n 行：原文」列出），不留单据。货位管理的仓库提交前核对 `InvPosition` 写入一致，不符回滚。
 - 库存启用的第一个月已月结：`409 u8_rejected`「库存启用的第一个月已月结,不可以增加删除期初!」。存货核算已期初记账：`409 state_mismatch`「存货核算已期初记账，不能修改库存期初结存」。
 
 ## 修改 {#update}
@@ -189,8 +189,8 @@ action: verify, unverify
 <details markdown="1"><summary>U8 实现</summary>
 
 - 表 `rdrecord34` / `rdrecords34`，卡片 0319。
-- 新增走 U8 的 EAI 导入（`U8Distribute.iDistribute.ProcessEx`，报文根 `storeqc`），不走 `USERPCO.VoucherCO.Insert`（无界面调用时 U8 报「在对应所需名称或序数的集合中，未找到项目」）。U8 的期初结存单一张一行，所以请求的每一行建成一张单据。
-- EAI 导入由 U8 自行提交，不在请求的事务里。
+- 新增走 `USERPCO.VoucherCO.Insert("34", …)`，在请求连接的单个事务内逐行保存（每行建成一张单据，单号由 U8 按主键自编）。空白 DOM 取 U8 期初视图 `kcinit` 并补 `0 as id_1`、`'' as editprop`（`USERPDMO.OtherInPst.Insert` 须写入表体 `Id_1` 列，`KCQCHead`/`KCQCBody` 及 `Load("34", …, bGetBlank=true)` 均不含该列）；货位 DOM 传空，货位管理仓库由 U8 按表体 `cPosition` 写 `InvPosition` / `InvPositionSum`，提交前在事务内回读核对。
+- 任一行失败整笔事务回滚；预演在提交点回滚。
 - 登录日期：新增、修改、删除、审核、弃审均以库存启用日（第一个库存期间的第一天）登录 U8，不使用请求的 `date`（期初日可能落在没有会计期间的年度）。请求的 `date` 与启用日不同时，接口为本请求另登录一次，用完即关，不进登录缓存。
 - 单据日期取 `AccInformation` 的 `dSTStartDate` 减一天。
 - 审核走 `USERPCO.VoucherCO`；审核后接口在同一事务内将审核日期写为单据日期（U8 写的是登录日期）。

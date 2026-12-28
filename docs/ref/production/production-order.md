@@ -6,7 +6,7 @@ types: production_order
 
 生产订单（`production_order`）由订单行和每行的子件组成。`id` 是 `MoId`，行主键 `line_id` 是 `MoDId`。材料出库和产成品入库参照它生成，见[材料出库单](../stock/material-out.md)、[产成品入库单](../stock/product-in.md)。
 
-读取、列表和关闭登录 U8 子系统 `SA`，审核、新增、修改、删除登录 `MO`。新增、删除、审核、弃审经 U8 生产制造服务（`U8MPool`），它没在运行时返回 503 `u8_unavailable`；修改和参照销售订单生成不经过它。
+读取、列表和关闭登录 U8 子系统 `SA`，审核、新增、修改、删除登录 `MO`。新增、修改、审核、弃审、删除和参照销售订单生成均在桥进程内调用 U8 生产制造组件。
 
 ## 读取 {#load}
 
@@ -165,9 +165,9 @@ type: production_order
 
 | 情形 | 错误 |
 | --- | --- |
-| U8 拒绝 | 409 `u8_rejected`，原文取第一行（去除 .NET 异常类型名和堆栈） |
-| 生产制造服务未启动 | 503 `u8_unavailable` |
-| 调用中途异常或 IPC 错误，或 U8 返回成功却没有 `MoId`，且回读不一致 | 504 `outcome_unknown`；请勿重试，先按列表核对 |
+| U8 拒绝（提交前异常均回滚） | 409 `u8_rejected`，原文取第一行（去除 .NET 异常类型名和堆栈） |
+| U8 生产制造组件加载失败 | 503 `com_unavailable` |
+| 提交阶段异常，或 U8 返回成功却未能确认新 `MoId` | 504 `outcome_unknown`；请勿重试，先按列表核对 |
 
 通用规则见[新增](../../guide/vouchers.md#create)。
 
@@ -340,7 +340,7 @@ off: none
 
 - 功能权限：在「修改」`MO02001M` 之外，未审核另要「子件修改」`MO02001IM`（或列表的 `MO03001IM`），已审核另要「子件修改」`MO03002IM` 和「变更」`MO03002M`；涉及的行和每个子件（改仓库时原、新两个仓库都查）要在数据权限内，403。
 - 响应在改动的行（`details[]`）上给 `components`：每项 `allocate_id`（新增的是新主键）、`sort_seq`、`inv_code`、`qty`、`op`；`changed` 为改动的行数。没动的子件保留 `AllocateId` 和全部列。
-- 预演（`dry_run`，校验模式）在保存前停，`detail.input` 给分支（`audited`）和每项目标值。回读不符 504 `outcome_unknown`；保存报错且数据没有变化时 409 `u8_rejected`，生产制造服务未运行 503 `u8_unavailable`。
+- 预演（`dry_run`，校验模式）在保存前停，`detail.input` 给分支（`audited`）和每项目标值。回读不符 504 `outcome_unknown`；保存报错且数据未变化时 409 `u8_rejected`，U8 生产制造组件不可用时 503 `com_unavailable`。
 
 ## 删除 {#delete}
 
@@ -369,7 +369,7 @@ type: production_order
 | 已被材料出库单或产成品入库单引用 | 409 |
 
 - 功能权限「删除」（卡片 `MO02001D` 或生产订单列表 `MO03001D`），每行在数据权限内。
-- U8 拒绝 409 `u8_rejected`（原文第一行，去除堆栈），生产制造服务未启动 503，调用异常且表头仍在 504 `outcome_unknown`。
+- 提交前 U8 拒绝即回滚并返回 409 `u8_rejected`（原文第一行，去除堆栈），U8 生产制造组件不可用时 503 `com_unavailable`，提交阶段异常且表头仍在时 504 `outcome_unknown`。
 
 ## 审核与弃审 {#verify}
 
@@ -451,14 +451,17 @@ action: close, open
 
 **调用**
 
-- 新增走 U8 API 框架的 `MOrderAdd`，审核、弃审同一框架，删除是 `MOrderDelete`；都登录子系统 `MO`，U8 自行提交，不在接口的事务里。新订单制单人是操作员编码，`mo_class` 写 `DMoClass`。
+- 新增、修改、审核、弃审、删除均登录子系统 `MO`，在桥进程内调用 U8 客户端生产订单卡片与批处理同一套 .NET 组件（`MOMExecutor`、`MOrder`、`U8MCommonExecutor`、`BASExecutor`、`SFExecutor`），写入包在 U8 自身的事务（`TransactionCreator`）里。
+- 新增：建空白 `MOrderDs`，按 `MO21` 构造 `AutoDocNoGenerateParam`（未指定单号时由 `BFVoucher_GetVoucherID` 预取），经 `MOrder` 业务对象赋值表头、行和子件，在事务内 `Pack` 后保存：无子件走 `BFMomProcess_HMOSaveWithDocNoPara`（按 BOM 展开），有子件走 `BFMomProcess_ExPortMOSave`。新订单制单人为操作员编码，`mo_class` 写 `MoClass`。
+- 审核与弃审：`BFMOrder_LoadData` 装载订单行，事务内调用 `BFMomProcess_MOStatusProcess`（`RLS` / `UNR`）并核对每行 `Errflag`（任一行失败即回滚并 409），按选项写变更日志（`BFMomProcess_SaveVariation`），审核且启用自动工序计划（`AutoSFCFlag`）时调用 `BFSfcProcess_MoToMoRouting`。
+- 删除：`BFMOrder_LoadData` / `BFMOrder_LoadMoAllocates` / `BFMOrder_LoadMoAllocateSubs` 装载整单，事务内调用 `MOrder.Delete` 与 `BFMomProcess_HMOSaveWithDocNoPara`，按选项写变更日志。
 - 关闭、打开：U8 没有对应 API，接口在请求连接的事务里调用 `Usp_MO_Close` / `Usp_MO_UnClose`（`@v_closeflag=0`，不关闭在制订单）。
 - 参照销售订单：U8 组件「生产订单生成」，逐行提交；剩余数量是 `iQuantity - HandToTKeepQty - iMoQuantity - fomquantity`。
 - 修改（行字段、`allocations`、`components`）：与 U8 生产订单卡片同一套组件，见下。
 
 **新增的结果确认**
 
-新 `MoId` 取自 U8 返回的实体并回读确认。无法确认时，接口查询调用前最大主键之后由本操作员新增的订单。只有一张订单包含请求中的存货，且创建时间、订单行和可核对字段均匹配时，才确认成功。候选不唯一、回读失败或请求含无法核对的 `bom_version`、`bom_ident` 时返回 504 `outcome_unknown`。IPC 错误且没有候选单时返回 503 `u8_unavailable`。
+新 `MoId` 由保存方法直接返回并在新连接上回读确认。提交阶段异常或无法确认时，接口查询调用前最大主键之后由本操作员新增的订单。仅有一张订单包含请求中的存货，且创建时间、订单行和可核对字段均匹配时，确认成功。候选不唯一、回读失败或请求含无法核对的 `bom_version`、`bom_ident` 时返回 504 `outcome_unknown`。
 
 **修改**
 
