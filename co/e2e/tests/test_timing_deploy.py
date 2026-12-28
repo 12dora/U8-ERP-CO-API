@@ -436,6 +436,21 @@ class RemoteScriptContracts(unittest.TestCase):
         self.assertIn("bridgelib.ps1", text)
         self.assertNotIn("secret.hex", text)
 
+    def test_redeploy_stops_new_bridge_before_restore(self) -> None:
+        # 新程序启动后核对失败时 exe 被它占用：先停再换回上一份，停不下来就不覆盖。
+        text = (_REMOTE / "service-redeploy.ps1").read_text(encoding="utf-8")
+        stop = text[text.index("function Stop-ForRestore") : text.index("function Repair-Bridge")]
+        self.assertLess(stop.index("service-stop.ps1"), stop.index("Stop-BridgeLeftover"))
+        repair = text[text.index("function Repair-Bridge") : text.index("function Update-InstalledBridge")]
+        self.assertIn("$script:Replacing -and (Stop-ForRestore)) { Restore-Previous }", repair)
+
+    def test_health_waits_for_the_audit_line(self) -> None:
+        # 审计行可能比应答晚落盘，一次没看到不判定为别的桥。
+        text = (_REMOTE / "bridgelib.ps1").read_text(encoding="utf-8")
+        body = text[text.index("function Test-ServiceHealth") :]
+        self.assertIn("Wait-AuditGrew $mark", body)
+        self.assertLess(body.index("$silent -lt 3"), body.index("throw ("))
+
     def test_probe_is_read_only(self) -> None:
         text = (_REMOTE / "bridge-hash.ps1").read_text(encoding="utf-8")
         for word in (

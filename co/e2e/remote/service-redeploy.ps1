@@ -106,8 +106,21 @@ function Restore-Previous {
     Restore-One ($script:Exe + ".config.prev") ($script:Exe + ".config") ("已恢复上一份 " + $script:Exe + ".config")
 }
 
+# 失败时新程序可能已在运行，exe 被占用：先停服务并确认进程退出，再换回上一份。停不下来就不覆盖，保留现有的整套文件。
+function Stop-ForRestore {
+    try {
+        & (Join-Path $PSScriptRoot "service-stop.ps1") | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "停止服务失败" }
+        [void](Stop-BridgeLeftover 60)
+        return $true
+    } catch {
+        Write-Host ("恢复前停止服务失败，未恢复上一份: " + $_.Exception.Message)
+        return $false
+    }
+}
+
 function Repair-Bridge {
-    if ($script:Replacing) { Restore-Previous }
+    if ($script:Replacing -and (Stop-ForRestore)) { Restore-Previous }
     try {
         Start-Installed
     } catch {

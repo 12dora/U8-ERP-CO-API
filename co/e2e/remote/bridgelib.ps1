@@ -96,9 +96,21 @@ function Test-AuditGrew($Mark) {
     return ($now.size -gt $Mark.size)
 }
 
+# 审计行可能比应答晚落盘（日志大、刚启动时磁盘忙），应答后最多等 $Seconds 秒。
+function Wait-AuditGrew($Mark, [int]$Seconds) {
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
+        if (Test-AuditGrew $Mark) { return $true }
+        Start-Sleep -Milliseconds 200
+    }
+    return (Test-AuditGrew $Mark)
+}
+
+# 有应答而没有新审计行时换下一次再问；连续三次都没有，才判定端口上不是本通道的桥。
 function Test-ServiceHealth([int]$Tries = 10) {
     $url = "http://127.0.0.1:" + [int]$script:Cfg.BridgePort + [string]$script:Cfg.BridgePath + "/v1/health"
     $i = 0
+    $silent = 0
     while ($i -lt $Tries) {
         $mark = Get-AuditMark
         $resp = $null
@@ -108,7 +120,9 @@ function Test-ServiceHealth([int]$Tries = 10) {
             Start-Sleep -Seconds 1
         }
         if ($null -ne $resp -and $resp.StatusCode -eq 200 -and $resp.Content.Contains('"ok":true')) {
-            if (Test-AuditGrew $mark) { return }
+            if (Wait-AuditGrew $mark 3) { return }
+            $silent = $silent + 1
+            if ($silent -lt 3) { continue }
             throw ("端口 " + [int]$script:Cfg.BridgePort + " 上应答健康检查的不是本通道的桥（" + (Get-BridgePath "logs") + " 没有新的审计行），检查是否与别的桥用了同一个端口")
         }
         $i = $i + 1
