@@ -27,8 +27,8 @@ REDO_HELP = (
     "按来源单据重新生成凭证并原号保存，支持 8 类应收应付单据（现金、银行结算的收付款单和退款单除外）。凭证号、制单日期、外部业务号不变；只改请求给出的摘要、收入或对方科目和按行摘要，"
     "其余沿用原凭证，数量取自单据。rebuild: true 按当前制单规则整张重拼（不沿用原科目、摘要、辅助项和附单据数，允许合并原逐行拆分的往来行，"
     "正式提交须带 expect.rows_hash 与 expect.after_hash）。"
-    "在 U8 客户端手工修改过的内容会被覆盖（见 hand_edited）。建议先 dry_run 核对前后分录，提交时带 expect.rows_hash，避免覆盖预览后的改动。"
-    "收到 504 outcome_unknown 时先核对凭证，再用 repair: true 补完。"
+    "在 U8 客户端手工修改过的内容会被覆盖（见 hand_edited）。建议先 dry_run 核对分录，提交时带 expect.rows_hash。"
+    "收到 504 时重新预演，再以新的 expect 和幂等键提交（repair: true 仅修复旧版遗留的凭证）。"
 )
 
 
@@ -53,8 +53,8 @@ class CoArapVoucherRedoIn(CoAuth):
     expect: RedoExpect | None = Field(None, description="预览时的凭证行摘要，防止提交前凭证或重拼结果被改")
     repair: StrictBool | None = Field(
         None,
-        description="true：只补完上次中断的重做（凭证正常时不做任何事），返回凭证现状；"
-        "不能与 digest、income_accounts、opposite_accounts、line_digests、expect、rebuild 同给",
+        description="true：仅补完旧版导入器重做中断后来源列被清空的历史凭证（正常凭证不做修改），返回凭证现状；"
+        "保存后中断的重做：重新预演后以新的 expect 和幂等键提交。不能与 digest、income_accounts、opposite_accounts、line_digests、expect、rebuild 同给",
     )
     rebuild: StrictBool | None = Field(
         None,

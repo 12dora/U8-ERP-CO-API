@@ -36,7 +36,7 @@ namespace U8Co
         static readonly string[] CheckIds = new string[]
         {
             "windows", "os64", "dotnet", "powershell", "u8_registration", "u8_home", "u8_version", "u8_server",
-            "license_server", "u8_install_records", "u8_products", "signatures"
+            "u8_app_service", "license_server", "u8_install_records", "u8_products", "signatures"
         };
         static readonly string[] Statuses = new string[] { "ok", "mismatch", "missing", "unknown" };
         // 超过 MaxBytes 时逐级收紧：每个功能列出的问题行数、列出的补丁数。

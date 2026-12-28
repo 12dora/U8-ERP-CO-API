@@ -1,11 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Text;
 
 namespace U8Co
 {
-    // 一种汇率：exch.itype（1 浮动、2 记账 / 固定、3 调整）、请求里的标签和值、EAI 报文的 date。
+    // 一种汇率：exch.itype（1 浮动、2 记账 / 固定、3 调整）、请求里的标签和值、exch.cdate。
     internal sealed class ExchPlan
     {
         public int Type;
@@ -16,16 +15,13 @@ namespace U8Co
 
     // 汇率（exchange_rate，表 exch）写入。编码与读取相同："<币种>:<年度>:<期间>" 是固定汇率的一个期间
     // （fields：rate 记账汇率 itype 2、adjust_rate 调整汇率 itype 3），"<币种>:<年度>:<期间>:<日>" 是一天的浮动汇率（rate，itype 1）。
-    // 新增走 U8 官方 EAI 分发器（roottag currencyrate → U8PzInsert.icurrencyrate）：报文没有年度，U8 写登录年度，
-    // 所以编码的年度必须是登录年度；同一键已存在时 U8 回「导入完成！」却不改汇率，桥先查、存在就 409，改用 update。
-    // 一次新增只写一种汇率（rate 或 adjust_rate），免得第二种被拒时第一种已自行提交。
-    // proc='edit' 实测回「暂不提供此项功能」：修改、删除走受控 SQL（ArcExchSql）。
+    // 新增、修改、删除均走受控 SQL（ArcExchSql）；同一键已存在时新增 409，改用 update。
+    // 一次新增只写一种汇率（rate 或 adjust_rate）。
     // 闸门（ArcExchSql.Gate）：币种必须存在；本位币没有汇率；总账该年度该期间已结账（GL_mend.bflag）时不能写。
     internal static class ArcExchWrite
     {
         internal const string RateTag = "rate";
         internal const string AdjustTag = "adjust_rate";
-        internal const string Root = "currencyrate";
         // 汇率上限：exch.nflat 是 float，这里只挡明显错误的值。
         const decimal MaxRate = 1000000000m;
 
@@ -107,30 +103,15 @@ namespace U8Co
         {
             ArcGuard.Permit(ctx, req);
             ExchKey key = ExchKey.Parse(req.Code, "code");
-            if (req.Op != "create")
+            if (req.Op == "create")
             {
-                return ArcExchSql.Write(ctx, req, key);
+                int login = GlState.LoginYear(ctx);
+                if (key.Year != login)
+                {
+                    throw ArcReq.Bad("U8 按登录日期的年度写汇率：新增时 code 的年度必须是 " + login.ToString(CultureInfo.InvariantCulture), "code");
+                }
             }
-            return Create(ctx, req, key);
-        }
-
-        static ApiResult Create(WorkContext ctx, ArcReq req, ExchKey key)
-        {
-            int login = GlState.LoginYear(ctx);
-            if (key.Year != login)
-            {
-                throw ArcReq.Bad("U8 按登录日期的年度写汇率：新增时 code 的年度必须是 " + login.ToString(CultureInfo.InvariantCulture), "code");
-            }
-            object conn = ctx.Conn;
-            ArcExchSql.Gate(conn, req, key);
-            ExchPlan plan = Plans(req, key)[0];
-            if (ArcExchSql.Find(conn, key, plan.Type).Count > 0)
-            {
-                throw ArcGuard.State("汇率 " + req.Code + " 的" + Label(plan.Type) + "已存在，请用 update 修改");
-            }
-            string xml = Envelope(key, plan);
-            return ArcPartnerRun.Eai(ctx, req, "add", EaiDistribute.What, delegate { return EaiDistribute.Call(ctx, xml); },
-                delegate(object fresh) { return ArcExchSql.Created(fresh, req, key, plan); });
+            return ArcExchSql.Write(ctx, req, key);
         }
 
         // 请求里给了的汇率，按 rate、adjust_rate 的次序。
@@ -161,18 +142,6 @@ namespace U8Co
         internal static string Label(int type)
         {
             return type == 3 ? "调整汇率" : type == 1 ? "浮动汇率" : "记账汇率";
-        }
-
-        // 报文（Template\CurrencyRate.xml）：name 币种、period 会计期间、type、date、rate；不发 id（U8 自动编号）。
-        internal static string Envelope(ExchKey key, ExchPlan plan)
-        {
-            StringBuilder sb = EaiDistribute.Begin(Root, "add");
-            ArcPartnerXml.Tag(sb, "name", key.Currency);
-            ArcPartnerXml.Tag(sb, "period", key.Period.ToString(CultureInfo.InvariantCulture));
-            ArcPartnerXml.Tag(sb, "type", plan.Type.ToString(CultureInfo.InvariantCulture));
-            ArcPartnerXml.Tag(sb, "date", plan.Date);
-            ArcPartnerXml.Tag(sb, "rate", plan.Value);
-            return EaiDistribute.End(sb, Root);
         }
     }
 }

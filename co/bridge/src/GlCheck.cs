@@ -236,6 +236,7 @@ namespace U8Co
         // 制单序时（bMakShtSort）：新凭证日期不早于本期同类别最后一张；修改时夹在前后两张之间。
         public static void Order(object conn, GlKey key, string date, bool update)
         {
+            NotFuture(conn, date);
             if (!GlState.Option(conn, "bMakShtSort", true))
             {
                 return;
@@ -246,6 +247,7 @@ namespace U8Co
         // 指定空号新增时的制单序时（bMakShtSort）：夹在前后两张之间，且不早于本期同类别已制单的最新日期（与 U8 导入器新增规则一致）。
         public static void OrderForFixedNo(object conn, GlKey key, string date)
         {
+            NotFuture(conn, date);
             if (!GlState.Option(conn, "bMakShtSort", true))
             {
                 return;
@@ -257,6 +259,22 @@ namespace U8Co
             {
                 throw GlState.Refuse(err);
             }
+        }
+
+        // U8 应用服务保存时拒绝晚于服务器当天的凭证日期（「日期不能滞后系统日期」）；这里先查，预演也能得到同样的拒绝。
+        static void NotFuture(object conn, string date)
+        {
+            string err = FutureRefusal(date, Rows.Scalar(conn, "SELECT CONVERT(varchar(10), GETDATE(), 23) d", new object[0]));
+            if (err != null)
+            {
+                throw new BridgeException(409, "u8_rejected", err);
+            }
+        }
+
+        internal static string FutureRefusal(string date, string today)
+        {
+            return today != null && string.CompareOrdinal(date, today.Trim()) > 0
+                ? "凭证日期 " + date + " 不能晚于服务器当天日期 " + today.Trim() : null;
         }
 
         static void OrderBounds(object conn, GlKey key, string date, bool update)

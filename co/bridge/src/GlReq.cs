@@ -46,8 +46,9 @@ namespace U8Co
         public string Currency;
         public decimal Rate;
         public decimal Qty;
-        // 原币金额：0 表示按本币 / 汇率折算；红字冲销（GlReverse）取原凭证的原币取负，不重算。
+        // 原币金额：HasFc 为真时按 Fc 原样发送（含 0）；否则 0 表示按本币 / 汇率折算。红字冲销（GlReverse）取原凭证的原币取负，不重算。
         public decimal Fc;
+        public bool HasFc;
         public List<GlFlow> Flows = new List<GlFlow>();
     }
 

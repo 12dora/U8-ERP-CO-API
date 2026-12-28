@@ -175,8 +175,8 @@ class GlVoucherOut(BaseModel):
     error: Scalar = Field(None, description="是否为错误凭证")
     source_system: Scalar = Field(None, description="来源系统（coutsysname）。GL 或空为总账手工凭证")
     source_sign: Scalar = Field(None, description="外部凭证类别（coutsign）")
-    source_no: Scalar = Field(None, description="外部凭证号（coutno_id）")
-    out_no: Scalar = Field(None, description="外部单据号")
+    source_no: Scalar = Field(None, description="来源单据号（coutid）")
+    out_no: Scalar = Field(None, description="外部业务号（coutno_id）")
     blue_out_no: Scalar = Field(
         None, description="红字冲销凭证：被冲销的原凭证的外部业务号（cblueoutno_id）；不是红字冲销凭证时为空串"
     )

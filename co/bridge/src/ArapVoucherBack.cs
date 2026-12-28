@@ -12,15 +12,14 @@ namespace U8Co
         const string Day = "cast(convert(date, ?, 23) as datetime)";
         const string Own = " where cFlag=? and cVouchType=? and cVouchID=? and cProcStyle=cVouchType";
 
-        // 按 U8 制单的样子补齐凭证的来源列（导入器写不写这些列、写成什么，以这里为准）：coutsysname、coutsign、coutno_id、
+        // 按 U8 制单的样子统一补写凭证来源列与 U8 制单列（幂等）：coutsysname、coutsign、coutno_id、
         // coutbillsign、coutid、coutaccset、ioutyear、ioutperiod、doutbilldate（制单日期）、doutdate（单据日期）；bvouchAddordele=1；
         // 按受控系统的 bvalueedit / ccodecontrol / bPCSedit / bCusSupInput 和整张的 bvouchmoneyhold、iprice、ctext 见 ArapVoucherParity。
-        // 只用凭证键、单据和科目设置（plan 的 Docs / Bills / Controls），不用导入前的凭证映像：凭证重做（ArapVoucherRedoNorm）
-        // 在导入器改写之后同用这一段，进程中断后重放也能补回。
+        // 只用凭证键、单据和科目设置（plan 的 Docs / Bills / Controls），凭证重做（ArapVoucherRedoNorm）同用这一段。
         internal const string PatchSql = "update GL_accvouch set coutsysname=?, coutsign=?, coutno_id=?, coutbillsign=?, coutid=?, "
             + "coutaccset=?, ioutyear=?, ioutperiod=?, doutbilldate=" + Day + ", doutdate=" + Day + ", bvouchAddordele=1, "
             + ArapVoucherParity.HeadSet + GlState.KeyWhere + " and isnull(ibook,0)=0";
-        // GL_CodeRemark：U8 制的凭证大多每个分录一行（凭证键 + 分录号，iYPeriod = 年 × 100 + 期间），少数没有；导入器不写。
+        // GL_CodeRemark：U8 制的凭证大多每个分录一行（凭证键 + 分录号，iYPeriod = 年 × 100 + 期间），少数没有。
         // 桥一律每个分录写一行（只有键列，U8 删除凭证时一并删掉）；先删后插（重做时幂等）。
         internal const string RemarkDropSql = "delete from GL_CodeRemark where iyear=? and iPeriod=? and csign=? and iNo_id=?";
         internal const string RemarkSql = "insert into GL_CodeRemark (iPeriod, csign, iNo_id, inid, iyear, iYPeriod) "
@@ -44,9 +43,10 @@ namespace U8Co
                 object[] role = GlSql.With(ArapVoucherParity.Role(pair.Value), GlSql.KeyArgs(key));
                 GlSql.Exec(conn, RoleSql, GlSql.With(role, new object[] { pair.Key }));
             }
+            ArapVoucherParity.RestoreLineMeta(conn, key, plan.Draft, plan.Operators);
             GlSql.Exec(conn, RemarkDropSql, GlSql.KeyArgs(key));
             GlSql.Exec(conn, RemarkSql, GlSql.KeyArgs(key));
-            // 导入器不填 GL_CashTable.csign（同 GlSave）。
+            // 兜底补齐 GL_CashTable.csign（仅 csign 为空的行）。
             GlSql.Exec(conn, "update GL_CashTable set csign=? where iyear=? and iPeriod=? and iSignSeq=? and iNo_id=? and csign is null",
                 new object[] { key.Sign, key.Year, key.Period, plan.Seq, key.No });
         }
@@ -386,7 +386,7 @@ namespace U8Co
 
         static decimal WantFc(GlLine line, bool debit)
         {
-            if (line.Fc != 0)
+            if (line.HasFc || line.Fc != 0)
             {
                 return line.Fc;
             }

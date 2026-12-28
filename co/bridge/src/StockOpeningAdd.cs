@@ -4,118 +4,431 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 一次期初导入的上下文：调用前的最大主键、制单人、单据日期、数量小数位。
-    internal sealed class OpeningRun
+    // 一次期初结存新增里已写入事务的单张单据（记录回读核对后的落库值）。
+    internal sealed class OpeningCreated
     {
-        public int Last;
-        public string Maker;
-        public string Day;
-        public int Digits;
+        public OpeningEntry Entry;
+        public int Id;
+        public int AutoId;
+        public string Code;
+        public string Wh;
+        public string Inv;
+        public decimal Qty;
     }
 
-    // 期初结存单新增（stock_opening create）：U8 官方 EAI 导入 storeqc（U8Distribute.iDistribute.ProcessEx，login 按引用 {1}）。
-    // USERPCO.VoucherCO.Insert("34") 无界面时一律报「在对应所需名称或序数的集合中，未找到项目」，不用。
-    // 导入自行提交、不在请求连接的事务里：调用前查完（字段、数字、日期、小数位、仓库、存货、批号、货位），预演停在调用之前（validate）。
-    // 每行由 U8 建成一张单据（单号 U8 自编），返回的 u8key 为空：调用前读 rdrecord34 的 MAX(ID)（已持 new:stock_opening
-    // 与全局写闸门），调用后在新连接上按 ID 大于它、本操作员制单、期初、单据日期、未审核取新单，按 ID 次序与成功的行一一对应
-    // （StockOpeningMatch）。部分行被 U8 拒绝时删掉本次已导入的单据再 409；对不上、不是本次导入的或删不掉一律 504 outcome_unknown，
-    // 消息带 U8 原文和找到的主键。
+    // 期初结存单新增（stock_opening create）：走 USERPCO.VoucherCO.Insert("34", …)，在请求连接的单个 CoTrans 事务里
+    // 逐行保存（每行建成一张单据，单号由 U8 按 ID 自编）。空白模板取 U8 期初视图 kcinit 并补 0 as id_1、'' as editprop：
+    // USERPDMO.OtherInPst.Insert 无条件写 rsBody.Fields("Id_1")，KCQCHead/KCQCBody 及 Load("34", …, bGetBlank=true)
+    // 均不含该列（缺列即报 ADO 3265「在对应所需名称或序数的集合中，未找到项目」）；U8 自身的 kcinit 录入与导入均用该结构。
+    // 任一行失败整笔事务回滚，不留半截单据；预演走回滚模式（DryRunModes.Rollback）。
     internal static class StockOpeningAdd
     {
-        const string MaxIdSql = "SELECT CONVERT(varchar(20), ISNULL(MAX(ID), 0)) FROM rdrecord34";
-        // 本次导入的期初单：ID 大于调用前的最大值、本操作员制单、期初、单据日期、未审核（参数：最大主键、制单人、单据日期）。
-        const string Own = " h.ID>? AND h.cVouchType=N'34' AND h.cMaker=? AND h.bIsSTQc=1"
-            + " AND h.dDate=CONVERT(datetime, CONVERT(date, ?, 23)) AND h.cHandler IS NULL";
-        const string NewSql = "SELECT h.ID, h.cCode, h.cWhCode, h.cMemo, s.cInvCode, CONVERT(varchar(40), s.iQuantity) AS iQuantity,"
-            + " CONVERT(varchar(40), s.iUnitCost) AS iUnitCost, CONVERT(varchar(40), s.iPrice) AS iPrice, s.cBatch, s.cPosition,"
-            + " s.cFree1, s.cFree2, s.cFree3, s.cFree4, s.cFree5, s.cFree6, s.cFree7, s.cFree8, s.cFree9, s.cFree10"
-            + " FROM rdrecord34 h JOIN rdrecords34 s ON s.ID=h.ID WHERE" + Own + " ORDER BY h.ID, s.AutoID";
-        const string MineSql = "SELECT CONVERT(varchar(10), COUNT(*)) FROM rdrecord34 h WHERE" + Own + " AND h.ID=?";
-        const int MaxFound = 401;
+        internal const string BlankSql = "select *, 0 as id_1, '' as editprop from kcinit where 1=2";
+        const string DetailSql = "select convert(varchar(20), h.ID) as id, isnull(h.cCode, N'') as code,"
+            + " isnull(h.cWhCode, N'') as wh, convert(varchar(20), b.AutoID) as autoid,"
+            + " isnull(b.cInvCode, N'') as inv, convert(varchar(40), isnull(b.iQuantity, 0)) as qty,"
+            + " convert(varchar(40), isnull(b.iUnitCost, 0)) as cost, convert(varchar(40), isnull(b.iPrice, 0)) as price,"
+            + " isnull(b.cBatch, N'') as batch"
+            + " from rdrecord34 h join rdrecords34 b on b.ID=h.ID"
+            + " where h.ID=? and h.cVouchType=N'34' and h.bIsSTQc=1";
+        const string PosCheckSql = "select convert(varchar(20), RdsID) as rds, cWhCode as wh, cInvCode as inv, cPosCode as pos,"
+            + " convert(varchar(40), isnull(iQuantity, 0)) as qty, convert(varchar(5), isnull(bRdFlag, 0)) as flag"
+            + " from InvPosition where RdID=? and cVouchType=N'34'";
+
+        sealed class SaveRun
+        {
+            public WorkContext Ctx;
+            public VoucherKind Kind;
+            public List<OpeningEntry> Entries;
+            public List<Dictionary<string, string>> Projects;
+            public string Maker;
+            public string Vt;
+            public HashSet<int> SeenIds = new HashSet<int>();
+            public bool Wrote;
+        }
 
         public static ApiResult Create(WorkContext ctx, VoucherKind kind, Dictionary<string, object> head, object[] lines,
             string day)
         {
-            List<OpeningEntry> entries = StockOpeningEai.Entries(head, lines ?? new object[0], day);
-            OpeningRun run = new OpeningRun();
-            run.Day = day;
-            run.Digits = StockOpeningCheck.Run(ctx.Conn, entries);
-            run.Maker = ctx.Session.OperatorName == null ? "" : ctx.Session.OperatorName.Trim();
-            string xml = StockOpeningEai.Xml(entries, Guid.NewGuid().ToString("N"));
-            run.Last = MaxId(ctx.Conn);
-            DryRun.Set("entries", entries.Count);
-            DryRun.Stop(ctx, StockOpeningEai.ProgId + "." + StockOpeningEai.Method);
-            List<OpeningReply> replies = StockOpeningEai.Parse(Call(ctx, xml));
-            List<Dictionary<string, object>> found = Found(ctx, run);
-            if (replies == null || replies.Count != entries.Count)
+            object[] rawLines = lines ?? new object[0];
+            List<OpeningEntry> entries = StockOpeningEntries.Entries(head, rawLines, day);
+            if (entries.Count == 0)
             {
-                // 返回认不出：新单与全部行对得上就当成功，否则结果未知。
-                return Done(ctx, kind, Matched(ctx, run, entries, found, ""), day);
+                throw BridgeException.BadField("lines", LineCap.BodyRange(1));
             }
-            List<OpeningEntry> bad = Pick(entries, replies, false);
-            string reasons = Reasons(bad, replies, entries.Count > 1);
-            if (bad.Count > 0 && found.Count == 0)
-            {
-                throw new BridgeException(409, "u8_rejected", reasons);
-            }
-            List<Dictionary<string, object>> docs = Matched(ctx, run, Pick(entries, replies, true), found, reasons);
-            if (bad.Count > 0)
-            {
-                throw Refused(ctx, kind, run, reasons, docs);
-            }
+            StockOpeningCheck.Run(ctx.Conn, entries);
+            SaveRun run = Prepare(ctx, kind, entries, rawLines);
+            List<OpeningCreated> created = RunInTran(run);
+            List<Dictionary<string, object>> docs = ConfirmCommitted(ctx, created);
             return Done(ctx, kind, docs, day);
         }
 
-        static int MaxId(object conn)
+        static SaveRun Prepare(WorkContext ctx, VoucherKind kind, List<OpeningEntry> entries, object[] rawLines)
         {
-            string text = Rows.Scalar(conn, MaxIdSql, new object[0]);
-            int id;
-            if (!int.TryParse((text ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out id) || id < 0)
-            {
-                throw new BridgeException(500, "internal", "未能读取期初结存单的最大主键");
-            }
-            return id;
+            SaveRun run = new SaveRun();
+            run.Ctx = ctx;
+            run.Kind = kind;
+            run.Entries = entries;
+            run.Projects = ResolveProjects(ctx, entries, rawLines);
+            run.Maker = ctx.Session.OperatorName == null ? "" : ctx.Session.OperatorName.Trim();
+            run.Vt = MetaFieldsVt.Stamp(ctx.Conn, kind);
+            return run;
         }
 
-        // 组件没注册在调用前 503。调用一旦发出，抛错也可能已经导入（导入自行提交，异常可能在提交之后才出现，
-        // 如返回值封送失败），所以不直接报错：记下原因、按「返回认不出」处理，由回读决定成功或 504。
-        static string Call(WorkContext ctx, string xml)
+        // 在开事务之前完成项目字段校验与档案查询，并登记到 ctx.Projects 供事务内 Recheck 复核。
+        static List<Dictionary<string, string>> ResolveProjects(WorkContext ctx, List<OpeningEntry> entries, object[] rawLines)
         {
-            if (ctx.Session == null || ctx.Session.Login == null)
-            {
-                throw new BridgeException(500, "internal", "期初导入缺少 U8 登录");
-            }
-            object eai = EaiDistribute.Open();
+            List<Dictionary<string, string>> list = new List<Dictionary<string, string>>();
+            StockProject project = new StockProject(ctx);
+            object blank = null;
+            object emptyRow = null;
             try
             {
-                string raw = EaiDistribute.Process(ctx, eai, xml);
-                StockCall.AddDetail(ctx, "eai=" + StockOpeningEai.Short(raw));
-                return raw;
-            }
-            catch (Exception ex)
-            {
-                CoRows.Note(ctx.Item, "期初导入调用异常：" + ex.Message);
-                return null;
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    Dictionary<string, object> sent = rawLines[i] as Dictionary<string, object>;
+                    if (!HasProjectKey(sent))
+                    {
+                        list.Add(null);
+                        continue;
+                    }
+                    if (blank == null)
+                    {
+                        blank = DomRows.Blank(ctx.Conn, BlankSql);
+                        emptyRow = DomRows.AddRow(blank);
+                    }
+                    list.Add(project.Resolve(sent, emptyRow, FieldPath.Item("lines", i)));
+                }
+                return list;
             }
             finally
             {
-                ComUtil.Final(eai);
+                ComUtil.ReleaseOne(emptyRow);
+                ComUtil.Final(blank);
             }
         }
 
-        // 新连接上回读本次导入的单据（一张一行）。读失败时导入可能已提交：504。
-        static List<Dictionary<string, object>> Found(WorkContext ctx, OpeningRun run)
+        static bool HasProjectKey(Dictionary<string, object> fields)
+        {
+            if (fields == null)
+            {
+                return false;
+            }
+            foreach (string key in fields.Keys)
+            {
+                if (StockProject.IsKey(key))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static List<OpeningCreated> RunInTran(SaveRun run)
+        {
+            WorkContext ctx = run.Ctx;
+            object conn = ctx.Conn;
+            object co = null;
+            bool open = false;
+            List<OpeningCreated> created = new List<OpeningCreated>();
+            try
+            {
+                co = StockCall.OpenCo(ctx);
+                CoTrans.Begin(conn);
+                open = true;
+                ctx.Item.TranBefore = CoTrans.Count(conn);
+                StockProject.Recheck(ctx, conn);
+                for (int i = 0; i < run.Entries.Count; i++)
+                {
+                    OpeningCreated one = InsertOne(run, co, run.Entries[i], run.Projects[i]);
+                    created.Add(one);
+                    DryRun.Created(run.Kind, one.Id);
+                }
+                DryRun.Set("entries", run.Entries.Count);
+                IdemMark.Result(run.Kind.Name, created[0].Id, created[0].Code);
+                ctx.Item.TranAfter = CoTrans.Count(conn);
+                CoTrans.CommitSeen(conn);
+                open = false;
+                return created;
+            }
+            catch (DryRunDone)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                throw StockCall.FailIn(ctx, ex, open, run.Wrote);
+            }
+            finally
+            {
+                ComUtil.Final(co);
+            }
+        }
+
+        static OpeningCreated InsertOne(SaveRun run, object co, OpeningEntry entry, Dictionary<string, string> project)
+        {
+            WorkContext ctx = run.Ctx;
+            object domH = null;
+            object domB = null;
+            object pos = null;
+            object msg = null;
+            try
+            {
+                BuildDoms(run, entry, project, out domH, out domB);
+                pos = Rows.NewDom();
+                msg = Rows.NewDom();
+                int[] refs;
+                object[] args = StockCall.InsertArgs(run.Kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
+                StockAt at = StockCall.AtFor("Insert", args, refs, null);
+                SavedAsk saved = SavedVoucher.Track(at, ctx.Item, run.Kind, domH, false);
+                OpeningCreated verified = new OpeningCreated();
+                AttachSaveCheck(at, run, entry, saved, verified);
+                RunInsert(ctx, co, at, entry.Line, run.Entries.Count > 1);
+                run.Wrote = true;
+                return verified;
+            }
+            finally
+            {
+                ComUtil.Final(msg);
+                ComUtil.Final(pos);
+                ComUtil.Final(domB);
+                ComUtil.Final(domH);
+            }
+        }
+
+        static void BuildDoms(SaveRun run, OpeningEntry entry, Dictionary<string, string> project, out object domH, out object domB)
+        {
+            object conn = run.Ctx.Conn;
+            domH = DomRows.Blank(conn, BlankSql);
+            domB = DomRows.Blank(conn, BlankSql);
+            List<string> schema = DomRows.Schema(domH);
+            Dictionary<string, string> row = StockOpeningEntries.RowValues(entry, schema, run.Maker, run.Vt, project != null);
+            ApplyProject(schema, row, project);
+            StockUnits.Apply(conn, schema, row, "iQuantity", "iNum", false);
+            StockCall.AppendRow(domH, row);
+            StockCall.AppendRow(domB, row);
+        }
+
+        static void ApplyProject(List<string> schema, Dictionary<string, string> row, Dictionary<string, string> project)
+        {
+            if (project == null)
+            {
+                return;
+            }
+            foreach (KeyValuePair<string, string> kv in project)
+            {
+                for (int i = 0; i < schema.Count; i++)
+                {
+                    if (string.Equals(schema[i], kv.Key, StringComparison.OrdinalIgnoreCase))
+                    {
+                        row[schema[i]] = kv.Value;
+                        break;
+                    }
+                }
+            }
+        }
+
+        static void AttachSaveCheck(StockAt at, SaveRun run, OpeningEntry entry, SavedAsk saved, OpeningCreated verified)
+        {
+            StockCheck inner = at.After;
+            at.After = delegate(object conn)
+            {
+                if (inner != null)
+                {
+                    inner(conn);
+                }
+                if (saved.Id <= 0 || run.SeenIds.Contains(saved.Id))
+                {
+                    throw new BridgeException(409, "u8_rejected", "U8 保存后的期初结存单标识异常或重复，已回滚");
+                }
+                List<Dictionary<string, object>> details = Rows.Query(conn, DetailSql, new object[] { saved.Id }, 5);
+                OpeningCreated got;
+                if (!DetailMatches(details, entry, saved.Id, out got))
+                {
+                    throw new BridgeException(409, "u8_rejected", "U8 保存后的期初结存单明细与请求不一致，已回滚");
+                }
+                CheckPosAfter(conn, entry, saved.Id, got.AutoId);
+                run.SeenIds.Add(saved.Id);
+                CopyCreated(verified, got, saved.SavedCode);
+            };
+        }
+
+        static void CheckPosAfter(object conn, OpeningEntry entry, int id, int autoId)
+        {
+            string wantPos;
+            if (!entry.Fields.TryGetValue("cposition", out wantPos) || wantPos.Length == 0)
+            {
+                return;
+            }
+            List<Dictionary<string, object>> rows = Rows.Query(conn, PosCheckSql, new object[] { id }, 5);
+            if (!InvPosMatches(rows, autoId, entry.Wh, entry.Inv, wantPos, entry.Qty))
+            {
+                throw new BridgeException(409, "u8_rejected", "U8 保存后的货位记录与请求不一致，已回滚");
+            }
+        }
+
+        static void CopyCreated(OpeningCreated dst, OpeningCreated src, string fallbackCode)
+        {
+            dst.Entry = src.Entry;
+            dst.Id = src.Id;
+            dst.AutoId = src.AutoId;
+            dst.Code = src.Code.Length > 0 ? src.Code : (fallbackCode ?? "");
+            dst.Wh = src.Wh;
+            dst.Inv = src.Inv;
+            dst.Qty = src.Qty;
+        }
+
+        // 纯函数，--selftest 覆盖：保存后的单据恰好一条明细且标识、仓库、存货、数量、单价金额（送了时）与批号一致。
+        internal static bool DetailMatches(List<Dictionary<string, object>> rows, OpeningEntry entry, int wantId,
+            out OpeningCreated stored)
+        {
+            stored = null;
+            if (rows == null || rows.Count != 1 || entry == null || wantId <= 0)
+            {
+                return false;
+            }
+            Dictionary<string, object> row = rows[0];
+            int id = CoRows.AsId(CoRows.Col(row, "id"));
+            int autoId = CoRows.AsId(CoRows.Col(row, "autoid"));
+            decimal qty;
+            if (id != wantId || autoId <= 0 || !StockUnits.Dec(CoRows.Col(row, "qty"), out qty)
+                || StockUnits.Round6(qty) != StockUnits.Round6(entry.Qty))
+            {
+                return false;
+            }
+            if (!DetailFieldsMatch(row, entry))
+            {
+                return false;
+            }
+            stored = BuildCreated(entry, row, id, autoId, qty);
+            return true;
+        }
+
+        static bool DetailFieldsMatch(Dictionary<string, object> row, OpeningEntry entry)
+        {
+            if (!Same(CoRows.Col(row, "wh"), entry.Wh) || !Same(CoRows.Col(row, "inv"), entry.Inv))
+            {
+                return false;
+            }
+            string wantBatch;
+            entry.Fields.TryGetValue("cbatch", out wantBatch);
+            if (!Same(CoRows.Col(row, "batch"), wantBatch ?? ""))
+            {
+                return false;
+            }
+            if (!entry.HasCost)
+            {
+                return true;
+            }
+            decimal cost;
+            decimal price;
+            return StockUnits.Dec(CoRows.Col(row, "cost"), out cost)
+                && StockUnits.Dec(CoRows.Col(row, "price"), out price)
+                && StockUnits.Round6(cost) == StockUnits.Round6(entry.Cost)
+                && StockUnits.Round2(price) == StockUnits.Round2(entry.Price);
+        }
+
+        static OpeningCreated BuildCreated(OpeningEntry entry, Dictionary<string, object> row, int id, int autoId,
+            decimal qty)
+        {
+            OpeningCreated s = new OpeningCreated();
+            s.Entry = entry;
+            s.Id = id;
+            s.AutoId = autoId;
+            s.Code = CoRows.Col(row, "code").Trim();
+            s.Wh = CoRows.Col(row, "wh").Trim();
+            s.Inv = CoRows.Col(row, "inv").Trim();
+            s.Qty = decimal.Parse(StockOpeningValue.Format(qty), NumberStyles.Float, CultureInfo.InvariantCulture);
+            return s;
+        }
+
+        // 纯函数，--selftest 覆盖：货位仓单行保存后，本单在 InvPosition 中恰好一条记录且 RdsID、仓库、存货、货位、方向与数量一致。
+        internal static bool InvPosMatches(List<Dictionary<string, object>> rows, int autoId, string wh, string inv,
+            string pos, decimal qty)
+        {
+            if (rows == null || rows.Count != 1 || autoId <= 0)
+            {
+                return false;
+            }
+            Dictionary<string, object> row = rows[0];
+            decimal got;
+            return CoRows.AsId(CoRows.Col(row, "rds")) == autoId
+                && Same(CoRows.Col(row, "wh"), wh)
+                && Same(CoRows.Col(row, "inv"), inv)
+                && Same(CoRows.Col(row, "pos"), pos)
+                && CoRows.Col(row, "flag") == "1"
+                && StockUnits.Dec(CoRows.Col(row, "qty"), out got)
+                && StockPosVerify.DecEq(got, qty);
+        }
+
+        static void RunInsert(WorkContext ctx, object co, StockAt at, int line, bool numbered)
+        {
+            try
+            {
+                StockCall.RunIn(ctx, co, at);
+            }
+            catch (BridgeException ex)
+            {
+                if (numbered && ex.Status == 409 && ex.Code == "u8_rejected")
+                {
+                    throw new BridgeException(409, "u8_rejected", FormatLineError(line, ex.Message, true));
+                }
+                throw;
+            }
+        }
+
+        internal static string FormatLineError(int line, string message, bool numbered)
+        {
+            string text = (message ?? "").Trim();
+            if (text.Length == 0)
+            {
+                text = "U8 拒绝了操作";
+            }
+            return numbered ? "第 " + (line + 1).ToString(CultureInfo.InvariantCulture) + " 行：" + text : text;
+        }
+
+        // 提交后在新连接上逐张回读确认已落库并核对明细；任一张读不到、重复、明细不符或查询异常一律 504 outcome_unknown。
+        static List<Dictionary<string, object>> ConfirmCommitted(WorkContext ctx, List<OpeningCreated> created)
         {
             object conn = null;
             try
             {
                 conn = ctx.OpenFresh();
-                return Rows.Query(conn, NewSql, new object[] { run.Last, run.Maker, run.Day }, MaxFound);
+                List<Dictionary<string, object>> docs = new List<Dictionary<string, object>>();
+                HashSet<int> seen = new HashSet<int>();
+                for (int i = 0; i < created.Count; i++)
+                {
+                    if (!seen.Add(created[i].Id))
+                    {
+                        throw new BridgeException(504, "outcome_unknown", UnknownText(created));
+                    }
+                    List<Dictionary<string, object>> rows = Rows.Query(conn, DetailSql, new object[] { created[i].Id }, 5);
+                    OpeningCreated stored;
+                    if (!DetailMatches(rows, created[i].Entry, created[i].Id, out stored))
+                    {
+                        throw new BridgeException(504, "outcome_unknown", UnknownText(created));
+                    }
+                    if (stored.Code.Length == 0)
+                    {
+                        stored.Code = created[i].Code;
+                    }
+                    docs.Add(Doc(stored));
+                }
+                return docs;
+            }
+            catch (BridgeException ex)
+            {
+                if (ex.Code == "outcome_unknown")
+                {
+                    throw;
+                }
+                CoRows.Note(ctx.Item, "期初新增提交后回读失败：" + ex.Message);
+                throw new BridgeException(504, "outcome_unknown", UnknownText(created));
             }
             catch (Exception ex)
             {
-                CoRows.Note(ctx.Item, "期初导入回读失败：" + ex.Message);
-                throw new BridgeException(504, "outcome_unknown", "期初结存已提交 U8 导入，但回读失败，请先按列表核对，不要直接重发");
+                CoRows.Note(ctx.Item, "期初新增提交后回读失败：" + ex.Message);
+                throw new BridgeException(504, "outcome_unknown", UnknownText(created));
             }
             finally
             {
@@ -123,108 +436,32 @@ namespace U8Co
             }
         }
 
-        static List<OpeningEntry> Pick(List<OpeningEntry> entries, List<OpeningReply> replies, bool ok)
+        internal static Dictionary<string, object> Doc(OpeningCreated s)
         {
-            List<OpeningEntry> list = new List<OpeningEntry>();
-            for (int i = 0; i < entries.Count; i++)
-            {
-                if (replies[i].Ok == ok)
-                {
-                    list.Add(entries[i]);
-                }
-            }
-            return list;
+            Dictionary<string, object> doc = new Dictionary<string, object>();
+            doc["id"] = s.Id;
+            doc["code"] = s.Code ?? "";
+            doc["line"] = s.Entry.Line;
+            doc["wh"] = s.Wh ?? "";
+            doc["inv"] = s.Inv ?? "";
+            doc["qty"] = s.Qty;
+            return doc;
         }
 
-        static List<Dictionary<string, object>> Matched(WorkContext ctx, OpeningRun run, List<OpeningEntry> entries,
-            List<Dictionary<string, object>> found, string reasons)
+        static string UnknownText(List<OpeningCreated> created)
         {
-            List<Dictionary<string, object>> docs = StockOpeningMatch.Match(entries, found, run.Digits);
-            if (docs == null)
+            List<string> ids = new List<string>();
+            for (int i = 0; i < created.Count; i++)
             {
-                string ids = StockOpeningMatch.IdList(found);
-                CoRows.Note(ctx.Item, "期初导入回读不符 ids=" + ids);
-                throw new BridgeException(504, "outcome_unknown", Prefix(reasons) + "U8 期初导入的结果与请求对不上（本次新单主键："
-                    + (ids.Length == 0 ? "无" : ids) + "），请先核对，不要直接重发");
+                ids.Add(created[i].Id.ToString(CultureInfo.InvariantCulture));
             }
-            return docs;
-        }
-
-        static string Prefix(string reasons)
-        {
-            return reasons.Length == 0 ? "" : "U8 拒绝：" + reasons + "；";
-        }
-
-        // U8 拒绝了部分行：先确认每张新单都是本次导入的（Mine），有一张不是就一张都不删、504；
-        // 否则删掉（同一登录走 StockCo.Delete），全部删掉报 409 u8_rejected，删不掉的 504。
-        static BridgeException Refused(WorkContext ctx, VoucherKind kind, OpeningRun run, string reasons,
-            List<Dictionary<string, object>> docs)
-        {
-            List<string> left = new List<string>();
-            for (int i = 0; i < docs.Count; i++)
-            {
-                if (!Mine(ctx.Conn, run, (int)docs[i]["id"]))
-                {
-                    left.Add(IdText(docs[i]));
-                }
-            }
-            if (left.Count == 0)
-            {
-                left = Drop(ctx, kind, docs);
-            }
-            if (left.Count > 0)
-            {
-                return new BridgeException(504, "outcome_unknown", Prefix(reasons) + "其余行已导入，单据 "
-                    + string.Join("、", left.ToArray()) + " 未能删除，请核对后处理");
-            }
-            return new BridgeException(409, "u8_rejected", docs.Count > 0 ? reasons + "（其余行已导入并已删除，没有留下单据）" : reasons);
-        }
-
-        static List<string> Drop(WorkContext ctx, VoucherKind kind, List<Dictionary<string, object>> docs)
-        {
-            List<string> left = new List<string>();
-            for (int i = 0; i < docs.Count; i++)
-            {
-                try
-                {
-                    StockCo.Delete(ctx, kind, (int)docs[i]["id"]);
-                }
-                catch (Exception ex)
-                {
-                    CoRows.Note(ctx.Item, "期初导入补偿删除失败 id=" + IdText(docs[i]) + "：" + ex.Message);
-                    left.Add(IdText(docs[i]));
-                }
-            }
-            return left;
-        }
-
-        // 补偿删除前确认是本次导入的期初单（Own 的条件），恰好一张。
-        static bool Mine(object conn, OpeningRun run, int id)
-        {
-            string text = Rows.Scalar(conn, MineSql, new object[] { run.Last, run.Maker, run.Day, id });
-            return (text ?? "").Trim() == "1";
-        }
-
-        static string IdText(Dictionary<string, object> doc)
-        {
-            return ((int)doc["id"]).ToString(CultureInfo.InvariantCulture);
-        }
-
-        static string Reasons(List<OpeningEntry> bad, List<OpeningReply> replies, bool numbered)
-        {
-            List<string> parts = new List<string>();
-            for (int i = 0; i < bad.Count; i++)
-            {
-                string dsc = replies[bad[i].Line].Dsc;
-                parts.Add(numbered ? "第 " + (bad[i].Line + 1).ToString(CultureInfo.InvariantCulture) + " 行：" + dsc : dsc);
-            }
-            return string.Join("；", parts.ToArray());
+            return "已保存但提交后未能读回全部期初结存单，标识 " + string.Join(",", ids.ToArray());
         }
 
         // 响应：docs 每行一张（id、code、line 为请求下标、wh、inv、qty），顶层 id / code 取第一张（与其他类型的新增兼容）。
         static ApiResult Done(WorkContext ctx, VoucherKind kind, List<Dictionary<string, object>> docs, string day)
         {
-            CoRows.Note(ctx.Item, "期初导入 ids=" + JoinIds(docs));
+            CoRows.Note(ctx.Item, "期初新增 ids=" + JoinIds(docs));
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["ok"] = true;
             body["type"] = kind.Name ?? "";
@@ -241,9 +478,14 @@ namespace U8Co
             List<string> ids = new List<string>();
             for (int i = 0; i < docs.Count; i++)
             {
-                ids.Add(IdText(docs[i]));
+                ids.Add(((int)docs[i]["id"]).ToString(CultureInfo.InvariantCulture));
             }
             return string.Join(",", ids.ToArray());
+        }
+
+        static bool Same(string a, string b)
+        {
+            return string.Equals((a ?? "").Trim(), (b ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
         }
     }
 }

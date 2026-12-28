@@ -64,8 +64,8 @@ namespace U8Co
             VoucherDoc doc = new VoucherDoc();
             doc.Flag = plan.Ask.Flag;
             doc.Detail = WriteoffSql.Detail(plan.Ask.Flag);
-            doc.VType = plan.Sources[0][0];
-            doc.Code = plan.Sources[0][1];
+            doc.VType = plan.Gl.Sources[0][0];
+            doc.Code = plan.Gl.Sources[0][1];
             foreach (ProcVoucherRow row in plan.Rows)
             {
                 // 计提 9F 的批次行没有往来明细（Aid 为空），不计入引用外部业务号的明细行数。
@@ -86,7 +86,7 @@ namespace U8Co
             return AccOption.Bool(conn, flag, "bYPzKMHB", true);
         }
 
-        // 预演（validate）：Prepare 提交之前把计划凭证交给 detail；提交钩子回滚（外部业务号的分配一并撤销），不调用凭证导入。
+        // 预演（validate）：Prepare 提交之前把计划凭证交给 detail；提交钩子回滚（外部业务号的分配一并撤销），不保存凭证。
         // 走 U8 制单引擎（engine=true）时 AP_ZD 已独立提交取号，pz_id_note 如实说明外部业务号已消耗且未保存总账凭证。
         public static void Dry(ProcPlan plan)
         {
@@ -112,13 +112,13 @@ namespace U8Co
             voucher["pz_id_note"] = engine ? ArapVoucherDry.EnginePzIdNote : "预演取的外部业务号已随回滚撤销，实际制单会重新取号";
             voucher["making_system"] = plan.Ask.Flag;
             List<object> lines = GlDryRun.Lines(gl.Draft);
-            for (int i = 0; i < lines.Count && i < plan.Sources.Count; i++)
+            for (int i = 0; i < lines.Count && i < gl.Sources.Count; i++)
             {
                 Dictionary<string, object> line = lines[i] as Dictionary<string, object>;
                 if (line != null)
                 {
-                    line["bill_type"] = plan.Sources[i][0];
-                    line["bill_code"] = plan.Sources[i][1];
+                    line["bill_type"] = gl.Sources[i][0];
+                    line["bill_code"] = gl.Sources[i][1];
                 }
             }
             voucher["lines"] = lines;

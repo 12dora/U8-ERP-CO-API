@@ -3,8 +3,8 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // --selftest 的汇率写入部分（ArcExchWrite、ArcExchSql、EaiDistribute）：只测纯逻辑（编码与字段校验、EAI 报文、
-    // u8key 解析、浮动汇率日的写法、汇率比较、登录子系统、预演模式、权限登记），不连库、不建 COM。由 ArcGlSelfTest.Run 调用。
+    // --selftest 的汇率写入部分（ArcExchWrite、ArcExchSql）：只测纯逻辑（编码与字段校验、INSERT 列与参数、
+    // 浮动汇率日的写法、汇率比较、登录子系统、预演模式、权限登记），不连库、不建 COM。由 ArcGlSelfTest.Run 调用。
     internal static class ArcExchWriteSelfTest
     {
         const string Usd = "美元";
@@ -12,7 +12,7 @@ namespace U8Co
         public static void Run()
         {
             CheckKind();
-            CheckEnvelope();
+            CheckInsert();
             CheckRejects();
             CheckHelpers();
         }
@@ -24,13 +24,13 @@ namespace U8Co
                 && (!Paths.U8HomePresent || ArcMap.Of(k).Canon("adjust_rate") != null));
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["archive"] = ArcExch.Name;
-            Expect("exch sub create", ArcGlKinds.SubOf("create", body) == ArcGlKinds.WriteSub);
+            Expect("exch sub create", ArcGlKinds.SubOf("create", body) == null);
             Expect("exch sub update", ArcGlKinds.SubOf("update", body) == null);
-            Expect("exch dry create", DryRunModes.Lookup("archives/create", ArcExch.Name, "archive_create", "") == "validate");
+            Expect("exch dry create", DryRunModes.Lookup("archives/create", ArcExch.Name, "archive_create", "") == "rollback");
             Expect("exch dry update", DryRunModes.Lookup("archives/update", ArcExch.Name, "archive_update", "") == "rollback");
             Expect("exch dry delete", DryRunModes.Lookup("archives/delete", ArcExch.Name, "archive_delete", "") == "rollback");
             Expect("vencontact dry", DryRunModes.Lookup("archives/delete", ArcPartner.VendorContact, "archive_delete", "") == "rollback"
-                && DryRunModes.Lookup("archives/create", ArcPartner.VendorContact, "archive_create", "") == "validate");
+                && DryRunModes.Lookup("archives/create", ArcPartner.VendorContact, "archive_create", "") == "rollback");
             string[] ops = new string[] { "create", "update", "delete" };
             for (int i = 0; i < ops.Length; i++)
             {
@@ -38,24 +38,31 @@ namespace U8Co
             }
         }
 
-        // 记账汇率 itype 2、date 是期间号；调整汇率 itype 3；浮动汇率 itype 1、date 是自然日期。
-        static void CheckEnvelope()
+        // 记账汇率 itype 2、cdate 是期间号；调整汇率 itype 3；浮动汇率 itype 1、cdate 是自然日期；INSERT 列与参数一一对应。
+        static void CheckInsert()
         {
+            Expect("exch cur lock", ArcExchSql.CurSql.IndexOf("WITH (HOLDLOCK)", StringComparison.Ordinal) >= 0);
+            Expect("exch insert sql", ArcExchSql.InsSql
+                == "INSERT INTO exch (cexch_name, iperiod, itype, cdate, nflat, iYear) VALUES (?, ?, ?, ?, CONVERT(float, ?), ?)");
             ArcReq req = Req("create", Usd + ":2026:10", Fields("rate", 7.1));
             ExchKey key = ExchKey.Parse(req.Code, "code");
             List<ExchPlan> plans = ArcExchWrite.Plans(req, key);
-            string xml = ArcExchWrite.Envelope(key, plans[0]);
-            Expect("exch envelope", plans.Count == 1 && xml.IndexOf("roottag='currencyrate'", StringComparison.Ordinal) > 0
-                && xml.IndexOf("proc='add'", StringComparison.Ordinal) > 0
-                && xml.IndexOf("<currencyrate><name>美元</name><period>10</period><type>2</type><date>10</date><rate>7.1</rate></currencyrate>",
-                    StringComparison.Ordinal) > 0);
+            object[] args = ArcExchSql.InsertArgs(key, plans[0]);
+            Expect("exch fixed count", plans.Count == 1 && args.Length == 6);
+            Expect("exch fixed cur", (string)args[0] == Usd && (int)args[1] == 10);
+            Expect("exch fixed type", (int)args[2] == 2 && (string)args[3] == "10");
+            Expect("exch fixed val", (string)args[4] == "7.1" && (int)args[5] == 2026);
             req = Req("create", Usd + ":2026:3", Fields("adjust_rate", "6.85"));
             key = ExchKey.Parse(req.Code, "code");
-            Expect("exch adjust", ArcExchWrite.Plans(req, key)[0].Type == 3 && ArcExchWrite.Plans(req, key)[0].Date == "3");
+            args = ArcExchSql.InsertArgs(key, ArcExchWrite.Plans(req, key)[0]);
+            Expect("exch adjust type", (int)args[2] == 3 && (string)args[3] == "3");
+            Expect("exch adjust val", (string)args[4] == "6.85");
             req = Req("create", Usd + ":2026:10:2026-10-05", Fields("rate", "7.12"));
             key = ExchKey.Parse(req.Code, "code");
             ExchPlan floating = ArcExchWrite.Plans(req, key)[0];
-            Expect("exch floating", floating.Type == 1 && floating.Date == "2026-10-05" && floating.Value == "7.12");
+            args = ArcExchSql.InsertArgs(key, floating);
+            Expect("exch floating type", floating.Type == 1 && (string)args[3] == "2026-10-05");
+            Expect("exch floating val", (string)args[4] == "7.12");
             req = Req("update", Usd + ":2026:10", Fields("rate", 7.2, "adjust_rate", 7.3));
             Expect("exch update both", ArcExchWrite.Plans(req, ExchKey.Parse(req.Code, "code")).Count == 2);
             Req("delete", Usd + ":2026:10:5", null);
@@ -80,8 +87,6 @@ namespace U8Co
             string[] days = ArcExchSql.Days("2026-10-05");
             Expect("exch days", days[0] == "2026-10-05" && days[1] == "5" && days[2] == "05" && ArcExchSql.Days("5")[2] == "5");
             Expect("exch near", ArcExchSql.Near("7.0229999999999997", "7.023") && !ArcExchSql.Near("7.1", "7.2") && !ArcExchSql.Near(null, "1"));
-            Expect("eai key", EaiDistribute.Key("<ufinterface><item key=\"x\" succeed=\"0\" dsc=\"OK\" u8key=\"S000100000001\"/></ufinterface>")
-                == "S000100000001" && EaiDistribute.Key("not xml") == "" && EaiDistribute.Key(null) == "");
         }
 
         static void Rejected(string name, string op, string code, Dictionary<string, object> fields)

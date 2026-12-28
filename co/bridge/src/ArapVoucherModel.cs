@@ -122,6 +122,8 @@ namespace U8Co
         public List<VoucherDoc> Docs = new List<VoucherDoc>();
         // 分录号 - 1 → 该行来自的单据在 Docs 里的下标（回写凭证行的 coutbillsign / coutid）。
         public List<int> Bills = new List<int>();
+        // 分录号 - 1 → [coutbillsign, coutid]（处理制单、制单引擎路径按行填；有值时 ArapVoucherSave 优先使用，其余走 Bills）。
+        public List<string[]> Sources = new List<string[]>();
         public GlKey Key = new GlKey();
         public int Seq;
         public string Date = "";
@@ -144,9 +146,7 @@ namespace U8Co
         public List<IncomeLine> Income = new List<IncomeLine>();
         // 分录号 - 1 → 科目名称（code.ccode_name），只给预演的分录行用。
         public List<string> Names = new List<string>();
-        // 调用导入前本期同类别的最大凭证号（导入被拒时确认没写进去）。
-        public int MaxBefore;
-        // 调用方指定了凭证号（ask.No > 0）：导入时不重编号并核对 U8 落在该号。
+        // 调用方指定了凭证号（ask.No > 0）：按指定凭证号保存。
         public bool FixedNo;
         // 回写核对发现外部业务号撞号（别的凭证或别的单据也用了它）：补偿时只删本凭证，不按外部业务号清回写。
         public bool Clash;

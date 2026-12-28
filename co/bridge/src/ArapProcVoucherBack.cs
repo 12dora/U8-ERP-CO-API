@@ -29,9 +29,9 @@ namespace U8Co
             };
             GlSql.Exec(conn, sql, GlSql.With(head, GlSql.KeyArgs(key)));
             string one = GlState.KeyWhere + " and isnull(ibook,0)=0 and inid=?";
-            for (int i = 0; i < plan.Sources.Count; i++)
+            for (int i = 0; i < gl.Sources.Count; i++)
             {
-                string[] src = plan.Sources[i];
+                string[] src = gl.Sources[i];
                 if (src[0] == gl.Doc.VType && src[1] == gl.Doc.Code)
                 {
                     continue;
@@ -48,6 +48,7 @@ namespace U8Co
                 GlSql.Exec(conn, "update GL_accvouch set cexch_name=?, nfrat=0, md_f=0, mc_f=0" + one,
                     GlSql.With(new object[] { fc.Value }, GlSql.With(GlSql.KeyArgs(key), new object[] { fc.Key })));
             }
+            ArapVoucherParity.RestoreLineMeta(conn, key, gl.Draft, gl.Operators);
             GlSql.Exec(conn, "update GL_CashTable set csign=? where iyear=? and iPeriod=? and iSignSeq=? and iNo_id=? and csign is null",
                 new object[] { key.Sign, key.Year, key.Period, gl.Seq, key.No });
         }

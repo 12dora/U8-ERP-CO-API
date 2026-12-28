@@ -171,9 +171,16 @@ namespace U8Co
                 HttpWebResponse resp = ex.Response as HttpWebResponse;
                 if (resp != null)
                 {
-                    using (resp)
+                    try
                     {
-                        Fill(resp, reply, deadline);
+                        using (resp)
+                        {
+                            Fill(resp, reply, deadline);
+                        }
+                    }
+                    catch (Exception readEx)
+                    {
+                        FailRead(reply, readEx);
                     }
                     return;
                 }
@@ -184,6 +191,17 @@ namespace U8Co
             {
                 reply.Error = GlPostTx.FirstLine(ex.Message);
             }
+        }
+
+        // 读取错误响应正文失败时：保留已收到的 404（端点不存在，一定未执行）；其余状态清 0 交由回读定性。
+        internal static void FailRead(GlFxReply reply, Exception ex)
+        {
+            if (reply.Status != 404)
+            {
+                reply.Status = 0;
+            }
+            reply.Body = "";
+            reply.Error = GlPostTx.FirstLine(ex == null ? "" : ex.Message);
         }
 
         static void Fill(HttpWebResponse resp, GlFxReply reply, DateTime deadline)

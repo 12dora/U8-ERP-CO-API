@@ -77,6 +77,7 @@ namespace U8Co
 
         static readonly string[] ChangeTypes = new string[] { "sale_order", "dispatch", "purchase_order", "arrival" };
         static readonly string[] ArcCreateTypes = new string[] { "project", "customer_bank", "vendor_bank", "pay_agreement" };
+        static readonly string[] ArcCreateExcludedSql = new string[] { "equipment", "exchange_rate", "vendor_contact" };
         static readonly string[] ArcUpdateTypes = new string[]
         {
             "project", "customer_bank", "vendor_bank", "currency", "voucher_sign",
@@ -206,10 +207,10 @@ namespace U8Co
             Add(list, "dispatches/verify", null, null, "", "旧版审核路由不参与组合，请改用 vouchers/verify");
             string[] sraRoutes = new string[] { "vouchers/create", "vouchers/update", "vouchers/delete", "vouchers/verify" };
             AddMany(list, sraRoutes, new string[] { "sale_return_apply" }, "退货申请单经 SaVoucherService 自行提交，不能共享事务");
-            Add(list, "vouchers/create", new string[] { "stock_opening" }, null, "", "期初结存单新增走 EAI 自行提交，不能共享事务");
+            Add(list, "vouchers/create", new string[] { "stock_opening" }, null, "", "期初结存单新增暂未开放组合写入");
             string[] moRoutes = new string[] { "vouchers/create", "vouchers/update", "vouchers/delete", "vouchers/verify", "vouchers/generate" };
-            AddMany(list, moRoutes, new string[] { "production_order" }, "生产订单写入走 U8API 自行提交，不能共享事务");
-            AddMany(list, sraRoutes, new string[] { "bom" }, "物料清单写入走 U8API 自行提交，不能共享事务");
+            AddMany(list, moRoutes, new string[] { "production_order" }, "生产订单写入经 U8 生产制造组件自行提交，不能共享事务");
+            AddMany(list, sraRoutes, new string[] { "bom" }, "物料清单写入经 U8 物料清单组件自行提交，不能共享事务");
             AddMany(list, moRoutes, QmTypes, "质量单据写入走 UFQMCo/VO 自行提交，不能共享事务");
         }
 
@@ -217,8 +218,8 @@ namespace U8Co
         {
             Add(list, "arap/writeoff/auto", null, null, "", "自动核销含计划试算语义，暂不参与组合事务");
             AddMany(list, new string[] { "arap/process/voucher", "arap/voucher/redo" }, null,
-                "应收应付处理制单/重做分多段事务且凭证导入自行提交，不能共享事务");
-            Add(list, "ia/voucher", null, null, "", "存货核算制单分多段事务且凭证导入自行提交，不能共享事务");
+                "应收应付处理制单/重做分多段事务且凭证保存服务自行提交，不能共享事务");
+            Add(list, "ia/voucher", null, null, "", "存货核算制单分多段事务且凭证保存服务自行提交，不能共享事务");
             Add(list, "ia/post", null, null, "", "存货核算记账/恢复记账属长时操作（等待时限超过 75 秒），不能参与组合事务");
             Add(list, "ia/period_end", null, null, "", "存货核算期末处理属长时操作（等待时限超过 75 秒），不能参与组合事务");
             Add(list, "periods/close", null, null, "", "月末结账含 U8 应用服务自提交与多模块分段，不能共享事务");
@@ -230,8 +231,9 @@ namespace U8Co
                 "gl/vouchers/create", "gl/vouchers/update", "gl/vouchers/copy", "gl/vouchers/reverse", "gl/vouchers/post",
                 "gl/vouchers/compact", "gl/transfer/pnl", "gl/transfer/custom", "gl/transfer/fx", "gl/options"
             };
-            AddMany(list, glSelf, null, "总账该操作经 U8 应用服务、凭证导入或总账组件自行提交，不能共享事务");
+            AddMany(list, glSelf, null, "总账该操作经 U8 应用服务或总账组件自行提交，不能共享事务");
             Add(list, "archives/person_salesperson", null, null, "", "人员业务员设置走 EAI 自行提交，不能共享事务");
+            Add(list, "archives/create", ArcCreateExcludedSql, null, "", "该档案受控 SQL 新增暂未开放组合写入");
             Add(list, "archives/create", null, null, "eai_archive", EaiArchiveReason);
             Add(list, "archives/update", null, null, "eai_archive", EaiArchiveReason);
             Add(list, "archives/delete", null, null, "eai_archive", EaiArchiveReason);

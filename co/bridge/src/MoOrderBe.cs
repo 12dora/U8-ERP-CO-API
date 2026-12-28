@@ -101,6 +101,25 @@ namespace U8Co
             Call(_order, "Pack", new object[0]);
         }
 
+        // 整单删除（标记表头为 Deleted，级联明细与子件，同 U8 客户端卡片删除）。
+        public void Delete()
+        {
+            Call(_order, "Delete", new object[0]);
+        }
+
+        // 新增表头（单号、自定义项）与全部订单行（含给定的子件）。
+        public void FillCreate(string code, MoCreateAsk ask)
+        {
+            Set(_order, "MoCode", code);
+            Dictionary<string, string> texts = ask.Cells.Texts();
+            List<MoField> head = MoCreateFields.Changed(MoCreateFields.Head, new Dictionary<string, string>(), texts);
+            if (head.Count > 0)
+            {
+                Defines(_order, head, texts);
+            }
+            ask.Lines.ForEach(delegate(MoLine line) { MoOrderBeLine.Add(_order, line); });
+        }
+
         // 先取出全部行再改：行集合的顺序随数据变。
         Dictionary<int, object> Lines()
         {

@@ -21,10 +21,10 @@ namespace U8Co
             {
                 return PurField(head, low);
             }
-            // 期初结存单（34）：EAI storeqc 有标签的字段（StockOpeningEai），meta 也按它算。
+            // 期初结存单（34）：允许写入的字段名单（StockOpeningEntries），meta 也按它算。
             if (StockOpening.Handles(kind))
             {
-                return StockOpeningEai.Allowed(head, low);
+                return StockOpeningEntries.Allowed(head, low);
             }
             if (kind == null || !OtherType(kind))
             {

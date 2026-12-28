@@ -5,15 +5,16 @@ using System.Text;
 
 namespace U8Co
 {
-    // 汇率的修改、删除（受控 SQL；EAI 的 currencyrate 实测只提供新增），以及新增前后用的查询和闸门。
+    // 汇率的新增、修改、删除（受控 SQL；U8 客户端 USWBSET.DLL 为界面组件，无独立业务组件）。
     // 一个事务：UPDLOCK, HOLDLOCK 读出该编码的汇率行（固定汇率是该期间的记账、调整汇率，浮动汇率是那一天的），过闸门、
-    // 按 i_id 逐行写、事务内再读一遍核对，提交后在新连接上回读。单据、凭证里存的是各自的汇率，改删汇率行不改动已有单据。
+    // 新增插一行（已存在 409）或按 i_id 逐行改删、事务内再读一遍核对，提交后在新连接上回读。单据、凭证里存的是各自的汇率，改删汇率行不改动已有单据。
     // 修改只改给了的那种汇率，那种汇率在该编码下必须恰好一行（没有 404，请用 create；多于一行 409）；删除删掉该编码下的全部行。
     internal static class ArcExchSql
     {
         const string Cols = "SELECT i_id, itype, cdate, nflat FROM exch";
         const string Where = " WHERE cexch_name=? AND iYear=? AND iperiod=?";
-        const string CurSql = "SELECT CONVERT(varchar(12), iotherused) AS f FROM foreigncurrency WHERE cexch_name=?";
+        internal const string CurSql = "SELECT CONVERT(varchar(12), iotherused) AS f FROM foreigncurrency WITH (HOLDLOCK) WHERE cexch_name=?";
+        internal const string InsSql = "INSERT INTO exch (cexch_name, iperiod, itype, cdate, nflat, iYear) VALUES (?, ?, ?, ?, CONVERT(float, ?), ?)";
         const string SetSql = "UPDATE exch SET nflat=CONVERT(float, ?) WHERE i_id=? AND cexch_name=? AND iYear=? AND iperiod=? AND itype=?";
         const string DelSql = "DELETE FROM exch WHERE i_id=? AND cexch_name=? AND iYear=? AND iperiod=? AND itype=?";
         const int MaxRows = 50;
@@ -28,20 +29,7 @@ namespace U8Co
                 CoTrans.Begin(conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(conn);
-                List<Dictionary<string, object>> rows = Rows.Query(conn, Select(key, 0, true), Args(key, 0), MaxRows);
-                if (rows.Count == 0)
-                {
-                    throw Reasons.ArchiveNotFound();
-                }
-                Gate(conn, req, key);
-                if (req.Op == "delete")
-                {
-                    Delete(conn, key, rows);
-                }
-                else
-                {
-                    Update(conn, req, key, rows, plans);
-                }
+                List<Dictionary<string, object>> rows = RunOp(conn, req, key, plans);
                 ArcDryRun.Set(req.Kind.Name, req.Code, req.Op, Preview(rows, plans));
                 ctx.Item.TranAfter = CoTrans.Count(conn);
                 CoTrans.Commit(conn);
@@ -56,10 +44,54 @@ namespace U8Co
             return Readback(ctx, req, key, plans);
         }
 
-        // 币种存在、不是本位币；总账该年度该期间没有结账。
-        internal static void Gate(object conn, ArcReq req, ExchKey key)
+        static List<Dictionary<string, object>> RunOp(object conn, ArcReq req, ExchKey key, List<ExchPlan> plans)
         {
             Dictionary<string, object> cur = Rows.One(conn, CurSql, new object[] { key.Currency });
+            if (req.Op == "create")
+            {
+                Gate(conn, req, key, cur);
+                return Create(conn, req, key, plans[0]);
+            }
+            List<Dictionary<string, object>> rows = Rows.Query(conn, Select(key, 0, true), Args(key, 0), MaxRows);
+            if (rows.Count == 0)
+            {
+                throw Reasons.ArchiveNotFound();
+            }
+            Gate(conn, req, key, cur);
+            if (req.Op == "delete")
+            {
+                Delete(conn, key, rows);
+            }
+            else
+            {
+                Update(conn, req, key, rows, plans);
+            }
+            return rows;
+        }
+
+        internal static object[] InsertArgs(ExchKey key, ExchPlan plan)
+        {
+            return new object[] { key.Currency, key.Period, plan.Type, plan.Date, plan.Value, key.Year };
+        }
+
+        static List<Dictionary<string, object>> Create(object conn, ArcReq req, ExchKey key, ExchPlan plan)
+        {
+            if (Rows.Query(conn, Select(key, plan.Type, true), Args(key, plan.Type), MaxRows).Count > 0)
+            {
+                throw ArcGuard.State("汇率 " + req.Code + " 的" + ArcExchWrite.Label(plan.Type) + "已存在，请用 update 修改");
+            }
+            GlSql.Exec(conn, InsSql, InsertArgs(key, plan));
+            List<Dictionary<string, object>> after = Rows.Query(conn, Select(key, plan.Type, true), Args(key, plan.Type), MaxRows);
+            if (after.Count != 1 || !Near(ArcRead.Cell(after[0], "nflat"), plan.Value))
+            {
+                throw new BridgeException(500, "internal", "汇率新增后核对不一致，已回滚");
+            }
+            return after;
+        }
+
+        // 币种存在、不是本位币；总账该年度该期间没有结账（持共享锁到提交）。
+        static void Gate(object conn, ArcReq req, ExchKey key, Dictionary<string, object> cur)
+        {
             if (cur == null)
             {
                 throw ArcReq.Bad("币种 " + key.Currency + " 不存在", "code");
@@ -69,7 +101,7 @@ namespace U8Co
                 throw ArcGuard.State("币种 " + key.Currency + " 是本位币，没有汇率");
             }
             // 总账没有该期间的行时放行。
-            if (PeriodFlag.Read(conn, PeriodFlag.Ledger, key.Year, key.Period, false) == PeriodState.Closed)
+            if (PeriodFlag.Read(conn, PeriodFlag.Ledger, key.Year, key.Period, true) == PeriodState.Closed)
             {
                 string what = req.Op == "create" ? "新增" : req.Op == "delete" ? "删除" : "修改";
                 throw Reasons.State("总账 " + key.Year.ToString(CultureInfo.InvariantCulture) + " 年第 "
@@ -255,30 +287,7 @@ namespace U8Co
             {
                 throw new BridgeException(504, "outcome_unknown", "汇率 " + req.Code + " 已提交，但回读与写入不一致，结果未知");
             }
-            return ArcGl.Done(req, req.Op == "delete" ? "delete" : "diffedit");
-        }
-
-        // EAI 新增后的回读（新连接）：没有新行返回 false（按 U8 的应答判断）；恰好一行且汇率一致返回 true，浮动汇率按实际的
-        // cdate 改写响应的编码；其余（多行、汇率不符）504，带上找到的行数。
-        internal static bool Created(object conn, ArcReq req, ExchKey key, ExchPlan plan)
-        {
-            List<Dictionary<string, object>> rows = Find(conn, key, plan.Type);
-            if (rows.Count == 0)
-            {
-                return false;
-            }
-            if (rows.Count != 1 || !Near(ArcRead.Cell(rows[0], "nflat"), plan.Value))
-            {
-                throw new BridgeException(504, "outcome_unknown", "U8 已新增汇率 " + req.Code + "，但回读到 "
-                    + rows.Count.ToString(CultureInfo.InvariantCulture) + " 行或汇率不一致，请先 get 核对，不要直接重发");
-            }
-            string day = (ArcRead.Cell(rows[0], "cdate") ?? "").Trim();
-            if (key.Day != null && day.Length > 0)
-            {
-                req.Code = key.Currency + ":" + key.Year.ToString(CultureInfo.InvariantCulture) + ":"
-                    + key.Period.ToString(CultureInfo.InvariantCulture) + ":" + day;
-            }
-            return true;
+            return ArcGl.Done(req, req.Op == "delete" ? "delete" : req.Op == "create" ? "add" : "diffedit");
         }
 
         // float 列与十进制文本比较：相对误差 1e-9。

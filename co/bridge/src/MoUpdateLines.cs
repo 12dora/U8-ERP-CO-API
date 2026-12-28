@@ -172,18 +172,123 @@ namespace U8Co
             Bom(row, line.Cells);
             Dictionary<string, string> texts = line.Cells.Texts();
             MoOrderBe.Defines(row, MoCreateFields.Changed(MoCreateFields.LineDefines, new Dictionary<string, string>(), texts), texts);
+            if (line.Comps.Count > 0)
+            {
+                Comps(row, line.Comps);
+            }
+        }
+
+        static void Comps(object row, List<MoCompLine> comps)
+        {
+            object list = MoOrderBe.Get(row, "MoAllocates");
+            for (int i = 0; i < comps.Count; i++)
+            {
+                Comp(MoOrderBe.Item(list, i), comps[i]);
+            }
+        }
+
+        // 赋值顺序与 MOrderAPI.__AddMoallocate 一致：先工厂与物料、自由项，再行号、用量、损耗、联副产品标志、
+        // 供应类型、仓库批号、数量、需求日期、备注、产出品类型、辅计量，最后自定义项。
+        static void Comp(object item, MoCompLine comp)
+        {
+            MoCells cells = comp.Cells;
+            Text(item, "FactoryCode", cells.Text("factory_code"));
+            string[] frees = ReadFrees(cells);
+            MoOrderBe.Call(item, "SetPartId", new object[] { comp.InvCode, frees });
+            WriteFrees(item, frees);
+            MoOrderBe.Set(item, "SortSeq", comp.Seq);
+            CompQty(item, comp, cells);
+            CompExtra(item, cells);
+            Dictionary<string, string> texts = cells.Texts();
+            MoOrderBe.Defines(item, MoCreateFields.Changed(MoCreateFields.LineDefines, new Dictionary<string, string>(), texts), texts);
+        }
+
+        static void CompQty(object item, MoCompLine comp, MoCells cells)
+        {
+            object qty = MoOrderBe.Get(item, "MoAllocateQty");
+            if (cells.Has("base_qty_n"))
+            {
+                MoOrderBe.Set(qty, "BaseQtyN", cells.Get("base_qty_n"));
+            }
+            if (cells.Has("base_qty_d"))
+            {
+                MoOrderBe.Set(qty, "BaseQtyD", cells.Get("base_qty_d"));
+            }
+            if (cells.Has("comp_scrap"))
+            {
+                MoOrderBe.Set(item, "CompScrap", cells.Get("comp_scrap"));
+            }
+            if (cells.Has("fv_flag"))
+            {
+                MoOrderBe.Set(item, "FVFlag", cells.Get("fv_flag"));
+            }
+            object ptype = cells.Get("product_type");
+            if (ptype != null)
+            {
+                MoOrderBe.Set(item, "IsByproduct", (int)ptype > 1);
+            }
+            if (cells.Has("wip_type"))
+            {
+                MoOrderBe.Set(item, "WIPType", cells.Get("wip_type"));
+            }
+            Text(item, "WhCode", cells.Text("wh_code"));
+            Text(item, "LotNo", cells.Text("lot_no"));
+            if (comp.Qty > 0m)
+            {
+                MoOrderBe.Set(item, "Qty", comp.Qty);
+            }
+        }
+
+        static void CompExtra(object item, MoCells cells)
+        {
+            if (cells.Has("start_dem_date"))
+            {
+                DateTime dem = Day(cells.Text("start_dem_date"));
+                MoOrderBe.Set(item, "StartDemDate", dem);
+                MoOrderBe.Set(item, "EndDemDate", dem);
+            }
+            Text(item, "Remark", cells.Text("remark"));
+            if (cells.Has("product_type"))
+            {
+                MoOrderBe.Set(item, "ProductType", cells.Get("product_type"));
+            }
+            if (!cells.Has("aux_unit_code"))
+            {
+                return;
+            }
+            object qty = MoOrderBe.Get(item, "MoAllocateQty");
+            MoOrderBe.Set(qty, "AuxUnitCode", cells.Text("aux_unit_code"));
+            if (cells.Has("change_rate"))
+            {
+                MoOrderBe.Set(qty, "ChangeRate", cells.Get("change_rate"));
+            }
+            if (cells.Has("aux_qty"))
+            {
+                MoOrderBe.Set(item, "AuxQty", cells.Get("aux_qty"));
+            }
         }
 
         static void Part(object row, MoLine line)
         {
+            string[] frees = ReadFrees(line.Cells);
+            MoOrderBe.Set(row, "InvCode", line.InvCode);
+            MoOrderBe.Call(row, "SetPartId", new object[] { line.InvCode, frees });
+            WriteFrees(row, frees);
+        }
+
+        static string[] ReadFrees(MoCells cells)
+        {
             string[] frees = new string[10];
             for (int i = 0; i < frees.Length; i++)
             {
-                frees[i] = line.Cells.Text("free" + BomReq.Num(i + 1));
+                frees[i] = cells.Text("free" + BomReq.Num(i + 1));
             }
-            MoOrderBe.Set(row, "InvCode", line.InvCode);
-            MoOrderBe.Call(row, "SetPartId", new object[] { line.InvCode, frees });
-            object items = MoOrderBe.Get(row, "FreeItems");
+            return frees;
+        }
+
+        static void WriteFrees(object owner, string[] frees)
+        {
+            object items = MoOrderBe.Get(owner, "FreeItems");
             for (int i = 0; i < frees.Length; i++)
             {
                 if (frees[i].Length > 0)

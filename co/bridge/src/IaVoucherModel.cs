@@ -186,8 +186,6 @@ namespace U8Co
         // 分录号 → 业务员姓名（科目核算个人、客户或供应商时，同 U8 的 cname）。
         public Dictionary<int, string> Operators = new Dictionary<int, string>();
         public string MakingSystem = "";
-        public string Rejected = "";
-        public int MaxBefore;
         public bool Clash;
 
         public int RowCount()

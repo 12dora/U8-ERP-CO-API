@@ -25,10 +25,9 @@ namespace U8Co
             if (DryRun.Active)
             {
                 ArapVoucherDry.Plan(plan, true);
-                DryRun.Stop(ctx, "U8PzInsert.Transact", ArapZdRoute.EngineDryMessage);
+                DryRun.Stop(ctx, GlDryRun.SaveStop(), ArapZdRoute.EngineDryMessage);
             }
             ArapVoucherSave.Save(ctx, plan);
-            ArapVoucherSave.Identify(ctx, plan);
             FinishDocs(ctx, plan, output);
             return ReadbackDocs(ctx, plan);
         }
@@ -219,10 +218,14 @@ namespace U8Co
             {
                 if (CoTrans.Count(conn) != "0")
                 {
-                    throw ArapVoucherSave.Saved(plan, "导入后连接上仍有未结束的事务，未回写单据");
+                    throw ArapVoucherSave.Saved(plan, "保存凭证后连接上仍有未结束的事务，未回写单据");
                 }
                 CoTrans.Begin(conn);
                 open = true;
+                if (GlState.LockOwned(conn, plan.Key, plan.PzId) == null)
+                {
+                    throw ArapVoucherSave.Saved(plan, "回写前凭证已被改动或不存在，未回写单据");
+                }
                 ArapZdBack.PatchGl(conn, output, plan.Doc.Flag, ctx.Item.Acc);
                 MarkAllDocs(conn, plan, output);
                 string clash = ArapVoucherBack.Clash(conn, plan);
@@ -308,7 +311,8 @@ namespace U8Co
                     throw ArapVoucherSave.Saved(plan, "回读凭证行或往来明细不符");
                 }
                 string mismatch = ArapVoucherBack.QtyMismatch(plan, rows, IaEstimateLoad.Digits(fresh, "iStrsQuanDecDgt"))
-                    ?? ArapVoucherBack.FcMismatch(plan, rows, null);
+                    ?? ArapVoucherBack.FcMismatch(plan, rows, null)
+                    ?? ArapVoucherParity.LineMetaMismatch(plan, rows);
                 if (mismatch != null)
                 {
                     throw ArapVoucherSave.Saved(plan, mismatch);

@@ -6,9 +6,9 @@ namespace U8Co
     // 处理制单（arap/process/voucher）：应收冲应付 9I、应付冲应收 9J（coutsign ZZ）、并账 BZ（BZ）、汇兑损益 9M（SY）、
     // 票据结算 9A / 贴现 9D / 背书 9E / 退回 9C（PJ，ArapProcVoucherNotes）、坏账计提 9F / 发生 9G / 收回 9H（JT，ArapProcVoucherBad）的
     // 1 到 50 个批次合成一张转账凭证。U8 只有「制单处理」界面，没有无界面组件；桥照 U8 的分录规则拼（ArapProcVoucherParts / Lines），
-    // 经凭证导入 U8PzInsert.Transact 保存（ArapVoucherSave，自己提交），再按 U8 的结果回写（ArapProcVoucherBack）。三步同 arap/voucher：
+    // 经本机 U8 应用服务保存（ArapVoucherSave / GlSaveSvc，自行提交），再按 U8 的结果回写（ArapProcVoucherBack）。三步同 arap/voucher：
     // (1) 事务：带锁读批次明细、过闸门（含防重复制单 NoOrphan）、拼分录、从 Ap_CancelNo 取外部业务号（PZ / flag），提交；
-    // (2) Transact 保存凭证；
+    // (2) 保存凭证并回读核对（ArapVoucherSave.Save）；
     // (3) 事务：补凭证来源列、回写两张往来明细、核对（含外部业务号没撞号），提交。失败在新事务里删掉刚生成的凭证并 409；
     //     删不掉 504。提交后在新连接上回读。汇兑损益、坏账处理是第二级写入，只对测试账套开放。取消制单走 arap/voucher/delete。
     internal static class ArapProcVoucher
@@ -30,7 +30,6 @@ namespace U8Co
             }
             ProcPlan plan = Prepare(ctx, ask, rule, loginYear);
             ArapVoucherSave.Save(ctx, plan.Gl);
-            ArapVoucherSave.Identify(ctx, plan.Gl);
             Finish(ctx, plan);
             return Readback(ctx, plan);
         }
@@ -109,10 +108,14 @@ namespace U8Co
             {
                 if (CoTrans.Count(conn) != "0")
                 {
-                    throw ArapVoucherSave.Saved(plan.Gl, "导入后连接上仍有未结束的事务，未回写往来明细");
+                    throw ArapVoucherSave.Saved(plan.Gl, "保存凭证后连接上仍有未结束的事务，未回写往来明细");
                 }
                 CoTrans.Begin(conn);
                 open = true;
+                if (GlState.LockOwned(conn, plan.Gl.Key, plan.Gl.PzId) == null)
+                {
+                    throw ArapVoucherSave.Saved(plan.Gl, "回写前凭证已被改动或不存在，未回写往来明细");
+                }
                 ArapProcVoucherBack.PatchGl(conn, plan, ctx.Item.Acc);
                 ArapProcVoucherBack.Mark(conn, plan);
                 // 撞号总是查：撞了号补偿就不能按外部业务号清回写（会清到别人的）。
@@ -153,7 +156,7 @@ namespace U8Co
             {
                 CoTrans.Begin(conn);
                 open = true;
-                GlHead head = GlState.Read(conn, gl.Key, true);
+                GlHead head = GlState.LockOwned(conn, gl.Key, gl.PzId);
                 if (head == null || head.Posted || head.Checker.Length > 0 || head.Cashier.Length > 0)
                 {
                     throw new InvalidOperationException("凭证状态已变");

@@ -116,7 +116,7 @@ namespace U8Co
         static void CheckWiring()
         {
             Expect("fa edit dry", DryRunModes.Lookup("archives/update", ArcFa.Name, "", "") == DryRunModes.Rollback
-                && DryRunModes.Lookup("archives/create", ArcFa.Name, "", "") == DryRunModes.Validate);
+                && DryRunModes.Lookup("archives/create", ArcFa.Name, "", "") == DryRunModes.Rollback);
             Dictionary<string, object> body = Body(Fields("name", "x"), null);
             Expect("fa edit class", WriteClass.Of(Requests.ArcRoot + "update", body).Type == ArcFa.Name);
             PermRule rule = PermRegistry.ForKey(ArcGuard.RuleKey(ArcFa.Name, "update"));

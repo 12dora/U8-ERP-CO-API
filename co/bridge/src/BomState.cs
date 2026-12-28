@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 物料清单审核 / 弃审（vouchers/verify）和删除（vouchers/delete），type=bom，id=BomId。
-    // U8API BomAuditing / BomUnauditing / BomDelete，参数是（母件 PartId、清单类型、版本号字符串或替代标识），登录子系统 BO，不包 CoTrans。
+    // 走 BomU8（BOMExecutor.BFBomStateProcess_ChangeState、BFStandardBom_Save / BFSubstituteBom_Save），登录子系统 BO，不包 CoTrans。
     // 调用前按表头挡住：审批流控制的（IsWFControlled=1）409 workflow_enabled；审核只收 Status=1，弃审只收 Status=3；
     // 删除只收 Status=1，且没有生产订单、委外订单、组装 / 拆卸 / 形态转换单、配比出库单、调拨单的 BomId 指向它（U8 不拦生产订单，实测）。
     // 弃审时 U8 不查生产订单是否在用（BOStateProcess 没有这道闸门），桥也不拦，交给 U8。
@@ -25,15 +25,30 @@ namespace U8Co
             Gate(head, verify);
             MoDelete.CheckRows(perm, rule, BomRoutes.ParentRows(CoRows.Col(head, "inv_code")));
             string what = verify ? "审核" : "弃审";
-            Exception lost = BomCom.Triple(ctx, verify ? BomCom.AuditUrl : BomCom.UnauditUrl, KeyOf(head));
+            Exception lost = BomU8.ChangeState(ctx, id, KeyOf(head), verify);
+            ThrowRefusal(lost);
             Dictionary<string, object> after = BomOut.Reread(ctx, id, what);
+            ConfirmState(after, verify, lost, what, id);
+            Dictionary<string, object> body = BomRead.Body(kind, id, after);
+            body["action"] = action;
+            return ApiResult.Ok(body);
+        }
+
+        internal static void ThrowRefusal(Exception lost)
+        {
+            if (BomU8.IsRefusal(lost))
+            {
+                throw MoApi.Refused(lost.Message);
+            }
+        }
+
+        internal static void ConfirmState(Dictionary<string, object> after, bool verify, Exception lost, string what, int id)
+        {
+            ThrowRefusal(lost);
             if (CoRows.Col(after, "status") != (verify ? "3" : "1"))
             {
                 throw BomOut.Unreached(lost, what, id);
             }
-            Dictionary<string, object> body = BomRead.Body(kind, id, after);
-            body["action"] = action;
-            return ApiResult.Ok(body);
         }
 
         public static ApiResult Delete(WorkContext ctx, VoucherKind kind, int id)
@@ -45,7 +60,8 @@ namespace U8Co
             Open(head, "删除");
             BomSql.CheckUnused(ctx.Conn, id);
             MoDelete.CheckRows(perm, rule, BomRoutes.ParentRows(CoRows.Col(head, "inv_code")));
-            Exception lost = BomCom.Triple(ctx, BomCom.DeleteUrl, KeyOf(head));
+            Exception lost = BomU8.Delete(ctx, id, KeyOf(head));
+            ThrowRefusal(lost);
             if (!Gone(ctx, id))
             {
                 throw BomOut.Unreached(lost, "删除", id);

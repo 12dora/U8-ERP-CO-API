@@ -2,8 +2,8 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 物料清单写预演（校验模式）：BomAdd / BomAuditing / BomUnauditing / BomDelete 由 U8API 自己提交，修改和替代 BOM 的新增由 BomU8 提交，
-    // 桥查完闸门后在 BomCom.Run、BomU8.Save 调用 U8 之前停（DryRun.Stop）。detail.input 带上要送给 U8 的规整结果。
+    // 物料清单写预演（校验模式）：新增、修改、审核、弃审、删除均由 BomU8 在 U8 事务内提交，
+    // 桥查完闸门后在 BomU8 调用 U8 之前停（DryRun.Stop）。detail.input 带上要送给 U8 的规整结果。
     internal static class BomDry
     {
         public static void SaveInput(BomAsk ask, bool update)

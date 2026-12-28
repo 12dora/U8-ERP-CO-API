@@ -12,17 +12,17 @@ namespace U8Co
     // 数量取发票，不能手填。U8 客户端里手工改过的会被覆盖，hand_edited 只看 U8 客户端的修改痕迹。
     // rebuild: true 按当前制单规则整张重拼（跳过沿用层，附单据数 = 发票张数，往来分录按来源发票合计核对），保留原凭证号、
     // 日期、类别、制单人和外部业务号；正式提交须带预览的 expect.rows_hash 与 expect.after_hash。步骤：
-    // (0) 上次重做在导入之后中断（凭证的来源列被导入器改掉）：先在单独的事务里补回（ArapVoucherRedoFix），预演时在本事务里补、
+    // (0) 若存在此前未完成补回的凭证（ArapVoucherRedoFix），先在单独的事务里补回，预演时在本事务里补、
     //     随回滚撤销（needs_repair）；repair: true 只做这一步并返回凭证现状；
     // (1) 事务：带锁找凭证、只收销售发票生成的、凭证闸门（同取消制单的 ArapVoucherDrop.State，「修改」；登录年度；允许修改他人凭证；
     //     拒绝的 409 在 detail 带只读视图）、读前像、比对 expect.rows_hash、按发票重拼（ArapVoucherPlan.Make，类别、日期沿用原凭证，
-    //     非 rebuild 另沿用附单据数）、核对不变量（ArapVoucherRedoCheck）、导入后能否补回（ArapVoucherRedoNorm.Reproduces）和
-    //     expect.after_hash（给定或 rebuild 正式提交时）；预演在这里带前后对比停下（DryRun.StopWith），不调用导入；
-    // (2) 导入前复核（(1) 提交后锁已放开）：凭证键、凭证状态、行摘要都没变，否则 409；再 U8PzInsert.Transact 原号修改
-    //     （proc=edit，自己提交），制单人沿用原凭证。复核到导入器自己读凭证之间仍有毫秒级的窗口（同取消制单的说明）；
-    // (3) 事务：按 U8 制单的样子补回来源列（与制单同一段 ArapVoucherBack.PatchGl / Mark），核对，提交；
+    //     非 rebuild 另沿用附单据数）、核对不变量（ArapVoucherRedoCheck）、保存后能否补写（ArapVoucherRedoNorm.Reproduces）和
+    //     expect.after_hash（给定或 rebuild 正式提交时）；预演在这里带前后对比停下（DryRun.StopWith），不保存凭证；
+    // (2) 保存前复核（(1) 提交后锁已放开）：凭证键、凭证状态、行摘要都没变，否则 409；再经本机 U8 应用服务原号替换
+    //     （GlSaveSvc.Replace，自行提交），制单人、凭证号与外部业务号均沿用原凭证；
+    // (3) 事务：幂等补写 GL_CodeRemark、iprice=0 与往来明细（ArapVoucherBack.PatchGl / Mark），核对，提交；
     // (4) 新连接回读：分录 = 计划、来源列、往来明细指向、没有 GL_mvcontrol 残留。(2) 之后的失败一律 504 outcome_unknown，
-    //     下一次重做（新的幂等键）或 repair 会先补回。每次修改导入器另占一个总账外部业务号（Ap_CancelNo 的 GL 号 +1，留下空号，无害）。
+    //     下一次重做（新的幂等键）或 repair 会补完。
     internal static class ArapVoucherRedo
     {
         public static ApiResult Run(WorkContext ctx)
@@ -240,40 +240,18 @@ namespace U8Co
             return plan;
         }
 
-        // (2) 原号修改，制单人沿用原凭证（导入器按报文的 enter 写 cbill）。被拒时确认凭证没变（行摘要、外部业务号）才 409。
+        // (2) 经 U8 应用服务原号替换：制单人、凭证号与外部业务号均沿用原凭证，提交即带来源列并回读核对。
         static void Save(WorkContext ctx, RedoWork work)
         {
             string maker = work.Head.Maker.Length > 0 ? work.Head.Maker : GlState.Operator(ctx);
             work.Plan.MakingSystem = work.Ask.Flag;
             Recheck(ctx, work);
-            GlReply reply;
-            try
-            {
-                reply = ArapVoucherSave.Transact(ctx, work.Plan, work.Ask.Flag, maker, false);
-            }
-            catch (BridgeException ex)
-            {
-                if (ex.Code == "outcome_unknown")
-                {
-                    throw ArapVoucherRedoView.Unknown(work, "U8 凭证导入调用异常或返回内容无法解析");
-                }
-                throw;
-            }
+            ArapVoucherSave.Replace(ctx, work, maker);
             IdemMark.Touched();
-            if (reply.Succeed != "0")
-            {
-                throw Rejected(ctx, work, reply);
-            }
-            if (!SameKey(reply, work.Key))
-            {
-                CoRows.Note(ctx.Item, "重做 reply year=" + Int(reply.Year) + " period=" + Int(reply.Period) + " no=" + Int(reply.No));
-                throw ArapVoucherRedoView.Unknown(work, "U8 返回的凭证号或期间与原凭证不同");
-            }
-            CoRows.Note(ctx.Item, "凭证重做已导入 " + work.Key.Text() + " " + work.Ask.PzId);
+            CoRows.Note(ctx.Item, "凭证重做已保存 " + work.Key.Text() + " " + work.Ask.PzId);
         }
 
-        // 导入前复核（(1) 的事务已提交、锁已放开）：外部业务号仍指向同一凭证键（不在中断状态）、凭证状态闸门、行摘要不变，否则 409，
-        // 什么都没写。之后到导入器读凭证之间的毫秒级窗口无法再缩小（导入器自己提交，不能包进桥的事务）。
+        // 保存前复核（(1) 的事务已提交、锁已放开）：外部业务号仍指向同一凭证键、凭证状态闸门、行摘要不变，否则 409，未保存。
         static void Recheck(WorkContext ctx, RedoWork work)
         {
             object conn = ctx.Conn;
@@ -290,40 +268,7 @@ namespace U8Co
             }
         }
 
-        // U8 回报的凭证号是原号，期间、年度（回报了的话）也相同。
-        static bool SameKey(GlReply reply, GlKey key)
-        {
-            if (reply.No != key.No)
-            {
-                return false;
-            }
-            return (reply.Period <= 0 || reply.Period == key.Period) && (reply.Year <= 0 || reply.Year == key.Year);
-        }
-
-        static BridgeException Rejected(WorkContext ctx, RedoWork work, GlReply reply)
-        {
-            string said = reply.Dsc.Length > 0 ? reply.Dsc : "U8 拒绝保存凭证";
-            try
-            {
-                List<RedoRow> now = ArapVoucherRedoRows.Read(ctx.Conn, work.Key);
-                if (ArapVoucherRedoRows.Hash(now, work.Digits) == work.Hash && ArapVoucherRedoRows.Owned(now, work.Ask.PzId, work.Ask.Flag))
-                {
-                    return new BridgeException(409, "u8_rejected", said);
-                }
-            }
-            catch (Exception ex)
-            {
-                CoRows.Note(ctx.Item, "重做被拒后核对 " + ex.Message);
-            }
-            return ArapVoucherRedoView.Unknown(work, "U8 回报失败（" + said + "），但凭证可能已被改动");
-        }
-
-        static string Int(int value)
-        {
-            return value.ToString(CultureInfo.InvariantCulture);
-        }
-
-        // (3) 补回来源列。之后任何失败都是 504（导入已提交，不能回到原样；下一次重做会补回）。
+        // (3) 幂等补写 GL_CodeRemark、iprice=0 与往来明细。之后任何失败都是 504。
         static void Normalize(WorkContext ctx, RedoWork work)
         {
             object conn = ctx.Conn;
@@ -332,15 +277,19 @@ namespace U8Co
             {
                 if (CoTrans.Count(conn) != "0")
                 {
-                    throw ArapVoucherRedoView.Unknown(work, "导入后连接上仍有未结束的事务，未补回来源列");
+                    throw ArapVoucherRedoView.Unknown(work, "保存凭证后连接上仍有未结束的事务，未补写来源与明细");
                 }
                 CoTrans.Begin(conn);
                 open = true;
-                if (!ArapVoucherSave.Same(conn, work.Key, work.Plan.Draft))
+                if (GlState.LockOwned(conn, work.Key, work.Ask.PzId) == null)
                 {
-                    throw ArapVoucherRedoView.Unknown(work, "凭证号上的凭证与本次分录对不上，未补回来源列");
+                    throw ArapVoucherRedoView.Unknown(work, "补写前凭证已被改动或不存在");
                 }
                 VoucherPlan shell = ArapVoucherRedoNorm.Apply(conn, ctx.Item.Acc, work);
+                if (work.Plan != null)
+                {
+                    ArapVoucherParity.RestoreLineMeta(conn, work.Key, work.Plan.Draft, work.Plan.Operators);
+                }
                 string problem = ArapVoucherRedoNorm.SameBills(shell, work.Plan) ?? ArapVoucherRedoNorm.Problem(conn, shell, ctx.Item.Acc);
                 if (problem != null)
                 {

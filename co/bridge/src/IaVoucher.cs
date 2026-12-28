@@ -6,10 +6,10 @@ namespace U8Co
 {
     // 存货核算制单（ia/voucher，第二级写入，只对测试账套开放）：把已记账、未制单的出入库单据生成总账凭证
     // （U8「存货核算 → 财务核算 → 生成凭证」）。U8 的制单是界面 frmMakePz，没有无界面组件：桥照它的规则拼分录
-    // （IaVoucherAcct 科目、IaVoucherLines 合并与排列、IaVoucherPlan 计划），经凭证导入 U8PzInsert.Transact 保存（它自己提交），
+    // （IaVoucherAcct 科目、IaVoucherLines 合并与排列、IaVoucherPlan 计划），经本机 U8 应用服务保存（GlSaveSvc.Insert，自行提交），
     // 再按 U8 制单后的样子补凭证来源列、回写存货明细账（IaVoucherBack）。步骤：
     // (1) 事务：带锁读存货明细账、过闸门（含总账里已有本单却没有回写的凭证 → 409）、拼全部凭证、逐张从 Ap_CancelNo 取外部业务号，提交；
-    // (2) 逐张：Transact 保存（IA 被拒时改 GL 再导一次）→ 核对凭证号上的凭证 → 事务里补来源列、回写、核对（行数、撞号），提交；
+    // (2) 逐张：GlSaveSvc.Insert 保存并按外部业务号回读 → 事务里补来源列、回写、核对（行数、撞号），提交；
     //     回写失败就在新事务里删掉刚生成的凭证并 409；删也失败或结果不明时 504。第 2 张起失败时前面的保留，504 列出已完成的；
     // (3) 全部完成后在新连接上回读。预演（validate）在 (1) 的提交处结束，detail.vouchers 是要生成的凭证和分录。
     internal static class IaVoucher
@@ -36,10 +36,9 @@ namespace U8Co
             foreach (IaPlan plan in job.Plans)
             {
                 IaVoucherSave.Save(ctx, job, plan, maker);
-                IaVoucherSave.Identify(ctx, job, plan);
                 Finish(ctx, job, plan);
                 job.Done++;
-                // 这张凭证已导入（自行提交）：之后的失败不能让幂等台账的 claimed 被放掉。
+                // 这张凭证已保存（自行提交）：之后的失败不能让幂等台账的 claimed 被放掉。
                 IdemMark.Touched();
             }
             return Readback(ctx, job);
@@ -80,10 +79,14 @@ namespace U8Co
             {
                 if (CoTrans.Count(conn) != "0")
                 {
-                    throw IaVoucherSave.Saved(job, plan, "导入后连接上仍有未结束的事务，未回写存货明细账");
+                    throw IaVoucherSave.Saved(job, plan, "保存后连接上仍有未结束的事务，未回写存货明细账");
                 }
                 CoTrans.Begin(conn);
                 open = true;
+                if (GlState.LockOwned(conn, plan.Key, plan.PzId) == null)
+                {
+                    throw IaVoucherSave.Saved(job, plan, "回写前凭证已被改动或不存在，未回写存货明细账");
+                }
                 IaVoucherBack.PatchGl(conn, plan, ctx.Item.Acc);
                 IaVoucherBack.Mark(conn, plan);
                 // 撞号总是先查：撞了号补偿就不能按外部业务号清回写（会清到别人的）。
@@ -122,7 +125,7 @@ namespace U8Co
             {
                 CoTrans.Begin(conn);
                 open = true;
-                GlHead head = GlState.Read(conn, plan.Key, true);
+                GlHead head = GlState.LockOwned(conn, plan.Key, plan.PzId);
                 if (head == null || head.Posted || head.Checker.Length > 0 || head.Cashier.Length > 0)
                 {
                     throw new InvalidOperationException("凭证状态已变");

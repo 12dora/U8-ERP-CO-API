@@ -1,12 +1,12 @@
 """archives/create 的两类新档案在 API 层的 fields 检查（与桥同一规则，库里的状态由桥查）：
 fa_card 固定资产卡片（U8 官方 EAI capitalasserts，code 是资产编号，导入的是原始卡片）、
-equipment 设备台账（U8 官方 EAI eqdata，fields 是 EAI 标签，制单人、制单日期由桥填）。两类都不收 template。"""
+equipment 设备台账（受控 SQL，制单人、制单日期由桥填）。两类都不收 template。"""
 
 from __future__ import annotations
 
 import datetime as dt
 import re
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from u8co_api.co_fa_write import (
@@ -136,6 +136,8 @@ def _check_amounts(fields: dict[str, Any]) -> None:
     original = number(fields["original_value"])
     if original is None or not Decimal(0) < original <= AMOUNT_MAX:
         raise bad("original_value 必须是大于 0、不超过 1000000000000 的金额", "fields.original_value")
+    if original.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) <= 0:
+        raise bad("original_value 保留两位小数后必须大于 0", "fields.original_value")
     _amount(fields, "accumulated_depreciation", original)
     _amount(fields, "net_salvage", original)
     _amount(fields, "impairment", AMOUNT_MAX)

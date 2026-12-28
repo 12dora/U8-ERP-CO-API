@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 物料清单修改（vouchers/update，type=bom，id=BomId）：BomU8（业务对象，写法同 U8 API 的 BomUpdate 差异更新），登录子系统 BO。
+    // 物料清单修改（vouchers/update，type=bom，id=BomId）：BomU8（业务对象与 BOMExecutor，按差异更新），登录子系统 BO。
     // U8 保存时不看状态（实测），桥自己只改未审核（Status=1）、没进审批流的清单；
     // 目标是整张清单，目标里没有的行、替代料、定位符会被删掉，所以每行都带上现有的（保留），
     // 调用方在行上给了 substitutes / locators 才换（BomSubs）；子件、替代料按 DInvCode 和自由项重取物料，
@@ -34,7 +34,7 @@ namespace U8Co
             }
             BomSql.CheckRows(ctx.Conn, ask, Touched(ask), today);
             BomSql.FillDefaultWh(ctx.Conn, ask.Rows, ask.Existing, today);
-            Exception lost = BomCom.Save(ctx, ask, true);
+            Exception lost = BomU8.Save(ctx, ask, true);
             Confirm(ctx, id, ask, lost);
             return BomOut.Saved(ctx, kind, id, "修改");
         }

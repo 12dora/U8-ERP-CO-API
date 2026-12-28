@@ -28,137 +28,75 @@ namespace U8Co
         }
     }
 
-    // 凭证保存走 U8 的凭证导入 U8PzInsert.clsPZInsert.Transact（GlSave.Transact，它自己提交）。U8 的存货核算制单界面自己 INSERT
-    // GL_accvouch，没有无界面组件；桥用导入器保存，报文带外部来源：voucher_making_system=IA、reserve1=存货核算、reserve2=外部业务号。
-    // 按 IA 导入被拒、且拒绝原文说的是制单系统（SystemRejected）、确认没写进去时，才改 GL 再导一次；其余拒绝原样 409 u8_rejected。
-    // 不论哪种，回写事务里都按 U8 的样子补齐来源列（IaVoucherBack.PatchGl）。
+    // 凭证保存经本机 U8 应用服务（GlSaveSvc.Insert，自行提交）：由 IaPlan 拼 GlCarry 带上存货核算来源列与逐行编辑标志，
+    // 保存后按外部业务号回读核对，再在回写事务里按 U8 的样子补齐来源列并回写存货明细账（IaVoucherBack）。
     internal static class IaVoucherSave
     {
         public const string OutSign = "存货核算";
         public const string System = "IA";
-        // 导入器不认制单系统 IA 时拒绝原文里的片段（报文元素名）。测试账套实测 U8 接受 IA，此分支未触发；遇到真实原文时据此调整。
-        internal const string SystemRejected = "voucher_making_system";
 
         public static void Save(WorkContext ctx, IaJob job, IaPlan plan, string maker)
         {
-            plan.MaxBefore = ArapVoucherSave.MaxNo(ctx.Conn, plan.Key);
             plan.MakingSystem = System;
-            GlReply reply = Import(ctx, job, plan, maker);
-            if (reply == null)
-            {
-                reply = Fallback(ctx, job, plan, maker);
-            }
-            GlKey key = plan.Key;
-            if (reply.No <= 0 || (reply.Period > 0 && reply.Period != key.Period) || (reply.Year > 0 && reply.Year != key.Year))
-            {
-                CoRows.Note(ctx.Item, "存货核算制单 reply year=" + Int(reply.Year) + " period=" + Int(reply.Period) + " no=" + Int(reply.No));
-                throw Unknown(job, plan, "U8 未返回凭证号或返回的期间不符");
-            }
-            key.No = reply.No;
-            CoRows.Note(ctx.Item, "凭证 " + key.Text() + " " + plan.PzId + " 制单系统 " + plan.MakingSystem);
-        }
-
-        // 被拒：只有拒绝原文说的是制单系统时才改 GL 重试，其余原样 409 u8_rejected。
-        static GlReply Fallback(WorkContext ctx, IaJob job, IaPlan plan, string maker)
-        {
-            if (!SystemRefused(plan.Rejected))
-            {
-                throw Partial(job, new BridgeException(409, "u8_rejected", plan.Rejected.Length > 0 ? plan.Rejected : "U8 拒绝保存凭证"));
-            }
-            return Retry(ctx, job, plan, maker);
-        }
-
-        internal static bool SystemRefused(string said)
-        {
-            return (said ?? "").IndexOf(SystemRejected, StringComparison.OrdinalIgnoreCase) >= 0;
-        }
-
-        static GlReply Retry(WorkContext ctx, IaJob job, IaPlan plan, string maker)
-        {
-            string said = plan.Rejected;
-            CoRows.Note(ctx.Item, "存货核算制单 IA 被拒：" + IaText.Clip(said, 200));
-            if (Written(ctx.Conn, plan))
-            {
-                throw Unknown(job, plan, "U8 回报失败，但总账里已有该外部业务号或新凭证");
-            }
-            plan.MakingSystem = "GL";
-            GlReply reply = Import(ctx, job, plan, maker);
-            if (reply == null)
-            {
-                string again = plan.Rejected;
-                throw Partial(job, new BridgeException(409, "u8_rejected", said + (again == said ? "" : "；按 GL 重试：" + again)));
-            }
-            return reply;
-        }
-
-        // U8 拒绝（succeed≠0）返回 null，拒绝原文在 plan.Rejected。
-        static GlReply Import(WorkContext ctx, IaJob job, IaPlan plan, string maker)
-        {
-            GlSource source = new GlSource();
-            source.MakingSystem = plan.MakingSystem;
-            source.OutSign = OutSign;
-            source.OutNo = plan.PzId;
-            source.BillType = plan.Src.Count > 0 ? plan.Src[0].BillType : "";
-            source.BillId = plan.Src.Count > 0 ? plan.Src[0].BillCode : "";
-            source.BillDate = plan.Date;
-            source.Operators = plan.Operators;
-            string xml = GlXml.Envelope(true, plan.Key, plan.Draft, new string[] { plan.Date, maker }, null, source);
-            // 预演在 Prepare 的提交处已经结束；这里再挡一道，保证不调用自提交的导入。
-            DryRun.Stop(ctx, "U8PzInsert.Transact");
+            GlSaveAsk ask = Ask(plan, ctx.Item.Acc, maker);
+            // 预演在 Prepare 的提交处已经结束；这里再挡一道，保证不调用自提交的保存。
+            DryRun.Stop(ctx, GlDryRun.SaveStop());
             try
             {
-                return GlSave.Transact(ctx, xml, plan.Key);
+                GlSaveSvc.Insert(ctx, ask);
             }
             catch (BridgeException ex)
             {
-                if (ex.Code == "u8_rejected")
+                throw FailSave(job, plan, ex);
+            }
+            CoRows.Note(ctx.Item, "凭证 " + plan.Key.Text() + " " + plan.PzId + " 制单系统 " + plan.MakingSystem);
+        }
+
+        internal static GlCarry Carry(IaPlan plan, string acc)
+        {
+            GlCarry carry = new GlCarry();
+            carry.OutSys = System;
+            carry.OutSign = OutSign;
+            carry.OutAccSet = acc ?? "";
+            carry.OutYear = plan.Key.Year;
+            carry.OutPeriod = plan.Key.Period;
+            carry.AddOrDele = true;
+            carry.MoneyHold = false;
+            carry.DefaultOutBillDate = plan.Date;
+            for (int i = 0; i < plan.Draft.Lines.Count && i < plan.Src.Count; i++)
+            {
+                IaLineSrc src = plan.Src[i];
+                GlCarryLine det = new GlCarryLine();
+                det.BillType = src.BillType;
+                det.BillId = src.BillCode;
+                det.OutBillDate = plan.Date;
+                det.OutDate = src.BillDate;
+                det.CodeControl = src.Control;
+                det.ValueEdit = src.Editable;
+                det.CodeEdit = src.CodeEditable;
+                string op;
+                if (plan.Operators.TryGetValue(i + 1, out op))
                 {
-                    plan.Rejected = ex.Message;
-                    return null;
+                    det.Op = op;
                 }
-                if (ex.Code == "outcome_unknown")
-                {
-                    throw Unknown(job, plan, "U8 凭证导入调用异常或返回内容无法解析");
-                }
-                throw Partial(job, ex);
+                carry.PutDetail(i + 1, plan.Draft.Lines[i].Account, det);
             }
+            return carry;
         }
 
-        // U8 回报失败时确认没写进去：外部业务号不在总账里，且本期同类别凭证号没有变大。
-        static bool Written(object conn, IaPlan plan)
+        internal static GlSaveAsk Ask(IaPlan plan, string acc, string maker)
         {
-            if (Rows.Scalar(conn, "select top 1 'x' from GL_accvouch where coutno_id=?", new object[] { plan.PzId }) != null)
-            {
-                return true;
-            }
-            return ArapVoucherSave.MaxNo(conn, plan.Key) != plan.MaxBefore;
+            return GlSaveAsk.Of(plan.Key, plan.Seq, plan.Draft, new string[] { plan.Date, maker }, Carry(plan, acc), plan.PzId);
         }
 
-        // 保存后、回写前：凭证号上的凭证正是这一张（行数、借贷合计、未记账），否则不碰它，504。
-        public static void Identify(WorkContext ctx, IaJob job, IaPlan plan)
+        internal static BridgeException FailSave(IaJob job, IaPlan plan, BridgeException ex)
         {
-            bool same;
-            try
+            if (ex.Code == "outcome_unknown")
             {
-                same = ArapVoucherSave.Same(ctx.Conn, plan.Key, plan.Draft);
+                return Partial(job, new BridgeException(504, "outcome_unknown", ex.Message + "（外部业务号 " + plan.PzId
+                    + "；存货明细账可能尚未写入凭证号）"));
             }
-            catch (Exception ex)
-            {
-                CoRows.Note(ctx.Item, "存货核算制单核对 " + ex.Message);
-                throw Saved(job, plan, "核对新凭证失败");
-            }
-            if (!same)
-            {
-                throw Saved(job, plan, "U8 返回的凭证号上的凭证与本次制单对不上，未回写存货明细账");
-            }
-        }
-
-        public static BridgeException Unknown(IaJob job, IaPlan plan, string why)
-        {
-            GlKey key = plan.Key;
-            string at = Int(key.Year) + "年" + Int(key.Period) + "期 " + key.Sign + (key.No > 0 ? "-" + Int(key.No) : " 字");
-            return Partial(job, new BridgeException(504, "outcome_unknown", "凭证可能已保存（" + at + "，外部业务号 " + plan.PzId + "），" + why
-                + "；存货明细账可能尚未写入凭证号，请先在总账凭证中按外部业务号核对，不要直接重试"));
+            return Partial(job, ex);
         }
 
         public static BridgeException Saved(IaJob job, IaPlan plan, string why)

@@ -286,8 +286,6 @@ namespace U8Co
             OperatorPinSelfTest.Run();
             // 「登录状态不是 0」自愈（WedgedLoginSelfTest，不起线程、不建 COM；只在系统临时目录写一个文件，用完删掉）。
             WedgedLoginSelfTest.Run();
-            // U8MPool 全机串行锁（U8PoolGateSelfTest，进程内无名 Mutex 与假锁，不建 Global\ 互斥量、不建 COM）。
-            U8PoolGateSelfTest.Run();
             // 稳定原因码 detail.reason、detail.current 与透传（ReasonsSelfTest）。
             ReasonsSelfTest.Run();
         }
@@ -340,6 +338,8 @@ namespace U8Co
             WritePolicyCliSelfTest.Run();
             // 数据库连接管理命令 --database：权限清单、授权脚本、错误归类（DatabaseCliSelfTest）。
             DatabaseCliSelfTest.Run();
+            // U8 应用服务器管理命令 --app-server：命令行、输入校验、结果判定与原子改写（AppServerCliSelfTest）。
+            AppServerCliSelfTest.Run();
             // 写入限额与许可保护（WriteQuotaSelfTest）。
             WriteQuotaSelfTest.Run();
             // 组合写入：环境钩子、非组合路径不变性、引用解析、配置上限、登记表不变量、请求校验、配额（ComposeSelfTest）。

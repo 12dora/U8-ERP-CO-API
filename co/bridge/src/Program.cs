@@ -13,7 +13,8 @@ namespace U8Co
             + "  | --compat-report --out <文件.json> [--api-version <版本>] [--manager-version <版本>]\r\n"
             + "  | --write-policy show|check|set [--confirm <项,项>] [--expect <SHA-256>|none] | --write-policy draft --freeze all|<账套,账套>|none [--reason <原因>]\r\n"
             + "  | --database show|test | --database clear [--expect <SHA-256>|none] | --database set [--force] [--expect <SHA-256>|none]"
-            + "  | --database script [--user <登录名>]";
+            + "  | --database script [--user <登录名>]\r\n"
+            + "  | --app-server show|test | --app-server set [--expect <SHA-256>|none]";
 
         static int Main(string[] args)
         {
@@ -159,6 +160,7 @@ namespace U8Co
             { WritePolicyCli.Mode, WritePolicyCli.Mode }, { "--confirm", WritePolicyCli.Mode },
             { "--freeze", WritePolicyCli.Mode }, { "--reason", WritePolicyCli.Mode },
             { DatabaseCli.Mode, DatabaseCli.Mode }, { "--user", DatabaseCli.Mode },
+            { AppServerCli.Mode, AppServerCli.Mode },
             // 带子命令的管理命令共用
             { "--expect", null }
         };

@@ -97,7 +97,7 @@ namespace U8Co
             // 存货核算记账、期末处理（IaRun）：请求连接上整批执行内嵌脚本。
             set.Add(IaReq.PostPath);
             set.Add(IaReq.PeriodEndPath);
-            // 存货核算制单、取消制单（IaVoucher、IaVoucherDrop）：凭证导入 U8PzInsert.Transact 加回写 SQL。
+            // 存货核算制单、取消制单（IaVoucher、IaVoucherDrop）：本机 U8 应用服务保存凭证加回写 SQL。
             set.Add(IaVoucherReq.Path);
             set.Add(IaVoucherReq.DropPath);
             // 存货核算暂估成本录入（IaEstimate）：按 U8 暂估成本录入窗体执行的写 SQL 和存储过程。
@@ -105,7 +105,7 @@ namespace U8Co
             // 固定资产变动单新增（FaChange）：EAI 组件 EAIFaCards.clsFaVouchers.Transact，自行提交。
             set.Add(FaChangeReq.Path);
             // 期间损益结转（GlPnl）：U8 总账 .NET 组件生成，经本机 U8 应用服务 voucher/SaveVoucher 保存。
-            // 自定义转账（GlTransfer）：凭证导入 U8PzInsert.Transact 加补标记 SQL。
+            // 自定义转账（GlTransfer）：本机 U8 应用服务保存凭证加补标记 SQL。
             set.Add(GlTransferReq.PnlPath);
             set.Add(GlTransferReq.CustomPath);
             // 汇兑损益结转（GlFx，测试账套）：U8 总账 .NET 组件计算，经本机 U8 应用服务 voucher/SaveVoucher 保存。

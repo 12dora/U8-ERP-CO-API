@@ -9,6 +9,7 @@
 ## COM 调用
 
 - `clsLogin.LogState` / `ShareString` 是按线程保存的上一次错误，登录成功不清零。新增登录调用点一律走 `U8Session.Open`；确需自己登录时，登录前和失败取走原因后各调一次 `ClearError`。（`docs/u8-notes.md` §2；`U8Session.cs`）
+- 不使用另行检查 OpenAPI / EAI 许可的用友组件（`U8PzInsert.clsPZInsert`、`U8Distribute.iDistribute`、`U8ApiComBroker`）。（`scripts/tests/test_licensed_components.py`）
 - 尾部可选的 ByRef 参数不传，也不要传 `Type.Missing`；两种都会 `DISP_E_TYPEMISMATCH`。（`docs/u8-notes.md` §3）
 - 必须占位、调用方又用不到的 ByRef 对象槽，传 `new System.Runtime.InteropServices.DispatchWrapper(null)`。普通 `null` 会 `DISP_E_TYPEMISMATCH`。（`docs/u8-notes.md` §3）
 - by-ref 只标文档写明的下标，不要多标、不要漏标：`Save` / `VoucherSave2` 的新主键、`Delete` `{0,1}`、整单 `OrderClose` `{0,1}`、按行 `OrderClose` `{0,1,2}`、`GetVoucherNO`、库存 `Update` `{4,5,6,7,8}`、`MakeOutVouch` `{1,2,3,4,5}`、调拨 `Verify` `{2,3,4,5,6,7,8,10,11}`、`ClosePOItems` / `OpenPOItems` `{2,3}`。（`docs/u8-notes.md` §3）
@@ -28,8 +29,7 @@
 - `SaveVouch` 的 by-ref 分两种：`clsCloseBill`（收付款单）`{0,1,2}`，`clsAPVouch`（应收应付单）两个 DOM 按值传、只有 `{2}`。`Sign` / `CancelSign` / `DeleteVouch` 都是 `{1}`，`DeleteVouch` 尾部的 `Ufts` 不传。条件只发单张 `type='0'`，永远不发 `type='1'`（按日期批量）。（`docs/u8-notes.md` §5）
 - 应收单、应付单的每一行表体都要带 `cexch_name` 和 `iExchRate`，只写在表头上保存失败。（`docs/u8-notes.md` §5；`ArapDom.cs`）
 - 不要用 `VouchCanSign` 判断能否弃审，它对已制单、已核销只回笼统原文。改在调用前查库：凭证号、手工来源、票据/网银、核销、往来明细、结账。（`docs/u8-notes.md` §5）
-- 总账新增用 `renewproofno="y"`，不是 `"true"`；修改用 `proc="edit"` 加 `renewproofno="false"` 和原凭证号，这是整张替换。`proc="delete"` 不支持，作废、审核、签字、删除按 U8 界面实际执行的 SQL 写（实测核对）。（`docs/u8-notes.md` §10）
-- 凭证导入之后在事务里补 `GL_CashTable.csign`（导入器留 NULL，U8 界面会填），条件带 `csign IS NULL`。（`docs/u8-notes.md` §10）
+- 总账凭证新增、修改、复制、红字冲销、自定义转账、应收应付制单与重做、存货核算制单均经本机 U8 应用服务 `voucher/SaveVoucher` 保存（`GlSaveSvc`），不再使用 `U8PzInsert.clsPZInsert`；U8 自行写 `GL_CashTable.csign` 与 `cpzchcode`。（`docs/u8-notes.md` §10）
 - 写入按自然月算会计期间；账套任一年度有非自然月的期间时，结果取决于期间的写入由 `FiscalCalendar.Check` 统一拒绝，按写入分类（`WriteClass` 的 type）判断，新增的写路由归错 type 会漏判。（`docs/limitations.md` §1；`FiscalCalendar.cs`）
 - 读一张单据的明细用 `LineCap.QueryLines`（超过 2000 行 409）；处理批次、多张单据、权限行用 `LineCap.QueryAll`，组件保存后不能因条数拒绝。修改后的行数（原有 − 删除 + 新增）用 `LineCap.RequireMerged` 在调用组件前判。（`LineCap.cs`）
 - 总账表用 `GL_accvouch` 并显式带 `iyear`，不要用 `gl_v_accvouch`。会计年度取登录日期的年份，请求的 `year` 是账套库年度。（`docs/u8-notes.md` §10）
@@ -37,10 +37,8 @@
 - 不要用 EAI 的 `proc='Query'`：它把结果文件写进 U8 安装目录的 `Logs`。档案读取走 SQL。桥对 `u8Home` 只读（EAI 对照表、`U8Resolve` 的程序集），不写不删。（`docs/u8-notes.md` §11；`U8Resolve.cs`）
 - 采购发票的 `VoucherCO_PU.Init` 单据键用 `purbill`（01 专用）/ `ppurbill`（02 普通），不是 `01` / `02`；到货单用 VT 2 和 `"0"`。空白 DOM 取 `GetVoucherDataById(头, 体, "", 0, "")` 的 schema 再挂行，不要用视图 `where 1=2`，否则 `VoucherSave2` 报「类型不匹配」。（`docs/u8-notes.md` §7）
 - 采购发票新行写 U8 自己加载出的发票的整套属性，布尔写 `True` / `False`，不写 `1` / `0`。普通发票（02）照 U8 自己保存的普通发票：税率 0、`idiscounttaxtype=1`、`btaxcost=False`。（`docs/u8-notes.md` §7；`PuInvBody.cs`）
-- 生产订单审核：每次新建 `U8EnvContext` 和 `U8ApiComBroker`，用完 `Disconnect`，不包 `CoTrans`。`GetLastError` 只取第一行、去掉 .NET 异常类型名。报 IPC 失败是 `U8MPool` 没起，返回 503 `u8_unavailable`，不要当 409。（`docs/u8-notes.md` §9）
-- 生产订单新增：`Connect("U8API/MOrder/MOrderAdd")` 之后才 `GetExtBoEntity("extbo")` 建表头和 `Mom_OrderDetail` 行，不送 `Mom_MoAllocate`（U8 按标准 BOM 展开）。新 `MoId` 从 `ext.Serialize()` 的 `<mom_order moid>` 取；拿到后在新连接上核对该单存在且制单人是本操作员；拿不到或调用异常时，只接受调用前 `max(MoId)` 之后、本操作员建的、所有行（序号、存货、数量、部门、类别、仓库、备注、起止日期）和创建时间都对得上的唯一一张，否则 504。集合生产订单（`CollectiveFlag<>0`）不删。（`docs/u8-notes.md` §9）
-- 生产订单修改：行字段、替代料、子件都走 `MoOrderU8`（U8 卡片同一套装载和保存），不用 `MOrderUpdate`（它删掉全部子件重插）。保存必须包在 `MoU8Ctx.InTransaction` 里；U8 报错时只有回读完全未变才报 409，其余 504，不因回读等于目标就报成功。（`docs/u8-notes.md`「生产订单修改」）
-- 物料清单（`BomAdd` / `BomU8`）：每行都送全一组成本与需求标志（`DFVFlag`…`DCostWIPRel`），缺了报 `CheckStructureIntegrity`；新 `BomId` 按（母件 `PartId`、类型、版本号或替代标识）在新连接上查；修改和替代 BOM 的新增走 `BomU8`（U8 事务内装载后先用 `BomStamp` 核对行版本），目标须含全部行（没有的行号被删），桥自己拒绝已审核的；删除前查 `mom_orderdetail` / `OM_MODetails` / `AssemVouch` / `MatchVouch(s)` / `TransVouch` 的 `BomId`（U8 不查）。审核、弃审、删除的 `versionoridencode` 是版本号字符串，替代 BOM 是替代标识。（`docs/u8-notes.md` §9「物料清单」）
+- 生产订单新增、修改、审核、弃审、删除均走 `MoOrderU8`（与 U8 客户端生产订单卡片与批处理同一套 .NET 组件），写入包在 `MoU8Ctx.InTransaction` 里，不包 `CoTrans`，不经 `U8ApiComBroker` 或 `U8MPool`。审核、弃审调用 `BFMomProcess_MOStatusProcess` 并核对每行 `Errflag`；新增无子件走 `BFMomProcess_HMOSaveWithDocNoPara`，带子件走 `BFMomProcess_ExPortMOSave`，新 `MoId` 在新连接上核对该单存在且制单人是本操作员（拿不到或提交异常时按调用前 `max(MoId)` 和全部行核对唯一一张，否则 504）；修改报错时只有回读完全未变才报 409，其余 504。集合生产订单（`CollectiveFlag<>0`）不删。（`docs/u8-notes.md` §9）
+- 物料清单（`BomU8`）：全部写操作走 `BomEntity` 与 `BOMExecutor`（标准 `BFStandardBom_Save`、替代 `BFSubstituteBom_Save`、审核/弃审 `BFBomStateProcess_ChangeState`），不经 `U8ApiComBroker`。每行送全成本与需求标志，缺了报 `CheckStructureIntegrity`；新 `BomId` 按（母件 `PartId`、类型、版本号或替代标识）在新连接上查；修改装载后先用 `BomStamp` 核对行版本，目标须含全部行（没有的行号被删），桥自己拒绝已审核的；审核/弃审的已知业务拒绝（`BomU8.IsRefusal`）先于回读抛出，不以回读覆盖；删除前查 `mom_orderdetail` / `OM_MODetails` / `AssemVouch` / `MatchVouch(s)` / `TransVouch` 的 `BomId`（U8 不查）。（`docs/u8-notes.md` §9「物料清单」）
 - 审批用 `DoSubmit`、`UndoSubmit`、`Audit2`、`Abandon2`、`SubmitResubmitMessage2`。不要用 `SubmitApplicationMessage2`、`GetUnAuditTasks`、`GetTasks2`。代理和 `UFLTMService` 自己开事务，不要再包 `CoTrans`。（`docs/u8-notes.md` §12）
 
 ## 事务
@@ -51,14 +49,14 @@
 - `EditMsg.Saved` 的类型不符是 504 `outcome_unknown`（`detail.reason=type_mismatch`）：调用方的 catch 要原样抛出 `outcome_unknown`，不要改写成另一个 504 丢掉 `detail`。（`EditMsg.cs`）
 - 审核提交后还要确认本连接 `@@TRANCOUNT` 为 0，并在新连接上读到目标状态。这道回读不要加 `NOLOCK`。（`docs/architecture.md` §5）
 - 提交前的回写核对（累计开票、累计到货等）一律包在 `StockCall.AfterCheck` 里。U8 在保存里已自行提交（`@@TRANCOUNT` 为 0）时核对失败回滚不了，要返回 504 `outcome_unknown`「U8 已自行提交（已保存/已删除），回写核对失败，需要人工核对」并在审计 `detail` 记细节，不能报 409 让调用方以为没写进去。（`docs/u8-notes.md` §7；`StockCall.cs`）
-- 自己提交的组件不要包进 `CoTrans`：凭证导入 `U8PzInsert.Transact`、档案 `U8SrvTrans.IClsCommon.Transact`、生产订单的 U8 API。调用前把能查的都查完，调用后在 `ctx.OpenFresh()` 上回读；调用抛错或回读失败一律 504 `outcome_unknown`。（`docs/u8-notes.md` §14）
+- 自己提交的组件或服务不要包进 `CoTrans`：U8 应用服务 `voucher/SaveVoucher`、档案 `U8SrvTrans.IClsCommon.Transact`、生产订单与物料清单的 .NET 组件（`MoOrderU8`、`MoGenU8`、`BomU8`）。调用前把能查的都查完，调用后在 `ctx.OpenFresh()` 上回读；调用抛错或回读失败一律 504 `outcome_unknown`。（`docs/u8-notes.md` §14）
 - 按 U8 界面实际执行的 SQL 写的总账操作：同一事务里 `UPDLOCK, HOLDLOCK` 读状态、过闸门、写、再读一遍，状态没到就回滚。只动手工凭证的地方要查 `coutsysname`。（`docs/u8-notes.md` §10）
 - 记账（`GlPost`）走 U8 的总账 .NET 组件：`HttpLoginContext.UserData` 只在写线程上设、`finally` 里清；外层 ReadCommitted `TransactionScope`（超时 5 分钟），事务第一条语句 `UPDLOCK, HOLDLOCK, TABLOCK` 锁 `GL_mpostcond1` 并重查，Complete 前核对未升级 MSDTC；桥自己的 SqlClient 读写用交给 U8 的同一个串、同一时刻只开一条（否则升级 MSDTC）；`VouchPostAll` 前快照、后按 `i_id` 改回它不带年度误写的记账标志并核对；`ctx.Conn`（ADO）不在事务里，事务期间不要用它读写 `GL_accvouch`（会等自己的锁）。（`docs/u8-notes.md` §10「记账」）
 - UFAPBO 的 `SaveVouch`、`Sign`、`CancelSign`、`DeleteVouch` 在请求连接的 `CoTrans` 里能回滚，照常包事务；但 `VoucherHistory` 的号回滚后不退。（`docs/u8-notes.md` §5）
 
 ## 写预演
 
-- 自己提交的组件（凭证导入、EAI 档案导入、U8API 生产订单 / 物料清单、审批服务、检验单保存和删除、记账 `TransactionScope` 等）调用前一行写 `DryRun.Stop(ctx, "<组件>")`：放在全部检查之后，它之前不能有任何写入。（`docs/architecture.md`「预演（`dry_run`）」）
+- 自己提交的组件或服务（凭证保存、档案导入、生产订单与物料清单 .NET 组件、审批服务、检验单保存和删除、记账 `TransactionScope` 等）调用前一行写 `DryRun.Stop(ctx, "<组件>")`：放在全部检查之后，它之前不能有任何写入。（`docs/architecture.md`「预演（`dry_run`）」）
 - 回滚模式的路由，每一笔写（COM 或 SQL）都在 `ctx.Conn` 上经 `CoTrans`；第一次提交之前不要在 `OpenFresh` / `AdoXml.Open` 开的新连接上写。提交钩子只回滚提交的那条连接。（`docs/architecture.md`「预演（`dry_run`）」；`DryRunRun.cs`）
 - 新单据类型、类型的新操作要在 `DryRunModes` 显式加一行，缺省是拒绝预演；`--selftest` 的 `DryRunSelfTest` 核对 `Kinds.cs` 与模式表一致。（`DryRunModes.cs`）
 - 包住提交的 `catch` 要先放行预演结果：`catch (DryRunDone) { throw; }` 写在转换异常的 `catch` 前面；不要吞掉异常继续走。（`DryRun.cs`）

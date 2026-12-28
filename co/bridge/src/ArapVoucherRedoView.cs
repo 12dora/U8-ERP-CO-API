@@ -155,12 +155,12 @@ namespace U8Co
             return new BridgeException(409, "state_mismatch", "重拼后的凭证分录与预览结果不同（可能科目或制单设置已变），请重新预览后再提交").WithDetail(detail);
         }
 
-        // 导入（自己提交）之后的失败：504，凭证号和外部业务号不变；下一次重做（新的幂等键）或 repair 先补回来源列。
+        // 保存（自行提交）之后的失败：504，凭证号和外部业务号不变；以新的幂等键重新提交重做即可按单据重拼并补完回写。
         public static BridgeException Unknown(RedoWork work, string why)
         {
             return new BridgeException(504, "outcome_unknown", "凭证 " + work.Key.Text() + "（外部业务号 " + work.Ask.PzId
-                + "）可能已按新分录保存，" + why + "；请先核对该凭证，再提交一次凭证重做（repair: true 或新的幂等键）即可补完，"
-                + "不要在 U8 客户端修改这张凭证");
+                + "）可能已按新分录保存，" + why + "；请先核对该凭证，重新预演取得新的 rows_hash、after_hash 后，以新的幂等键再次提交以完成回写，"
+                + "请勿在 U8 客户端修改该凭证");
         }
     }
 }

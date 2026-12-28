@@ -27,7 +27,7 @@ namespace U8Co
         internal static string Build(FaChangeAsk ask, FaCardNow now, string currency, string date, int period, List<FaDeptRow> depts)
         {
             string asset = now.AssetNo;
-            StringBuilder sb = EaiDistribute.Begin(Root, "add");
+            StringBuilder sb = Begin(Root, "add");
             sb.Append("<header>");
             ArcPartnerXml.Tag(sb, "vouchertype", FaChangeReq.Int(ask.Type));
             ArcPartnerXml.Tag(sb, "assetno", asset);
@@ -49,7 +49,7 @@ namespace U8Co
             }
             Sources(sb, now.Sources);
             sb.Append("</body>");
-            return EaiDistribute.End(sb, Root);
+            return End(sb, Root);
         }
 
         static void Dept(StringBuilder sb, string asset, FaDeptRow row)
@@ -126,6 +126,21 @@ namespace U8Co
             {
                 throw new BridgeException(503, "com_unavailable", "U8 组件的调用方式不符：" + ex.Message);
             }
+        }
+
+        // 报文头：<ufinterface roottag='…' … proc='…' …><根标签>。调用方接着写字段和结束标签。
+        static StringBuilder Begin(string root, string proc)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.Append("<ufinterface roottag='").Append(root).Append("' billtype='' docid='").Append(Guid.NewGuid().ToString("N"))
+                .Append("' receiver='u8' sender='' proc='").Append(proc)
+                .Append("' codeexchanged='N' exportneedexch='N' version='2.0'><").Append(root).Append('>');
+            return sb;
+        }
+
+        static string End(StringBuilder sb, string root)
+        {
+            return sb.Append("</").Append(root).Append("></ufinterface>").ToString();
         }
     }
 }

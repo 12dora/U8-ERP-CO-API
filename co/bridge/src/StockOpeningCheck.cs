@@ -4,9 +4,9 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 期初结存 EAI 导入之前的查库校验（StockOpeningAdd 调用，全部在 DryRun.Stop 之前）：数量小数位（AA 的 iStrsQuanDecDgt，
+    // 期初结存单写入之前的查库校验（StockOpeningAdd 新增与 StockOpening 修改共用）：数量小数位（AA 的 iStrsQuanDecDgt，
     // 同生产订单 MoCreateSql）、存货存在与批次管理、仓库存在与货位管理（货位核对复用 StockPurInPos）。
-    // 一律 400 带 field，免得 U8 只导入一部分行。
+    // 一律 400 带 field。
     internal static class StockOpeningCheck
     {
         const string DigitsSql = "select cValue from AccInformation where cSysID='AA' and cName='iStrsQuanDecDgt'";
@@ -85,12 +85,12 @@ namespace U8Co
             string lot = CoRows.Col(line, "cbatch");
             if (lot.Length > 0)
             {
-                e.Tags["cbatch"] = lot;
+                e.Fields["cbatch"] = lot;
             }
             string pos = CoRows.Col(line, "cposition");
             if (pos.Length > 0)
             {
-                e.Tags["cposition"] = pos;
+                e.Fields["cposition"] = pos;
             }
             CheckDigits(e, digits, at);
             CheckBatch(conn, batch, e, at);
@@ -121,7 +121,7 @@ namespace U8Co
                 CheckDigits(e, digits, at);
                 CheckBatch(conn, batch, e, at);
                 CheckPosition(conn, e, at);
-                StockOpeningEai.ShelfDefaults(e, StockPurIn.InvOf(conn, e.Inv));
+                StockOpeningEntries.ShelfDefaults(e, StockPurIn.InvOf(conn, e.Inv));
             }
             return digits;
         }
@@ -162,7 +162,7 @@ namespace U8Co
                 batch = CoRows.FlagOf(row, "batch");
                 cache[e.Inv] = batch;
             }
-            bool sent = e.Tags.ContainsKey("cbatch");
+            bool sent = e.Fields.ContainsKey("cbatch");
             if (batch && !sent)
             {
                 throw BridgeException.BadField(FieldPath.Join(at, "cbatch"), "存货 " + e.Inv + " 启用批次管理，必须填批号 cbatch");
@@ -184,7 +184,7 @@ namespace U8Co
             bool managed = CheckWh(conn, wh, at);
             Dictionary<string, object> line = new Dictionary<string, object>();
             string pos;
-            if (e.Tags.TryGetValue("cposition", out pos))
+            if (e.Fields.TryGetValue("cposition", out pos))
             {
                 line["cposition"] = pos;
             }

@@ -3,78 +3,156 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // --selftest 的库存期初结存部分（stock_opening）：EAI storeqc 报文、字段名单、返回解析、新单与行的对应、
-    // 登录前闸门（测试账套 403）、预演模式。只跑纯函数，不连库、不建 COM。
+    // --selftest 的库存期初结存部分（stock_opening）：请求行规整、kcinit 行值构造、字段名单、货位回读核对、
+    // 登录前闸门（测试账套 403）、回滚预演模式与签名表。只跑纯函数，不连库、不建 COM。
     internal static class StockOpeningSelfTest
     {
         const string Day = "2023-12-31";
 
         public static void Run()
         {
-            CheckXml();
+            CheckEntries();
+            CheckShelfAndDigits();
+            CheckRowValues();
+            CheckRowOptions();
             CheckBad();
             CheckFields();
-            CheckParse();
-            CheckMatch();
+            CheckDetailMatch();
+            CheckPosAndErrors();
             CheckGate();
+            CheckSigTable();
             TestAccountGateSelfTest.Check("stock opening", StockOpening.TestOnlyText);
         }
 
-        // 两行：第 1 行只给单价（补金额），第 2 行只给金额（补单价）、行上仓库覆盖表头；表头 ddate 不用，备注转义后发进每个 entry。
-        static void CheckXml()
+        // 两行：第 1 行只给单价（补金额），第 2 行只给金额（补单价）、行上仓库覆盖表头；表头 ddate 不用。
+        static void CheckEntries()
         {
-            List<OpeningEntry> entries = StockOpeningEai.Entries(Head(), TwoLines(), Day);
-            string xml = StockOpeningEai.Xml(entries, "d0c");
-            string want = "<?xml version='1.0' encoding='utf-8'?><ufinterface roottag='storeqc' billtype='' docid='d0c' "
-                + "receiver='u8' sender='' proc='add' codeexchanged='N' exportneedexch='N' version='2.0'><storeqc><body>"
-                + "<entry><cwhcode>06</cwhcode><ddate>2023-12-31</ddate><cinvcode>91020002</cinvcode><iquantity>10</iquantity>"
-                + "<iunitcost>2.5</iunitcost><iprice>25</iprice><cmemo>期初 &amp; 导入</cmemo></entry>"
-                + "<entry><cwhcode>07</cwhcode><ddate>2023-12-31</ddate><cinvcode>A01</cinvcode><cfree1>红</cfree1>"
-                + "<iquantity>3</iquantity><iunitcost>2.5</iunitcost><iprice>7.5</iprice><cdefine22>x</cdefine22>"
-                + "<imassDate>12</imassDate><cmemo>期初 &amp; 导入</cmemo></entry></body></storeqc></ufinterface>";
-            Expect("opening xml", xml == want);
-            Expect("opening entries", entries.Count == 2 && entries[1].Line == 1 && entries[1].Wh == "07" && entries[1].Qty == 3m);
+            List<OpeningEntry> entries = StockOpeningEntries.Entries(Head(), TwoLines(), Day);
+            Expect("opening count", entries.Count == 2);
+            Eq("opening wh0", entries[0].Wh, "W01");
+            Eq("opening inv0", entries[0].Inv, "I0001");
+            Expect("opening qty0", entries[0].Qty == 10m);
+            Eq("opening price0", entries[0].Fields["iprice"], "25");
+            Eq("opening date0", entries[0].Fields["ddate"], Day);
+            Eq("opening rd0", entries[0].Fields["crdcode"], "101");
+            Expect("opening line1", entries[1].Line == 1 && entries[1].Qty == 3m);
+            Eq("opening wh1", entries[1].Wh, "W02");
+            Eq("opening cost1", entries[1].Fields["iunitcost"], "2.5");
+            Eq("opening rate1", entries[1].Fields["iinvexchrate"], "2");
+            Eq("opening mass1", entries[1].Fields["imassdate"], "12");
+        }
+
+        static void CheckShelfAndDigits()
+        {
+            List<OpeningEntry> entries = StockOpeningEntries.Entries(Head(), TwoLines(), Day);
             StockPurIn.InvInfo shelf = new StockPurIn.InvInfo();
             shelf.MassDate = "30";
             shelf.MassUnit = "3";
-            StockOpeningEai.ShelfDefaults(entries[0], shelf);
-            Expect("opening not shelf", !entries[0].Tags.ContainsKey("imassDate"));
+            StockOpeningEntries.ShelfDefaults(entries[0], shelf);
+            Expect("opening not shelf", !entries[0].Fields.ContainsKey("imassdate"));
             shelf.Quality = true;
-            StockOpeningEai.ShelfDefaults(entries[0], shelf);
-            StockOpeningEai.ShelfDefaults(entries[1], shelf);
-            Expect("opening shelf defaults", entries[0].Tags["imassDate"] == "30" && entries[0].Tags["cmassunit"] == "3"
-                && entries[1].Tags["imassDate"] == "12");
+            StockOpeningEntries.ShelfDefaults(entries[0], shelf);
+            StockOpeningEntries.ShelfDefaults(entries[1], shelf);
+            Eq("opening shelf mass", entries[0].Fields["imassdate"], "30");
+            Eq("opening shelf unit", entries[0].Fields["cmassunit"], "3");
+            Eq("opening shelf keep", entries[1].Fields["imassdate"], "12");
+            entries[0].Qty = 1.234m;
+            Expect("opening digits 2", Status(delegate { StockOpeningCheck.CheckDigits(entries[0], 2, "lines.0"); }) == 400);
+            Expect("opening digits 3", Status(delegate { StockOpeningCheck.CheckDigits(entries[0], 3, "lines.0"); }) == 0);
+        }
+
+        static void CheckRowValues()
+        {
+            List<OpeningEntry> entries = StockOpeningEntries.Entries(Head(), TwoLines(), Day);
+            Dictionary<string, string> row = StockOpeningEntries.RowValues(entries[1], SampleSchema(), "op001", "8006", true);
+            Eq("row editprop", row["editprop"], "A");
+            Eq("row id_1", row["id_1"], "0");
+            Eq("row vouchtype", row["cVouchType"], "34");
+            Eq("row source", row["cSource"], "库存");
+            Eq("row rdflag", row["bRdFlag"], "1");
+            Eq("row stqc", row["bIsSTQc"], "1");
+            Eq("row pufirst", row["bPUFirst"], "0");
+            Eq("row iafirst", row["bIAFirst"], "0");
+            Eq("row vt", row["VT_ID"], "8006");
+            Eq("row maker", row["cMaker"], "op001");
+            Eq("row rowno", row["iRowNo"], "1");
+            Eq("row costing", row["bCosting"], "0");
+            CheckRowBusinessFields(row);
+        }
+
+        static void CheckRowBusinessFields(Dictionary<string, string> row)
+        {
+            Eq("row wh", row["cWhCode"], "W02");
+            Eq("row date", row["dDate"], Day);
+            Eq("row inv", row["cInvCode"], "I0002");
+            Eq("row qty", row["iQuantity"], "3");
+            Eq("row cost", row["iUnitCost"], "2.5");
+            Eq("row price", row["iPrice"], "7.5");
+            Eq("row rate", row["iInvExchRate"], "2");
+            Eq("row free1", row["cFree1"], "文本A");
+            Eq("row def22", row["cDefine22"], "DEMO-001");
+            Eq("row mass", row["iMassDate"], "12");
+            Eq("row memo", row["cMemo"], "期初录入");
+            Expect("row project skipped", !row.ContainsKey("cItemCode"));
+        }
+
+        static void CheckRowOptions()
+        {
+            List<OpeningEntry> entries = StockOpeningEntries.Entries(Head(), TwoLines(), Day);
+            List<string> schema = SampleSchema();
+            Dictionary<string, string> withProj = StockOpeningEntries.RowValues(entries[1], schema, "op001", "", false);
+            Eq("row project class", withProj["cItem_Class"], "01");
+            Eq("row project code", withProj["cItemCode"], "P01");
+            Expect("row no vt", !withProj.ContainsKey("VT_ID"));
+            List<string> noId1 = new List<string>(schema);
+            noId1.Remove("id_1");
+            Expect("opening schema needs id_1", Status(delegate { StockOpeningEntries.RowValues(entries[0], noId1, "op001", "8006", false); }) == 500);
+        }
+
+        static List<string> SampleSchema()
+        {
+            return new List<string>
+            {
+                "editprop", "id_1", "ID", "AutoID", "cCode", "cVouchType", "cSource", "bRdFlag", "bIsSTQc",
+                "bPUFirst", "bIAFirst", "VT_ID", "cMaker", "dDate", "cWhCode", "cRdCode", "cMemo", "cInvCode",
+                "iQuantity", "iUnitCost", "iPrice", "iInvExchRate", "cFree1", "cDefine22", "iMassDate", "cMassUnit",
+                "cItem_Class", "cItemCode", "iRowNo", "bCosting"
+            };
         }
 
         static Dictionary<string, object> Head()
         {
             Dictionary<string, object> head = new Dictionary<string, object>();
-            head["cWhCode"] = "06";
+            head["cWhCode"] = "W01";
+            head["cRdCode"] = "101";
             head["ddate"] = "2024-05-01";
-            head["cMemo"] = "期初 & 导入";
+            head["cMemo"] = "期初录入";
             return head;
         }
 
         static object[] TwoLines()
         {
             Dictionary<string, object> a = new Dictionary<string, object>();
-            a["cInvCode"] = "91020002";
+            a["cInvCode"] = "I0001";
             a["iQuantity"] = 10;
             a["iUnitCost"] = 2.5m;
             Dictionary<string, object> b = new Dictionary<string, object>();
-            b["cinvcode"] = "A01";
+            b["cinvcode"] = "I0002";
             b["iquantity"] = 3m;
             b["iprice"] = 7.5m;
-            b["cwhcode"] = "07";
-            b["cfree1"] = "红";
-            b["cdefine22"] = "x";
+            b["cwhcode"] = "W02";
+            b["iinvexchrate"] = 2;
+            b["cfree1"] = "文本A";
+            b["cdefine22"] = "DEMO-001";
             b["imassdate"] = 12;
+            b["citem_class"] = "01";
+            b["citemcode"] = "P01";
             return new object[] { a, b };
         }
 
         static void CheckBad()
         {
-            Bad("opening head ccuscode", "head", "ccuscode", "C01", "head.ccuscode");
+            Bad("opening head ccuscode", "head", "ccuscode", "C900001", "head.ccuscode");
             Bad("opening line cbmemo", "line", "cbmemo", "x", "lines.0.cbmemo");
             Bad("opening line ddate", "line", "ddate", Day, "lines.0.ddate");
             Bad("opening cdefine01", "line", "cdefine01", "x", "lines.0.cdefine01");
@@ -93,14 +171,14 @@ namespace U8Co
         static void Bad(string name, string side, string key, object value, string field)
         {
             Dictionary<string, object> head = new Dictionary<string, object>();
-            head["cwhcode"] = "06";
+            head["cwhcode"] = "W01";
             Dictionary<string, object> line = new Dictionary<string, object>();
-            line["cinvcode"] = "A01";
+            line["cinvcode"] = "I0001";
             line["iquantity"] = 1;
             (side == "head" ? head : line)[key] = value;
             try
             {
-                StockOpeningEai.Entries(head, new object[] { line }, Day);
+                StockOpeningEntries.Entries(head, new object[] { line }, Day);
             }
             catch (BridgeException ex)
             {
@@ -113,101 +191,116 @@ namespace U8Co
         static void CheckFields()
         {
             VoucherKind kind = Kinds.Find(StockOpening.KindName);
-            Expect("opening fields head", StockDom.MetaAllowed(kind, true, "cdefine16") && StockDom.MetaAllowed(kind, true, "ddate")
-                && StockDom.MetaAllowed(kind, true, "crdcode"));
-            Expect("opening fields head refused", !StockDom.MetaAllowed(kind, true, "ccuscode") && !StockDom.MetaAllowed(kind, true, "cdefine22"));
-            Expect("opening fields line", StockDom.MetaAllowed(kind, false, "iinvexchrate") && StockDom.MetaAllowed(kind, false, "cfree10")
-                && StockDom.MetaAllowed(kind, false, "cwhcode"));
+            Expect("opening head def16", StockDom.MetaAllowed(kind, true, "cdefine16"));
+            Expect("opening head ddate", StockDom.MetaAllowed(kind, true, "ddate"));
+            Expect("opening head crdcode", StockDom.MetaAllowed(kind, true, "crdcode"));
+            Expect("opening head no cus", !StockDom.MetaAllowed(kind, true, "ccuscode"));
+            Expect("opening head no def22", !StockDom.MetaAllowed(kind, true, "cdefine22"));
             CheckLineFields(kind);
         }
 
         static void CheckLineFields(VoucherKind kind)
         {
-            Expect("opening fields item", StockDom.MetaAllowed(kind, false, "citemcode") && StockDom.MetaAllowed(kind, false, "citem_class"));
-            Expect("opening fields line refused", !StockDom.MetaAllowed(kind, false, "cbmemo") && !StockDom.MetaAllowed(kind, false, "cdefine1"));
+            Expect("opening line rate", StockDom.MetaAllowed(kind, false, "iinvexchrate"));
+            Expect("opening line free10", StockDom.MetaAllowed(kind, false, "cfree10"));
+            Expect("opening line wh", StockDom.MetaAllowed(kind, false, "cwhcode"));
+            Expect("opening line item", StockDom.MetaAllowed(kind, false, "citemcode") && StockDom.MetaAllowed(kind, false, "citem_class"));
+            Expect("opening line no memo", !StockDom.MetaAllowed(kind, false, "cbmemo") && !StockDom.MetaAllowed(kind, false, "cdefine1"));
             Expect("opening kind", kind.Creatable && kind.Deletable && kind.Verifiable && kind.Updatable);
+            Eq("opening costing 34", StockOpening.CostingFlag(kind), "0");
+            Eq("opening costing 08", StockOpening.CostingFlag(Kinds.Find("other_in")), "1");
+            Eq("opening costing st34", StockOpening.CostingFlag("34"), "0");
+            Eq("opening costing st08", StockOpening.CostingFlag("08"), "1");
         }
 
-        static void CheckParse()
+        static void CheckDetailMatch()
         {
-            string raw = "<?xml version=\"1.0\" encoding=\"utf-8\"?><ufinterface roottag=\"return\" request-roottag=\"storeqc\">"
-                + "<item key=\"\" succeed=\"0\" dsc=\"ok\" u8key=\"\"/>"
-                + "<item key=\"\" succeed=\"101\" dsc=\" 库存启用的第一个月已经月结,不可以增加删除期初! \" u8key=\"\"/></ufinterface>";
-            List<OpeningReply> items = StockOpeningEai.Parse(raw);
-            Expect("opening reply", items != null && items.Count == 2 && items[0].Ok && !items[1].Ok
-                && items[1].Succeed == "101" && items[1].Dsc == "库存启用的第一个月已经月结,不可以增加删除期初!");
-            Expect("opening reply junk", StockOpeningEai.Parse("not xml") == null && StockOpeningEai.Parse("") == null
-                && StockOpeningEai.Parse("<ufinterface/>") == null);
-            Expect("opening reply blank dsc", StockOpeningEai.Short("  ") == "U8 拒绝导入，未返回原因");
+            List<OpeningEntry> entries = StockOpeningEntries.Entries(Head(), TwoLines(), Day);
+            entries[0].Fields["cbatch"] = "B01";
+            OpeningCreated stored;
+            List<Dictionary<string, object>> ok = new List<Dictionary<string, object>> { BaseDetail() };
+            Expect("opening detail ok", StockOpeningAdd.DetailMatches(ok, entries[0], 1001, out stored));
+            Expect("opening detail id", stored != null && stored.Id == 1001 && stored.AutoId == 2001);
+            Eq("opening detail code", stored.Code, "-1001");
+            Eq("opening detail wh", stored.Wh, "W01");
+            Eq("opening detail inv", stored.Inv, "I0001");
+            Expect("opening detail qty", stored.Qty == 10m);
+            Dictionary<string, object> doc = StockOpeningAdd.Doc(stored);
+            Expect("opening doc id", (int)doc["id"] == 1001);
+            Eq("opening doc code", (string)doc["code"], "-1001");
+            Eq("opening doc wh", (string)doc["wh"], "W01");
+            Eq("opening doc inv", (string)doc["inv"], "I0001");
+            Expect("opening doc qty", (decimal)doc["qty"] == 10m);
+            CheckDetailRejects(entries[0]);
         }
 
-        static void CheckMatch()
+        static void CheckDetailRejects(OpeningEntry e)
         {
-            List<OpeningEntry> entries = StockOpeningEai.Entries(Head(), TwoLines(), Day);
-            List<Dictionary<string, object>> found = Found();
-            List<Dictionary<string, object>> docs = StockOpeningMatch.Match(entries, found, 6);
-            Expect("opening match", docs != null && docs.Count == 2 && (int)docs[1]["id"] == 900000102
-                && (string)docs[1]["code"] == "-102" && (int)docs[1]["line"] == 1 && (decimal)docs[0]["qty"] == 10m);
-            found[0]["iQuantity"] = "10.004";
-            Expect("opening match digits", StockOpeningMatch.Match(entries, found, 2) != null
-                && StockOpeningMatch.Match(entries, found, 6) == null);
-            CheckMismatch();
-            CheckMatchMore(entries);
+            OpeningCreated s;
+            Expect("opening detail empty", !StockOpeningAdd.DetailMatches(new List<Dictionary<string, object>>(), e, 1001, out s));
+            List<Dictionary<string, object>> two = new List<Dictionary<string, object>> { BaseDetail(), DetailWith("autoid", "2002") };
+            Expect("opening detail two", !StockOpeningAdd.DetailMatches(two, e, 1001, out s));
+            Expect("opening detail qty", !StockOpeningAdd.DetailMatches(OneDetail("qty", "9"), e, 1001, out s));
+            Expect("opening detail qty fraction", !StockOpeningAdd.DetailMatches(OneDetail("qty", "10.4"), e, 1001, out s));
+            Expect("opening detail wh", !StockOpeningAdd.DetailMatches(OneDetail("wh", "W02"), e, 1001, out s));
+            Expect("opening detail inv", !StockOpeningAdd.DetailMatches(OneDetail("inv", "I0009"), e, 1001, out s));
+            Expect("opening detail cost", !StockOpeningAdd.DetailMatches(OneDetail("cost", "3.0"), e, 1001, out s));
+            Expect("opening detail batch", !StockOpeningAdd.DetailMatches(OneDetail("batch", "B02"), e, 1001, out s));
+            Expect("opening detail id", !StockOpeningAdd.DetailMatches(OneDetail("id", "1002"), e, 1001, out s));
         }
 
-        static void CheckMismatch()
+        static List<Dictionary<string, object>> OneDetail(string key, string value)
         {
-            Expect("opening match price", Mismatch("iPrice", "25.01") && Mismatch("iUnitCost", "2.500001"));
-            Expect("opening match texts", Mismatch("cMemo", "别的") && Mismatch("cFree1", "") && Mismatch("cInvCode", "A02"));
-            Expect("opening match rounding", !Mismatch("iUnitCost", "2.5000004") && !Mismatch("iPrice", "7.500"));
+            return new List<Dictionary<string, object>> { DetailWith(key, value) };
         }
 
-        static void CheckMatchMore(List<OpeningEntry> entries)
+        static Dictionary<string, object> DetailWith(string key, string value)
         {
-            List<Dictionary<string, object>> found = Found();
-            found.RemoveAt(1);
-            Expect("opening match count", StockOpeningMatch.Match(entries, found, 6) == null);
-            found.Add(Row("900000101", "-101", "07", "A01", "3|2.5|7.5"));
-            Expect("opening match two lines", StockOpeningMatch.Match(entries, found, 6) == null);
-            Expect("opening match none", StockOpeningMatch.Match(new List<OpeningEntry>(), new List<Dictionary<string, object>>(), 6) != null);
-            OpeningEntry e = entries[0];
-            e.Qty = 1.234m;
-            Expect("opening digits", Status(delegate { StockOpeningCheck.CheckDigits(e, 2, "lines.0"); }) == 400
-                && Status(delegate { StockOpeningCheck.CheckDigits(e, 3, "lines.0"); }) == 0);
+            Dictionary<string, object> row = BaseDetail();
+            row[key] = value;
+            return row;
         }
 
-        // 第二张单的一个列改成 value 之后是否对不上。
-        static bool Mismatch(string column, string value)
+        static Dictionary<string, object> BaseDetail()
         {
-            List<Dictionary<string, object>> found = Found();
-            found[1][column] = value;
-            return StockOpeningMatch.Match(StockOpeningEai.Entries(Head(), TwoLines(), Day), found, 6) == null;
-        }
-
-        static List<Dictionary<string, object>> Found()
-        {
-            List<Dictionary<string, object>> found = new List<Dictionary<string, object>>
-            {
-                Row("900000101", "-101", "06 ", "91020002", "10.000000|2.5|25.00"),
-                Row("900000102", "-102", "07", "a01", "3|2.5000000000|7.5")
-            };
-            found[1]["cFree1"] = "红";
-            return found;
-        }
-
-        // amounts：数量|单价|金额。
-        static Dictionary<string, object> Row(string id, string code, string wh, string inv, string amounts)
-        {
-            string[] parts = amounts.Split('|');
             Dictionary<string, object> row = new Dictionary<string, object>();
-            row["ID"] = id;
-            row["cCode"] = code;
-            row["cWhCode"] = wh;
-            row["cInvCode"] = inv;
-            row["iQuantity"] = parts[0];
-            row["iUnitCost"] = parts[1];
-            row["iPrice"] = parts[2];
-            row["cMemo"] = "期初 & 导入";
+            row["id"] = "1001";
+            row["autoid"] = "2001";
+            row["code"] = "-1001";
+            row["wh"] = "W01";
+            row["inv"] = "I0001";
+            row["qty"] = "10.000000";
+            row["cost"] = "2.500000";
+            row["price"] = "25.00";
+            row["batch"] = "B01";
+            return row;
+        }
+
+        static void CheckPosAndErrors()
+        {
+            List<Dictionary<string, object>> ok = new List<Dictionary<string, object>>
+            {
+                PosRow("2001", "W01", "I0001", "P01", "10.000000", "1")
+            };
+            Expect("opening pos ok", StockOpeningAdd.InvPosMatches(ok, 2001, "w01", "i0001", "p01", 10m));
+            Expect("opening pos wrong rds", !StockOpeningAdd.InvPosMatches(ok, 2002, "W01", "I0001", "P01", 10m));
+            Expect("opening pos wrong flag", !StockOpeningAdd.InvPosMatches(new List<Dictionary<string, object>> { PosRow("2001", "W01", "I0001", "P01", "10", "0") }, 2001, "W01", "I0001", "P01", 10m));
+            Expect("opening pos wrong qty", !StockOpeningAdd.InvPosMatches(ok, 2001, "W01", "I0001", "P01", 9m));
+            Expect("opening pos wrong bin", !StockOpeningAdd.InvPosMatches(ok, 2001, "W01", "I0001", "P02", 10m));
+            Expect("opening pos empty", !StockOpeningAdd.InvPosMatches(new List<Dictionary<string, object>>(), 2001, "W01", "I0001", "P01", 10m));
+            Eq("opening err multi", StockOpeningAdd.FormatLineError(1, "原因", true), "第 2 行：原因");
+            Eq("opening err single", StockOpeningAdd.FormatLineError(0, "原因", false), "原因");
+        }
+
+        static Dictionary<string, object> PosRow(string rds, string wh, string inv, string pos, string qty, string flag)
+        {
+            Dictionary<string, object> row = new Dictionary<string, object>();
+            row["rds"] = rds;
+            row["wh"] = wh;
+            row["inv"] = inv;
+            row["pos"] = pos;
+            row["qty"] = qty;
+            row["flag"] = flag;
             return row;
         }
 
@@ -228,11 +321,25 @@ namespace U8Co
             Expect("opening delete listed", Status(item, "/u8co/v1/vouchers/delete") == 0);
             item.Type = Kinds.Find("other_in");
             Expect("opening other kind", Status(item, "/u8co/v1/vouchers/update") == 0);
-            Expect("opening stamp", StockOpening.VerifyCheck(kind, 1, false) != null && StockOpening.VerifyCheck(kind, 1, true) == null
-                && StockOpening.VerifyCheck(item.Type, 1, false) == null);
-            Expect("opening dry", DryRunModes.Lookup("/u8co/v1/vouchers/create", kind.Name, "create", "") == DryRunModes.Validate
-                && DryRunModes.Lookup("/u8co/v1/vouchers/verify", kind.Name, "verify", "") == DryRunModes.Rollback
-                && DryRunModes.Lookup("/u8co/v1/vouchers/update", kind.Name, "update", "") == DryRunModes.Rollback);
+            CheckStampAndDry(kind, item.Type);
+        }
+
+        static void CheckStampAndDry(VoucherKind kind, VoucherKind other)
+        {
+            Expect("opening stamp", StockOpening.VerifyCheck(kind, 1, false) != null && StockOpening.VerifyCheck(kind, 1, true) == null);
+            Expect("opening other stamp", StockOpening.VerifyCheck(other, 1, false) == null);
+            Eq("opening dry create", DryRunModes.Lookup("/u8co/v1/vouchers/create", kind.Name, "create", ""), DryRunModes.Rollback);
+            Eq("opening dry verify", DryRunModes.Lookup("/u8co/v1/vouchers/verify", kind.Name, "verify", ""), DryRunModes.Rollback);
+            Eq("opening dry update", DryRunModes.Lookup("/u8co/v1/vouchers/update", kind.Name, "update", ""), DryRunModes.Rollback);
+            Eq("opening dry delete", DryRunModes.Lookup("/u8co/v1/vouchers/delete", kind.Name, "delete", ""), DryRunModes.Rollback);
+        }
+
+        static void CheckSigTable()
+        {
+            foreach (SigNeed need in SigTable.Build())
+            {
+                Expect("no eai stock-opening sig", need.Feature != "stock-opening");
+            }
         }
 
         static int Status(WorkItem item, string path)
@@ -251,6 +358,11 @@ namespace U8Co
             {
                 return ex.Status;
             }
+        }
+
+        static void Eq(string name, string got, string want)
+        {
+            Expect(name, got == want);
         }
 
         static void Expect(string name, bool ok)

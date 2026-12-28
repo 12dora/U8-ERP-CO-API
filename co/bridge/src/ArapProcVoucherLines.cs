@@ -55,7 +55,9 @@ namespace U8Co
                 line.VType = part.VType.Length > 0 ? part.VType : part.Row.VType;
                 line.VId = part.VId.Length > 0 ? part.VId : part.Row.VId;
                 line.Pl = part.Pl;
-                line.Controlled = GlSql.Col(acct, "cother").Length > 0;
+                string cother = GlSql.Col(acct, "cother");
+                line.Controlled = cother.Length > 0;
+                line.Control = cother;
                 line.CashItem = GlSql.Bit(acct, "bcashitem");
                 string fc = GlSql.Col(acct, "cexch_name");
                 if (fc.Length > 0)

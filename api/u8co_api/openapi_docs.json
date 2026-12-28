@@ -1343,7 +1343,9 @@
       "code": "E0001",
       "fields": {
        "cdepcode": "D901",
+       "ceqtypecode": "01",
        "cmemo": "示例备注",
+       "cstacode": "01",
        "name": "示例设备"
       },
       "operator": "op001",

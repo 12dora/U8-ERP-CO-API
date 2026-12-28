@@ -281,9 +281,15 @@ namespace U8Co
             Lacks("fx debit", d1, "mc_f", "nc_s");
             Is("fx credit", d2, new object[] { "mc_f", 15, "nc_s", 4, "iprice", 25 });
             Lacks("fx credit", d2, "md_f", "nd_s");
+            // 明确给出原币 0（HasFc=true）：原样发 0，不按本币 / 汇率折算。
+            fx.Fc = 0m;
+            fx.HasFc = true;
+            Dictionary<string, object> zero = At(Parse(Ask(5, draft, null)), "details", 0);
+            Is("fx explicit zero", zero, new object[] { "cexch_name", "USD", "nfrat", 7, "md_f", 0m });
+            Lacks("fx explicit zero", zero, "mc_f");
         }
 
-        // 红字：借方负数仍记借方（同 GlXml.Entry）。
+        // 红字：借方负数仍记借方。
         static void CheckRed()
         {
             GlDraft draft = Draft();
@@ -351,56 +357,41 @@ namespace U8Co
             Expect("no overflow", GlSaveDto.NoOf("{\"id\":\"202611-3-99999999999\"}", 202611, 3) == -1);
         }
 
-        // 开关：缺省经 U8 应用服务；false 退回凭证导入（预演停止点、签名表一并切换）。预演模式两种都是 validate。
+        // 配置键 glSaveViaService 保留读取但不生效：无论填写 true / false 均经 U8 应用服务保存，签名表不含 clsPZInsert。
         static void CheckSwitch()
         {
             Dictionary<string, object> map = new Dictionary<string, object>();
+            GlSaveConfig.Load(map);
+            Dictionary<string, object> keys = new Dictionary<string, object>();
+            keys[GlSaveConfig.Key] = true;
+            BridgeConfig.CheckKeys(keys);
+            Expect("stop default", GlDryRun.SaveStop() == "U8FAGHttpPool voucher/SaveVoucher");
+            map[GlSaveConfig.Key] = false;
+            GlSaveConfig.Load(map);
+            Expect("stop still service", GlDryRun.SaveStop() == "U8FAGHttpPool voucher/SaveVoucher");
+            map[GlSaveConfig.Key] = "false";
+            bool refused = false;
             try
             {
                 GlSaveConfig.Load(map);
-                Expect("switch default", GlSaveConfig.ViaService);
-                Dictionary<string, object> keys = new Dictionary<string, object>();
-                keys[GlSaveConfig.Key] = true;
-                BridgeConfig.CheckKeys(keys);
-                Expect("stop default", GlDryRun.SaveStop() == "U8FAGHttpPool voucher/SaveVoucher");
-                Expect("sig on create", !SigHas("/u8co/v1/gl/vouchers/create"));
-                Expect("sig on custom", SigHas("/u8co/v1/gl/transfer/custom"));
-                map[GlSaveConfig.Key] = false;
-                GlSaveConfig.Load(map);
-                Expect("switch off", !GlSaveConfig.ViaService);
-                Expect("stop off", GlDryRun.SaveStop() == "U8PzInsert.Transact");
-                foreach (string op in new string[] { "create", "update", "copy" })
-                {
-                    Expect("sig off " + op, SigHas("/u8co/v1/gl/vouchers/" + op));
-                }
-                map[GlSaveConfig.Key] = "false";
-                bool refused = false;
-                try
-                {
-                    GlSaveConfig.Load(map);
-                }
-                catch (InvalidOperationException)
-                {
-                    refused = true;
-                }
-                Expect("switch string", refused);
             }
-            finally
+            catch (InvalidOperationException)
             {
-                GlSaveConfig.Load(new Dictionary<string, object>());
+                refused = true;
             }
-            Expect("sig no pnl", !SigHas("/u8co/v1/gl/transfer/pnl"));
+            Expect("switch string", refused);
+            Expect("sig no clsPZInsert", !HasClsPzInsert());
             foreach (string route in new string[] { "create", "update", "copy" })
             {
                 Expect("dry " + route, DryRunModes.Lookup("gl/vouchers/" + route, "", "", "") == DryRunModes.Validate);
             }
         }
 
-        static bool SigHas(string route)
+        static bool HasClsPzInsert()
         {
             foreach (SigNeed need in SigTable.Build())
             {
-                if (need.Feature == "gl-write" && Array.IndexOf(need.Routes.Split(','), route) >= 0)
+                if (need.ProgId == "U8PzInsert.clsPZInsert")
                 {
                     return true;
                 }

@@ -40,6 +40,7 @@ namespace U8Co
                 object[] withRole = GlSql.With(lead, ArapVoucherParity.Role(line.Control));
                 GlSql.Exec(conn, LinePatchSql, GlSql.With(GlSql.With(withRole, GlSql.KeyArgs(key)), new object[] { line.Entry }));
             }
+            ArapVoucherParity.RestoreLineMeta(conn, key, plan.Draft, plan.Operators);
             GlSql.Exec(conn, ArapVoucherBack.RemarkDropSql, GlSql.KeyArgs(key));
             GlSql.Exec(conn, ArapVoucherBack.RemarkSql, GlSql.KeyArgs(key));
             GlSql.Exec(conn, "update GL_CashTable set csign=? where iyear=? and iPeriod=? and iSignSeq=? and iNo_id=? and csign is null",

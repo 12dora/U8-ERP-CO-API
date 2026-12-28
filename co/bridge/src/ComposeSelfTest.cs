@@ -433,6 +433,14 @@ namespace U8Co
             Expect("auto writeoff excluded", ComposeRegistry.Check("arap/writeoff/auto", "arap", "writeoff", new Dictionary<string, object>()) != null);
             Expect("arc project admitted", ComposeRegistry.Check("archives/create", "archives", "create", Map("archive", "project")) == null);
             Expect("arc customer eai refused", ComposeRegistry.Check("archives/create", "archives", "create", Map("archive", "customer")) != null);
+            string[] sqlArcs = new string[] { "equipment", "exchange_rate", "vendor_contact" };
+            for (int i = 0; i < sqlArcs.Length; i++)
+            {
+                string r = ComposeRegistry.Check("archives/create", "archives", "create", Map("archive", sqlArcs[i]));
+                Expect("arc sql excluded " + sqlArcs[i], r != null && r.IndexOf("EAI", StringComparison.Ordinal) < 0);
+            }
+            string soReason = ComposeRegistry.Check("vouchers/create", "stock_opening", "create", Map("type", "stock_opening"));
+            Expect("stock_opening not eai", soReason != null && soReason.IndexOf("EAI", StringComparison.Ordinal) < 0);
             Expect("unregistered says 未登记", ComposeRegistry.Check("archives/customer_person", "archives", "customer_person", new Dictionary<string, object>()) == "未登记");
             bool prev = GlStateConfig.ViaService;
             try

@@ -28,6 +28,7 @@ namespace U8Co
         {
             Recognizes();
             Judges();
+            AppServices();
             Titles();
             Lists();
         }
@@ -68,6 +69,7 @@ namespace U8Co
             facts.PowerShell = "5.1.1";
             facts.U8Home = home;
             facts.LoginFileVersion = file;
+            facts.U8AppService = "running";
             facts.Signatures = new Dictionary<string, object>();
             facts.Signatures["summary"] = "ok";
             facts.Port = ProbeHost.DefaultPort;
@@ -104,6 +106,31 @@ namespace U8Co
             AdminResult missing = ProbeJudge.Result(none);
             Expect("no home", missing.Body["u8_version"] == null && Check(missing, "u8_version") == null);
             Expect("home reason", (string)Check(missing, "u8_home")["text"] == none.HomeProblem);
+        }
+
+        static void AppServices()
+        {
+            HostFacts running = Host(@"C:\U8SOFT", "18.0.0.1");
+            Dictionary<string, object> ok = Check(ProbeJudge.Result(running), "u8_app_service");
+            Expect("app svc running", (string)ok["state"] == "ok" && ((string)ok["text"]).Contains("U8FAGHttpPool"));
+            foreach (string status in new string[] { "stopped", "other" })
+            {
+                HostFacts stopped = Host(@"C:\U8SOFT", "18.0.0.1");
+                stopped.U8AppService = status;
+                AdminResult result = ProbeJudge.Result(stopped);
+                Dictionary<string, object> item = Check(result, "u8_app_service");
+                Expect("app svc " + status, result.Exit == 0 && (string)item["state"] == "warn"
+                    && ((string)item["text"]).Contains("启动 U8FAGHttpPool"));
+            }
+            foreach (string status in new string[] { "missing", null })
+            {
+                HostFacts absent = Host(@"C:\U8SOFT", "18.0.0.1");
+                absent.U8AppService = status;
+                AdminResult result = ProbeJudge.Result(absent);
+                Dictionary<string, object> item = Check(result, "u8_app_service");
+                Expect("app svc absent " + (status ?? "null"), result.Exit == 0 && (string)item["state"] == "warn"
+                    && ((string)item["text"]).Contains("确认本机为 U8 应用服务器"));
+            }
         }
 
         static void Titles()

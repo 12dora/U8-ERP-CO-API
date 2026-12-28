@@ -3,23 +3,23 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 期初结存 EAI 报文里单个字段的值（StockOpeningEai.Fill 调用，纯函数）：数字按不变格式解析、规整为 "0.##########"，
+    // 期初结存单新增单个字段的值（StockOpeningEntries.Fill 调用，纯函数）：数字按不变格式解析、规整为 "0.##########"，
     // 不收布尔；日期只收 yyyy-MM-dd；其余为字符串、数字或布尔。空值返回 null（当作没传）。
     internal static class StockOpeningValue
     {
         const string NumFormat = "0.##########";
 
-        // 数字标签（storeqc 标签名）：数量、单价、金额、件数、换算率、保质期。
-        static readonly string[] Numbers = new string[] { "iquantity", "iunitcost", "iprice", "inum", "irate", "imassDate" };
+        // 数字列（小写列名）：数量、单价、金额、件数、换算率、保质期。
+        static readonly string[] Numbers = new string[] { "iquantity", "iunitcost", "iprice", "inum", "iinvexchrate", "imassdate" };
         static readonly string[] Dates = new string[] { "dmadedate", "dvdate" };
 
-        internal static string Text(string tag, object value, string field)
+        internal static string Text(string col, object value, string field)
         {
             if (value == null || value is DBNull)
             {
                 return null;
             }
-            if (Array.IndexOf(Numbers, tag) >= 0)
+            if (Array.IndexOf(Numbers, col) >= 0)
             {
                 return Number(value, field);
             }
@@ -28,7 +28,7 @@ namespace U8Co
             {
                 return null;
             }
-            return Array.IndexOf(Dates, tag) >= 0 ? Day(text, field) : text;
+            return Array.IndexOf(Dates, col) >= 0 ? Day(text, field) : text;
         }
 
         internal static string Format(decimal value)

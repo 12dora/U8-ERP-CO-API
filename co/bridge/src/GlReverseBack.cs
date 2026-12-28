@@ -3,14 +3,12 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 红字冲销保存之后：取外部业务号、补写关联列（含原凭证的 coutno_id）、提交，再在新连接上核对红字凭证逐行是原凭证取负。
+    // 红字冲销保存之后：原凭证缺外部业务号时补号、补写 cblueoutno_id 与附单据数、提交，再在新连接上核对红字凭证逐行是原凭证取负。
     // 凭证已保存，失败一律 504。
     internal static class GlReverseBack
     {
-        const string PatchSql = "UPDATE GL_accvouch SET coutno_id=?, cblueoutno_id=?, idoc=?" + GlState.KeyWhere
+        const string PatchSql = "UPDATE GL_accvouch SET cblueoutno_id=?, idoc=?" + GlState.KeyWhere
             + " AND ISNULL(ibook,0)=0";
-        const string PatchCash = "UPDATE GL_CashTable SET csign=? WHERE iyear=? AND iPeriod=? AND iSignSeq=? AND iNo_id=?"
-            + " AND csign IS NULL";
         const string LinkedSql = "SELECT CONVERT(varchar(12), COUNT(*)) n FROM GL_accvouch" + GlState.KeyWhere
             + " AND coutno_id=? AND cblueoutno_id=?";
         const string CashSum = "SELECT CONVERT(varchar(12), COUNT(*)) n, CONVERT(varchar(40), ISNULL(SUM(md),0)) md,"
@@ -27,13 +25,16 @@ namespace U8Co
                 ctx.Item.TranBefore = CoTrans.Count(conn);
                 if (ctx.Item.TranBefore != "0")
                 {
-                    throw new BridgeException(504, "outcome_unknown", Saved(plan, "导入后连接上仍有未结束的事务"));
+                    throw new BridgeException(504, "outcome_unknown", Saved(plan, "保存后连接上仍有未结束的事务"));
                 }
                 CoTrans.Begin(conn);
                 open = true;
-                GlReverse.Number(conn, plan);
-                GlSql.Exec(conn, PatchSql, GlSql.With(new object[] { plan.RedNo, plan.BlueNo, plan.Attach }, GlSql.KeyArgs(red)));
-                GlSql.Exec(conn, PatchCash, new object[] { red.Sign, red.Year, red.Period, plan.Seq, red.No });
+                if (GlState.LockOwned(conn, red, plan.RedNo) == null)
+                {
+                    throw new BridgeException(504, "outcome_unknown", Saved(plan, "补写前凭证已被改动或不存在"));
+                }
+                GlReverse.AssignBlue(conn, plan);
+                GlSql.Exec(conn, PatchSql, GlSql.With(new object[] { plan.BlueNo, plan.Attach }, GlSql.KeyArgs(red)));
                 string n = Rows.Scalar(conn, LinkedSql, GlSql.With(GlSql.KeyArgs(red), new object[] { plan.RedNo, plan.BlueNo }));
                 if ((n ?? "").Trim() != GlReverseReq.Int(plan.Draft.Lines.Count))
                 {
@@ -123,11 +124,14 @@ namespace U8Co
             bool debit = want.Debit != 0;
             decimal redQty = GlReverseSrc.Dec(red, debit ? "nd" : "nc");
             decimal otherQty = GlReverseSrc.Dec(red, debit ? "nc" : "nd");
-            if (redQty != want.Qty || otherQty != 0)
-            {
-                return false;
-            }
-            return want.Fc == 0 || GlSql.Money(red, debit ? "md_f" : "mc_f") == want.Fc;
+            return redQty == want.Qty && otherQty == 0 && SameFc(want, red, debit);
+        }
+
+        static bool SameFc(GlLine want, Dictionary<string, object> red, bool debit)
+        {
+            decimal redFc = GlSql.Money(red, debit ? "md_f" : "mc_f");
+            decimal otherFc = GlSql.Money(red, debit ? "mc_f" : "md_f");
+            return ((!want.HasFc && want.Fc == 0) || redFc == want.Fc) && otherFc == 0;
         }
 
         static string CompareSource(GlReversePlan plan, List<Dictionary<string, object>> rows)
@@ -252,12 +256,6 @@ namespace U8Co
                 head["prior_reversals"] = plan.PriorReversals;
             }
             DryRun.Set("voucher", head);
-        }
-
-        internal static string Unknown(GlReversePlan plan, string why)
-        {
-            return "红字凭证可能已保存（" + GlReverseReq.Int(plan.Red.Year) + "年" + GlReverseReq.Int(plan.Red.Period) + "期 "
-                + plan.Red.Sign + " 字，冲销 " + plan.Source.Text() + "），" + why + "；请先查询再决定是否重试";
         }
 
         static string Saved(GlReversePlan plan, string why)

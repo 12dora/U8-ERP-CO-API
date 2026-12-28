@@ -7,9 +7,9 @@ using System.Reflection;
 
 namespace U8Co
 {
-    // U8 物料清单业务对象 UFSoft.U8.BO.BE.BomEntity（U8 客户端和 U8 API 都用它改清单），包在 BomU8 装载或新建的数据集上。
+    // U8 物料清单业务对象 UFSoft.U8.BO.BE.BomEntity（与 U8 客户端物料清单卡片相同），包在 BomU8 装载或新建的数据集上。
     // 字段只通过业务对象的属性写：值没变时 U8 不做任何事，变了当场检查并连带重算（辅计量、供应类型等）。
-    // 行的写入顺序同 U8 API 的 BomBase._AddBomDetails：物料、行号、工序、日期、用量、标志、选项、替代料、定位符。
+    // 行的写入顺序同 U8 客户端：物料、行号、工序、日期、用量、标志、选项、替代料、定位符。
     internal sealed class BomBe
     {
         internal const string Be = "UFSoft.U8.BO.BE";
@@ -41,31 +41,45 @@ namespace U8Co
             return new object[] { Enum.ToObject(status, state), MoOrderBe.Get(_bom, "BillAudit"), MoOrderBe.Get(_bom, "CommonItem") };
         }
 
-        // 新增替代 BOM 的表头：类型、替代标识、母件物料。
+        // 新增物料清单的表头：类型、版本号与生效日期（标准）或替代标识（替代）、母件物料。
+        // 标准 BOM 的版本和生效日期须在 SetPartId 之前设置，否则 U8 会按缺省日期和自动递增版本号校验。
         public void NewHead(BomAsk ask)
         {
             Put(_bom, "BomType", ask.Type);
-            object info = MoOrderBe.Get(_bom, "SubstituteInfo");
-            Put(info, "IdentCode", ask.Ident);
-            Put(info, "IdentDesc", ask.IdentDesc);
+            if (ask.Type == BomAsk.Alternate)
+            {
+                object info = MoOrderBe.Get(_bom, "SubstituteInfo");
+                Put(info, "IdentCode", ask.Ident);
+                Put(info, "IdentDesc", ask.IdentDesc);
+            }
+            else
+            {
+                object info = MoOrderBe.Get(_bom, "VersionInfo");
+                Put(info, "Version", ask.Version);
+                Put(info, "VersionDesc", ask.VersionDesc);
+                Day(info, "VersionEffDate", ask.EffDate);
+            }
             MoOrderBe.Call(MoOrderBe.Get(_bom, "Bom"), "SetPartId", new object[] { ask.InvCode, ask.Free });
         }
 
-        // 表头可改的项和全部行。ask.Rows 是目标状态：没有的行号删掉，其余按行号对上或新加。
-        // U8 赋值时当场检查子件生效日期不早于版本生效日期、起止日期不倒置，所以先把现有行的日期挪开，再改表头，最后逐行写。
-        public void Fill(BomAsk ask)
+        // 表头可改的项和全部行。ask.Rows 是目标状态：修改时删掉目标里没有的行号、先挪开现有行日期再改表头，最后逐行写。
+        // U8 赋值时当场检查子件生效日期不早于版本生效日期、起止日期不倒置，所以修改时先把现有行的日期挪开。
+        public void Fill(BomAsk ask, bool update)
         {
             object body = MoOrderBe.Get(_bom, "Bom");
             object rows = MoOrderBe.Get(body, "Components");
-            RemoveUnless(rows, delegate(object item)
+            if (update)
             {
-                return ask.Rows.Exists(delegate(BomRow r) { return r.Seq == Seq(item); });
-            });
-            foreach (object item in All(rows))
-            {
-                Park(item, ask.Rows.Find(delegate(BomRow r) { return r.Seq == Seq(item); }));
+                RemoveUnless(rows, delegate(object item)
+                {
+                    return ask.Rows.Exists(delegate(BomRow r) { return r.Seq == Seq(item); });
+                });
+                foreach (object item in All(rows))
+                {
+                    Park(item, ask.Rows.Find(delegate(BomRow r) { return r.Seq == Seq(item); }));
+                }
+                Head(ask);
             }
-            Head(ask);
             Put(body, "ParentScrap", ask.ParentScrap);
             for (int i = 0; i < ask.Rows.Count; i++)
             {
@@ -102,6 +116,12 @@ namespace U8Co
             object inner = MoOrderBe.Get(_bom, "InstanceBom");
             MoOrderBe.Call(inner, "CheckStructureIntegrity", new object[0]);
             MoOrderBe.Call(inner, "Pack", new object[0]);
+        }
+
+        // 删除标记，同 U8 客户端：拒绝已审核清单并级联标记 ComponentOption。
+        public void Delete()
+        {
+            MoOrderBe.Call(MoOrderBe.Get(_bom, "InstanceBom"), "Delete", new object[0]);
         }
 
         static int Seq(object item)

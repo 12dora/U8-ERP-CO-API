@@ -136,13 +136,26 @@ namespace U8Co
         static void CheckRemedy()
         {
             GlTransferPlan plan = Plan(2);
-            plan.Ask = new GlTransferAsk();
+            plan.Ask = new GlTransferAsk { Year = 2026, Period = 1 };
             Expect("remedy none saved", GlTransferSave.Remedy(plan) == "");
-            plan.Vouchers[0].Key = new GlKey();
-            plan.Vouchers[0].Key.No = 5;
+            // 仅预分配了凭证号但未写入 OutNo，不计入已保存。
+            plan.Vouchers[0].Key = new GlKey { Year = 2026, Period = 1, Sign = "转", No = 5 };
+            Expect("remedy no outno", GlTransferSave.Remedy(plan) == "");
+            plan.Vouchers[0].OutNo = "GL0000000000001";
+            plan.Vouchers[1].Key = new GlKey { Year = 2026, Period = 1, Sign = "转", No = 6 };
             Expect("remedy custom", GlTransferSave.Remedy(plan).IndexOf("自定义转账", StringComparison.Ordinal) >= 0);
-            plan.Vouchers[1].Key = new GlKey();
-            plan.Vouchers[1].Key.No = 6;
+            plan.Ask.AllowRepeat = true;
+            string repeatRemedy = GlTransferSave.Remedy(plan);
+            Expect("remedy repeat", repeatRemedy.Contains("allow_repeat") && repeatRemedy.Contains("tran_id")
+                && repeatRemedy.Contains("重复提交原请求会再次生成"));
+            plan.Ask.AllowRepeat = false;
+            BridgeException refused = GlTransferSave.FailAt(plan, 1, new BridgeException(409, "state_mismatch", GlSaveSvc.TimeShort));
+            Expect("failat refused", refused.Status == 504 && refused.Message.Contains("转-5")
+                && !refused.Message.Contains("转-6") && refused.Message.Contains("第 2 张未保存"));
+            BridgeException unknown = GlTransferSave.FailAt(plan, 1, new BridgeException(504, "outcome_unknown", "结果不明"));
+            Expect("failat unknown", unknown.Status == 504 && unknown.Message.Contains("转-5")
+                && !unknown.Message.Contains("转-6") && unknown.Message.Contains("第 2 张结果未确认"));
+            plan.Vouchers[1].OutNo = "GL0000000000002";
             Expect("remedy all saved", GlTransferSave.Remedy(plan) == "");
         }
 

@@ -16,6 +16,7 @@ namespace U8Co
             CheckFill();
             CheckPatchSql();
             CheckMarkSql();
+            CheckLineMeta();
             CheckOutId();
             CheckOrphan();
         }
@@ -66,6 +67,41 @@ namespace U8Co
                 && Marks(mark) == 8);
             string clear = ArapVoucherBack.ClearSql("Ap_Detail");
             Expect("ap clear isignseq", clear.Contains("isignseq=null") && clear.Contains("cPZid=null") && Marks(clear) == 1);
+        }
+
+        // 补回 U8 应用服务清空的四列（仅在行上原列为空、cname 为 '-' 时补入，不覆盖已有值）与回读核对。
+        static void CheckLineMeta()
+        {
+            string sql = ArapVoucherParity.RestoreLineMetaSql;
+            Expect("ap meta sql", sql.Contains("csettle=case when ltrim(rtrim(isnull(csettle,N'')))=N'' then coalesce(nullif(?,N''),csettle) else csettle end")
+                && sql.Contains("cn_id=case when ltrim(rtrim(isnull(cn_id,N'')))=N'' then coalesce(nullif(?,N''),cn_id) else cn_id end")
+                && sql.Contains("dt_date=coalesce(dt_date, cast(convert(date, nullif(?,N''), 23) as datetime))")
+                && sql.Contains("cname=case when ltrim(rtrim(isnull(cname,N''))) in (N'',N'-') then coalesce(nullif(?,N''),cname) else cname end")
+                && Marks(sql) == 9);
+            VoucherPlan plan = new VoucherPlan();
+            GlLine l1 = new GlLine { Account = "1002", Settle = "1", DocNo = "PJ01", DocDate = "2026-09-20", Debit = 100m };
+            GlLine l2 = new GlLine { Account = "1122", Credit = 100m };
+            plan.Draft.Lines.Add(l1);
+            plan.Draft.Lines.Add(l2);
+            plan.Operators[1] = "张三";
+            List<object[]> updates = ArapVoucherParity.LineMetaUpdates(plan.Draft, plan.Operators);
+            Expect("ap meta updates", updates.Count == 1 && (int)updates[0][0] == 1 && (string)updates[0][1] == "1"
+                && (string)updates[0][2] == "PJ01" && (string)updates[0][3] == "2026-09-20" && (string)updates[0][4] == "张三");
+            List<Dictionary<string, object>> rows = new List<Dictionary<string, object>>();
+            rows.Add(new Dictionary<string, object> { { "csettle", "1" }, { "cn_id", "PJ01" }, { "dt_date", "2026-09-20" }, { "cname", "张三" } });
+            rows.Add(new Dictionary<string, object> { { "csettle", "" }, { "cn_id", "" }, { "dt_date", "" }, { "cname", "-" } });
+            Expect("ap meta ok", ArapVoucherParity.LineMetaMismatch(plan, rows) == null);
+            rows[0]["csettle"] = "";
+            Expect("ap meta settle", ArapVoucherParity.LineMetaMismatch(plan, rows).Contains("结算方式"));
+            rows[0]["csettle"] = "1";
+            rows[0]["cn_id"] = "";
+            Expect("ap meta docno", ArapVoucherParity.LineMetaMismatch(plan, rows).Contains("票号"));
+            rows[0]["cn_id"] = "PJ01";
+            rows[0]["dt_date"] = "";
+            Expect("ap meta docdate", ArapVoucherParity.LineMetaMismatch(plan, rows).Contains("票据日期"));
+            rows[0]["dt_date"] = "2026-09-20";
+            rows[0]["cname"] = "";
+            Expect("ap meta op", ArapVoucherParity.LineMetaMismatch(plan, rows).Contains("业务员"));
         }
 
         static void CheckOutId()

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -28,6 +29,8 @@ namespace U8Co
         // 另一处也像 U8 安装目录（登记位置与缺省位置不同）。
         public string OtherHome;
         public string U8Server;
+        // 本机 U8 应用服务（U8FAGHttpPool）的状态：running / stopped / other / missing。
+        public string U8AppService;
         public string LicenseServer;
         public List<object> Products = new List<object>();
         // 读不出的项目：U8 登录组件的注册表登记；安装记录的项数。
@@ -53,6 +56,7 @@ namespace U8Co
     internal static class ProbeHost
     {
         public const int DefaultPort = 18089;
+        public const string AppServiceName = "U8FAGHttpPool";
         const int PortSpan = 101;
         const string Services = @"SYSTEM\CurrentControlSet\Services";
         static readonly Regex RootArg = new Regex("--root\\s+(?:\"([^\"]+)\"|(\\S+))", RegexOptions.IgnoreCase);
@@ -78,6 +82,7 @@ namespace U8Co
                 facts.LicenseServer = LicenseServer.TryFromBoConfig(facts.U8Home);
                 facts.LoginFileVersion = U8Version.LoginFileVersion(facts.U8Home);
             }
+            facts.U8AppService = Status(AppServiceName);
             facts.Products = Products(facts);
             facts.Signatures = SigCheck.RunReport(out facts.SigEntries);
             facts.Port = FreePort(ListeningPorts(), DefaultPort);
@@ -297,10 +302,20 @@ namespace U8Co
                     return status == ServiceControllerStatus.Stopped ? "stopped" : "other";
                 }
             }
+            catch (InvalidOperationException ex)
+            {
+                return MissingService(ex) ? "missing" : "other";
+            }
             catch (Exception)
             {
                 return "other";
             }
+        }
+
+        static bool MissingService(InvalidOperationException ex)
+        {
+            Win32Exception win = ex.InnerException as Win32Exception;
+            return win != null && win.NativeErrorCode == 1060;
         }
     }
 }

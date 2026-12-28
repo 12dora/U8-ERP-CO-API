@@ -117,7 +117,7 @@ namespace U8Co
         // 每行来源单据、明细行 → 分录号（三行采购发票明细都回写分录 1，留底行不回写）、附单据数 = 批次数。
         static void TransferSources(ProcPlan plan)
         {
-            Expect("pv 9I sources", plan.Sources[0][0] == "01" && plan.Sources[0][1] == "25932" && plan.Sources[1][1] == "YS0000000001");
+            Expect("pv 9I sources", plan.Gl.Sources[0][0] == "01" && plan.Gl.Sources[0][1] == "25932" && plan.Gl.Sources[1][1] == "YS0000000001");
             Expect("pv 9I entries", plan.Gl.Entries["AP:4870"] == 1 && plan.Gl.Entries["AR:29141"] == 2);
             Expect("pv 9I left", !plan.Gl.Entries.ContainsKey("AP:4872") && plan.Gl.Draft.Attachments == 1);
         }
@@ -165,7 +165,7 @@ namespace U8Co
             Expect("pv 9M lines", plan.Gl.Draft.Lines.Count == 2 && pl.Account == "660399" && pl.Debit == 2.53m && pl.Credit == 0);
             Expect("pv 9M dw", dw.Account == "112202" && dw.Debit == -2.53m && dw.Credit == 0);
             Expect("pv 9M aux", pl.Customer == "" && dw.Customer == "C1");
-            Expect("pv 9M coutid", plan.Sources[0][1] == "XS0000000001 1" && plan.Sources[1][1] == "XS0000000001 2");
+            Expect("pv 9M coutid", plan.Gl.Sources[0][1] == "XS0000000001 1" && plan.Gl.Sources[1][1] == "XS0000000001 2");
             Expect("pv 9M entries", plan.Gl.Entries.Count == 2 && plan.Gl.Entries["AR:17876"] == 1 && plan.Gl.Entries["AR:17877"] == 1);
             Expect("pv 9M digest", pl.Digest == "汇兑损益");
             CheckGainCredit();
@@ -197,7 +197,7 @@ namespace U8Co
             GlLine b = plan.Gl.Draft.Lines[0];
             GlLine r = plan.Gl.Draft.Lines[1];
             Expect("pv 9N lines", plan.Gl.Draft.Lines.Count == 2 && b.Debit == -10m && r.Debit == 10m && b.Credit == 0 && r.Credit == 0);
-            Expect("pv 9N digest", b.Digest == "红票对冲" && plan.Sources[0][1] == "SI2" && plan.Sources[1][0] == "26");
+            Expect("pv 9N digest", b.Digest == "红票对冲" && plan.Gl.Sources[0][1] == "SI2" && plan.Gl.Sources[1][0] == "26");
             Status("pv zero", 409, delegate { ArapProcVoucherParts.Order(new List<ProcLine>()); });
         }
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Data;
 
 namespace U8Co
 {
@@ -12,6 +13,9 @@ namespace U8Co
             CheckQtyDigits();
             CheckStrict();
             CheckVerifyStatus();
+            CheckStatusPlan();
+            CheckStatusResult();
+            CheckSfcRows();
         }
 
         static void CheckCutStack()
@@ -94,6 +98,176 @@ namespace U8Co
             {
                 throw new InvalidOperationException("mo verify status");
             }
+        }
+
+        static void CheckStatusPlan()
+        {
+            DataSet ds = MockOrderDs();
+            AddOrderLine(ds, 101, 1, 2, 1, "u1")["RoutingId"] = 10;
+            AddOrderLine(ds, 102, 2, 4, 1, "u2");
+            MoStatusPlan plan = MoStatusPlan.Build(ds, true);
+            if (plan.MoId != 50 || plan.MoCode != "MO0050" || plan.TargetCount != 1
+                || plan.AllMoDId.Count != 2 || !Equals(plan.AllMoDId[102], "u2"))
+            {
+                throw new InvalidOperationException("mo status plan verify");
+            }
+            DataSet unv = MockOrderDs();
+            AddOrderLine(unv, 201, 1, 3, 1, "u3");
+            AddOrderLine(unv, 202, 2, 2, 1, "u4");
+            MoStatusPlan unplan = MoStatusPlan.Build(unv, false);
+            if (unplan.TargetCount != 1 || Convert.ToInt32(unplan.Input.Tables[0].Rows[0]["MoDId"]) != 201)
+            {
+                throw new InvalidOperationException("mo status plan unverify");
+            }
+            CheckStatusPlanRejects();
+        }
+
+        static void CheckStatusPlanRejects()
+        {
+            DataSet rem = MockOrderDs();
+            AddOrderLine(rem, 1, 1, 2, 3, "u");
+            ExpectBridge("mo status rem", 409, "u8_rejected", delegate { MoStatusPlan.Build(rem, true); });
+            DataSet wf = MockOrderDs();
+            AddOrderLine(wf, 1, 1, 2, 1, "u")["IsWFControlled"] = (byte)1;
+            ExpectBridge("mo status wf", 409, "workflow_enabled", delegate { MoStatusPlan.Build(wf, true); });
+            DataSet fm = MockOrderDs();
+            AddOrderLine(fm, 1, 1, 2, 1, "u")["FmFlag"] = true;
+            ExpectBridge("mo status fm", 409, "u8_rejected", delegate { MoStatusPlan.Build(fm, true); });
+            DataSet rf = MockOrderDs();
+            AddOrderLine(rf, 1, 1, 3, 1, "u")["ReformFlag"] = true;
+            ExpectBridge("mo status reform", 409, "u8_rejected", delegate { MoStatusPlan.Build(rf, false); });
+        }
+
+        static void CheckStatusResult()
+        {
+            DataSet ds = MockOrderDs();
+            AddOrderLine(ds, 101, 1, 2, 1, "u1")["RoutingId"] = 10;
+            DataRow r2 = AddOrderLine(ds, 102, 2, 2, 1, "u2");
+            r2["CollectiveFlag"] = (byte)1;
+            r2["RoutingId"] = 20;
+            MoStatusPlan plan = MoStatusPlan.Build(ds, true);
+            List<int> ok = MoStatusPlan.CheckResult(ResultDs(new object[][] { new object[] { 101, false, 0 }, new object[] { 102, false, 0 } }), plan, true, null);
+            if (ok.Count != 2 || ok[0] != 101 || ok[1] != 102)
+            {
+                throw new InvalidOperationException("mo status result ok");
+            }
+            ExpectBridge("mo status result err", 409, "u8_rejected", delegate
+            {
+                MoStatusPlan.CheckResult(ResultDs(new object[][] { new object[] { 101, false, 0 }, new object[] { 102, true, 1 } }), plan, true, null);
+            });
+            ExpectBridge("mo status result cost", 409, "u8_rejected", delegate
+            {
+                MoStatusPlan.CheckResult(ResultDs(new object[][] { new object[] { 101, true, 101 } }), plan, false, null);
+            });
+            ExpectBridge("mo status result null", 409, "u8_rejected", delegate
+            {
+                MoStatusPlan.CheckResult(null, plan, true, null);
+            });
+            CheckStatusResultStrict(plan);
+        }
+
+        static void CheckStatusResultStrict(MoStatusPlan plan)
+        {
+            ExpectBridge("mo status result dup", 409, "u8_rejected", delegate
+            {
+                MoStatusPlan.CheckResult(ResultDs(new object[][] { new object[] { 101, false, 0 }, new object[] { 101, false, 0 } }), plan, true, null);
+            });
+            ExpectBridge("mo status result missing target", 409, "u8_rejected", delegate
+            {
+                MoStatusPlan.CheckResult(ResultDs(new object[][] { new object[] { 101, false, 0 } }), plan, true, null);
+            });
+            ExpectBridge("mo status result extra target", 409, "u8_rejected", delegate
+            {
+                MoStatusPlan.CheckResult(ResultDs(new object[][] { new object[] { 101, false, 0 }, new object[] { 102, false, 0 }, new object[] { 999, false, 0 } }), plan, true, null);
+            });
+            ExpectBridge("mo status result null flag", 409, "u8_rejected", delegate
+            {
+                MoStatusPlan.CheckResult(ResultDs(new object[][] { new object[] { 101, DBNull.Value, 0 }, new object[] { 102, false, 0 } }), plan, true, null);
+            });
+            DataSet noFlag = new DataSet();
+            DataTable dt = noFlag.Tables.Add("t");
+            dt.Columns.Add("MoDId", typeof(int));
+            dt.Rows.Add(101);
+            dt.Rows.Add(102);
+            ExpectBridge("mo status result missing col", 409, "u8_rejected", delegate
+            {
+                MoStatusPlan.CheckResult(noFlag, plan, true, null);
+            });
+        }
+
+        static void CheckSfcRows()
+        {
+            DataSet ds = MockOrderDs();
+            AddOrderLine(ds, 101, 1, 2, 1, "u1");
+            AddOrderLine(ds, 102, 2, 2, 1, "u2")["RoutingId"] = 15;
+            DataRow r3 = AddOrderLine(ds, 103, 3, 2, 2, "u3");
+            r3["CollectiveFlag"] = (byte)1;
+            r3["RoutingId"] = 16;
+            MoStatusPlan plan = MoStatusPlan.Build(ds, true);
+            DataTable sfc = MoStatusPlan.BuildSfc(plan, new List<int>(new int[] { 101, 102, 103 }));
+            if (sfc.Rows.Count != 2 || Convert.ToInt32(sfc.Rows[0]["MoDId"]) != 102 || (string)sfc.Rows[0]["DPFlag"] != ""
+                || Convert.ToInt32(sfc.Rows[1]["MoDId"]) != 103 || (string)sfc.Rows[1]["DPFlag"] != "*")
+            {
+                throw new InvalidOperationException("mo status sfc");
+            }
+        }
+
+        static DataSet MockOrderDs()
+        {
+            DataSet ds = new DataSet();
+            DataTable head = ds.Tables.Add(MoCompDs.Order);
+            head.Columns.Add("MoId", typeof(int));
+            head.Columns.Add("MoCode", typeof(string));
+            head.Rows.Add(50, "MO0050");
+            DataTable lines = ds.Tables.Add(MoCompDs.Lines);
+            lines.Columns.Add("MoDId", typeof(int));
+            lines.Columns.Add("MoId", typeof(int));
+            lines.Columns.Add("SortSeq", typeof(int));
+            lines.Columns.Add("Status", typeof(byte));
+            lines.Columns.Add("MoClass", typeof(byte));
+            lines.Columns.Add("IsWFControlled", typeof(byte));
+            lines.Columns.Add("CollectiveFlag", typeof(byte));
+            lines.Columns.Add("FmFlag", typeof(bool));
+            lines.Columns.Add("ReformFlag", typeof(bool));
+            lines.Columns.Add("RoutingId", typeof(int));
+            lines.Columns.Add("Ufts3", typeof(string));
+            return ds;
+        }
+
+        static DataRow AddOrderLine(DataSet ds, int moDId, int seq, byte status, byte moClass, string ufts)
+        {
+            return ds.Tables[MoCompDs.Lines].Rows.Add(moDId, 50, seq, status, moClass, (byte)0, (byte)0, false, false, 0, ufts);
+        }
+
+        static DataSet ResultDs(object[][] rows)
+        {
+            DataSet ds = new DataSet();
+            DataTable dt = ds.Tables.Add("t");
+            dt.Columns.Add("MoDId", typeof(int));
+            dt.Columns.Add("Errflag", typeof(bool));
+            dt.Columns.Add("ErrNo", typeof(int));
+            for (int i = 0; i < rows.Length; i++)
+            {
+                dt.Rows.Add(rows[i][0], rows[i][1], rows[i][2]);
+            }
+            return ds;
+        }
+
+        static void ExpectBridge(string name, int status, string code, Action act)
+        {
+            try
+            {
+                act();
+            }
+            catch (BridgeException ex)
+            {
+                if (ex.Status == status && ex.Code == code)
+                {
+                    return;
+                }
+                throw new InvalidOperationException(name + ": " + ex.Status + " " + ex.Code);
+            }
+            throw new InvalidOperationException(name + ": no exception");
         }
 
         static Dictionary<string, object> Status(string id, string status)

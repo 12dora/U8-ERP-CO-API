@@ -47,10 +47,9 @@ namespace U8Co
             {
                 throw new BridgeException(403, "no_permission", PermCheck.DeniedRow);
             }
-            ApiResult result = ArcCustomerRow.Transact(ctx, "person_operator " + ask.Person,
-                delegate(object conn) { return ArcPersonOperatorSql.Apply(conn, perm, ask); });
-            ArcPersonOperatorSql.Confirm(ctx, ask);
-            return result;
+            return ArcCustomerRow.Transact(ctx, "person_operator " + ask.Person,
+                delegate(object conn) { return ArcPersonOperatorSql.Apply(conn, perm, ask); },
+                delegate { ArcPersonOperatorSql.Confirm(ctx, ask); });
         }
 
         internal static Dictionary<string, object> Body(ArcPersonOperatorAsk ask)

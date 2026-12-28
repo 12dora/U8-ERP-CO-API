@@ -63,6 +63,7 @@ namespace U8Co
             facts.OtherHome = @"E:\私有目录";
             facts.LoginFileVersion = "18.0.0.1";
             facts.U8Server = "PRIVATE-HOST";
+            facts.U8AppService = "running";
             facts.LicenseServer = "198.51.100.9";
             facts.Port = 18089;
             HostBridge bridge = new HostBridge();
@@ -277,7 +278,7 @@ namespace U8Co
                 ids.Add((string)Map(row)["id"]);
             }
             Expect("unread checks", ids.Contains("u8_registration") && ids.Contains("u8_install_records")
-                && ids.Contains("signatures"));
+                && ids.Contains("u8_app_service") && ids.Contains("signatures"));
         }
 
         static void Signatures()

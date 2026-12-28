@@ -7,11 +7,11 @@ namespace U8Co
     // 应收 / 应付制单（arap/voucher）：一张已审核的单据生成一张总账凭证；ids 给同类型的 2 到 20 张单据合并成一张凭证
     // （U8 的「合并制单」，凭证行 coutid 各写各的单号）。
     // U8 没有无界面的制单组件（只有「制单处理」界面），桥照 U8 的规则拼分录（ArapVoucherBuild / Lines / Plan），
-    // 经 U8 的凭证导入 U8PzInsert.Transact 保存（它自己提交），再按 U8 制单后的回写结果写回（ArapVoucherBack，实测核对）。三步：
+    // 经本机 U8 应用服务保存（ArapVoucherSave / GlSaveSvc，自行提交），再按 U8 制单后的回写结果写回（ArapVoucherBack，实测核对）。三步：
     // (1) 事务：逐张带锁读单据、过闸门（含总账里已有本单却没有往来明细引用的凭证 → 409，防 504 后重投出第二张）、拼分录、
     //     从 Ap_CancelNo 取外部业务号，提交；
-    // (2) Transact 保存凭证（AR|AP 被拒时改 GL 再导一次，ArapVoucherSave）；
-    // (3) 事务：补凭证来源列、回写往来明细 / 发票 / 表头、核对（含外部业务号没撞号），提交。(3) 失败就在新事务里删掉刚生成的凭证并 409；
+    // (2) 保存凭证并回读核对（ArapVoucherSave.Save）；
+    // (3) 事务：补写 GL_CodeRemark / iprice=0、回写往来明细 / 发票 / 表头、核对（含外部业务号没撞号），提交。(3) 失败就在新事务里删掉刚生成的凭证并 409；
     //     删也失败或结果不明时 504，消息带凭证号和外部业务号。提交后在新连接上回读。
     internal static class ArapVoucher
     {
@@ -49,7 +49,6 @@ namespace U8Co
                 return ArapVoucherDry.StepResult(ctx);
             }
             ArapVoucherSave.Save(ctx, plan);
-            ArapVoucherSave.Identify(ctx, plan);
             Finish(ctx, plan);
             return Readback(ctx, plan);
         }
@@ -138,10 +137,14 @@ namespace U8Co
             {
                 if (CoTrans.Count(conn) != "0")
                 {
-                    throw ArapVoucherSave.Saved(plan, "导入后连接上仍有未结束的事务，未回写单据");
+                    throw ArapVoucherSave.Saved(plan, "保存凭证后连接上仍有未结束的事务，未回写单据");
                 }
                 CoTrans.Begin(conn);
                 open = true;
+                if (GlState.LockOwned(conn, plan.Key, plan.PzId) == null)
+                {
+                    throw ArapVoucherSave.Saved(plan, "回写前凭证已被改动或不存在，未回写单据");
+                }
                 ArapVoucherBack.PatchGl(conn, plan, ctx.Item.Acc);
                 ArapVoucherBack.Mark(conn, plan);
                 // 撞号总是查：撞了号补偿就不能按外部业务号清回写（会清到别人的）。
@@ -182,7 +185,7 @@ namespace U8Co
             {
                 CoTrans.Begin(conn);
                 open = true;
-                GlHead head = GlState.Read(conn, plan.Key, true);
+                GlHead head = GlState.LockOwned(conn, plan.Key, plan.PzId);
                 if (head == null || head.Posted || head.Checker.Length > 0 || head.Cashier.Length > 0)
                 {
                     throw new InvalidOperationException("凭证状态已变");
@@ -225,7 +228,8 @@ namespace U8Co
                     throw ArapVoucherSave.Saved(plan, "回读凭证行或往来明细不符");
                 }
                 string mismatch = ArapVoucherBack.QtyMismatch(plan, rows, IaEstimateLoad.Digits(fresh, "iStrsQuanDecDgt"))
-                    ?? ArapVoucherBack.FcMismatch(plan, rows, null);
+                    ?? ArapVoucherBack.FcMismatch(plan, rows, null)
+                    ?? ArapVoucherParity.LineMetaMismatch(plan, rows);
                 if (mismatch != null)
                 {
                     throw ArapVoucherSave.Saved(plan, mismatch);
@@ -258,6 +262,7 @@ namespace U8Co
             + "isnull(cexch_name,N'') as cur, convert(varchar(40), convert(decimal(28,10), isnull(nfrat,0))) as rate, "
             + "convert(varchar(40), convert(decimal(28,2), isnull(md_f,0))) as md_f, convert(varchar(40), convert(decimal(28,2), isnull(mc_f,0))) as mc_f, "
             + "cdept_id, cperson_id, ccus_id, csup_id, citem_class, citem_id, csettle, coutid, "
+            + "isnull(cn_id,N'') as cn_id, isnull(convert(varchar(10), dt_date, 23),N'') as dt_date, isnull(cname,N'') as cname, "
             + "convert(varchar(40), convert(decimal(28,6), isnull(nd_s,0))) as nd_s, convert(varchar(40), convert(decimal(28,6), isnull(nc_s,0))) as nc_s "
             + "from GL_accvouch where iyear=? and coutno_id=? "
             + "order by GL_accvouch.inid";

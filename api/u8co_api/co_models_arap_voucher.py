@@ -385,7 +385,7 @@ class CoArapVoucherOut(BaseModel):
     )
     pz_id: str = Field(description="外部业务号（往来明细 cPZid = 凭证 coutno_id），取消制单要用")
     making_system: str | None = Field(
-        None, description="导入凭证时用的制单系统（AR / AP，被拒时改用的 GL）；凭证上最终都写成 flag"
+        None, description="保存凭证时的制单系统（AR 或 AP，同 flag）"
     )
     voucher: ArapVoucherKeyOut
     lines: list[ArapVoucherLineOut] = Field(description="凭证分录（回读）")

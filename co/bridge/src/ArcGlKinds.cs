@@ -29,7 +29,6 @@ namespace U8Co
         }
 
         // RequestsSpecs 登录前取子系统：这两类档案的新增用 WriteSub，其余返回 null（照旧 AS）。
-        // 汇率新增（ArcExchWrite）经分发器到同一 U8PZInsert.dll 的 icurrencyrate，同样按 WriteSub 登录。
         internal static string SubOf(string op, Dictionary<string, object> body)
         {
             if (op != "create" || body == null)
@@ -42,7 +41,7 @@ namespace U8Co
                 return null;
             }
             string name = archive as string;
-            return name == Currency || name == Sign || name == ArcExch.Name ? WriteSub : null;
+            return name == Currency || name == Sign ? WriteSub : null;
         }
 
         // 币种 CurrencyXmlRs.xml：编码是币种名称（单据里引用币种都用名称），按 <name> 发；币种符号 code（cexch_code）新增必填、

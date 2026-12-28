@@ -73,6 +73,7 @@ namespace U8Co
             list.Add(facts.U8Server != null
                 ? Check("u8_server", "ok", "本机已配置 U8 应用服务器，u8Server 建议填写 " + facts.U8Server)
                 : Check("u8_server", "warn", "本机未配置 U8 应用服务器，请填写应用服务器的计算机名或 IP"));
+            list.Add(AppService(facts.U8AppService));
             list.Add(facts.LicenseServer != null
                 ? Check("license_server", "ok", "加密服务器 " + facts.LicenseServer)
                 : Check("license_server", "warn", "应用服务器配置中未能读取加密服务器"));
@@ -84,6 +85,21 @@ namespace U8Co
                 ? Check("u8_products", "ok", "U8 产品和补丁安装记录 " + facts.Products.Count + " 项")
                 : Check("u8_products", "warn", "未找到 U8 产品或补丁的安装记录"));
             list.Add(Signatures(facts));
+        }
+
+        static Dictionary<string, object> AppService(string status)
+        {
+            if (status == "running")
+            {
+                return Check("u8_app_service", "ok", "U8 应用服务 U8FAGHttpPool 正在运行");
+            }
+            if (string.IsNullOrEmpty(status) || status == "missing")
+            {
+                return Check("u8_app_service", "warn",
+                    "未安装 U8 应用服务 U8FAGHttpPool，影响总账、应收应付、存货核算凭证的保存与月末结账；请确认本机为 U8 应用服务器");
+            }
+            return Check("u8_app_service", "warn",
+                "U8 应用服务 U8FAGHttpPool 未运行，影响总账、应收应付、存货核算凭证的保存与月末结账；请在 Windows 服务中启动 U8FAGHttpPool");
         }
 
         static Dictionary<string, object> Home(HostFacts facts)

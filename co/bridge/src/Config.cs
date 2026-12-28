@@ -160,7 +160,7 @@ namespace U8Co
             "glStateViaService",
             // 总账月末结账经 U8 应用服务（GlCloseConfig）
             "glCloseViaService",
-            // 总账凭证新增、修改、复制经 U8 应用服务保存（GlSaveConfig）
+            // 已停用，保留读取以免既有配置无法启动（GlSaveConfig）
             "glSaveViaService",
             // 幂等台账库名与保留天数（IdemLedger）
             IdemLedger.NameKey, IdemLedger.KeepKey,

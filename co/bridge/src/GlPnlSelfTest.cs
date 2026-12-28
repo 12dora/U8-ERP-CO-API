@@ -360,6 +360,8 @@ namespace U8Co
             Expect("later unknown", All(unk.Status == 504, unk.Code == "outcome_unknown",
                 unk.Message.StartsWith("结转凭证已保存（转-198），第 2 张结果未知（", StringComparison.Ordinal),
                 unk.Message.IndexOf("未保存（", StringComparison.Ordinal) < 0,
+                unk.Message.IndexOf("gl/vouchers/load", StringComparison.Ordinal) > 0,
+                unk.Message.IndexOf("voucher.out_no", StringComparison.Ordinal) > 0,
                 unk.Message.IndexOf("核对结果未知的那张", StringComparison.Ordinal) > 0));
         }
 

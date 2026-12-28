@@ -272,6 +272,48 @@ namespace U8Co
             Expect("compare mark", GlTransferSave.Compare(plan, v, rows) != null);
             rows.RemoveAt(1);
             Expect("compare count", GlTransferSave.Compare(plan, v, rows) != null);
+            CheckSaveJsonAndPartial();
+        }
+
+        // 自定义转账保存 JSON（coutsign、idoc=-1）与第 2 张失败的结果映射（首张保留原错，第 2 张起 504 outcome_unknown）。
+        static void CheckSaveJsonAndPartial()
+        {
+            GlTransferPlan plan = new GlTransferPlan();
+            plan.Ask = new GlTransferAsk();
+            plan.Ask.Year = 2026;
+            plan.Ask.Period = 9;
+            plan.Date = "2026-09-30";
+            plan.Maker = "op001";
+            GlTransferVoucher v1 = TransferVoucher(2026, 9, 7);
+            v1.OutNo = "GL0000000000001";
+            GlTransferVoucher v2 = TransferVoucher(2026, 9, 0);
+            plan.Vouchers.Add(v1);
+            plan.Vouchers.Add(v2);
+            string json = GlSaveDto.Json(GlTransferSave.Ask(plan, v2));
+            Expect("transfer json sign", json.Contains("\"coutsign\":\"" + GlTransferReq.CustomSign + "\""));
+            Expect("transfer json idoc", json.Contains("\"idoc\":-1") && !json.Contains("\"coutsysname\""));
+            BridgeException rej = new BridgeException(409, "u8_rejected", "科目封存");
+            BridgeException first = GlTransferSave.FailAt(plan, 0, rej);
+            Expect("transfer fail 1st", first.Status == 409 && first.Code == "u8_rejected");
+            BridgeException second = GlTransferSave.FailAt(plan, 1, rej);
+            Expect("transfer fail 2nd", second.Status == 504 && second.Code == "outcome_unknown"
+                && second.Message.Contains("2026年9期 转-7") && second.Message.Contains("第 2 张未保存")
+                && second.Message.Contains("补救"));
+        }
+
+        static GlTransferVoucher TransferVoucher(int year, int period, int no)
+        {
+            GlTransferVoucher v = new GlTransferVoucher();
+            v.Key = new GlKey();
+            v.Key.Year = year;
+            v.Key.Period = period;
+            v.Key.Sign = "转";
+            v.Key.No = no;
+            v.Seq = 1;
+            v.Draft = new GlDraft();
+            v.Draft.Lines.Add(GlTransferLines.Line("6001", "d", true, 800m, null));
+            v.Draft.Lines.Add(GlTransferLines.Line("4103", "d", false, 800m, null));
+            return v;
         }
 
         static void CheckRegistry()

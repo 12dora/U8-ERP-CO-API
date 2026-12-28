@@ -20,7 +20,7 @@ namespace U8Co
     // 结存记录带日期但没有请求的那组时 409（出库单上写别的日期，U8 会把结存记录的日期改掉）；
     // 结存里没有记录或记录不带日期时按请求原样写，缺生产日期或失效日期 400。修改时哪些行要重新带见 StockLotEdit。
     // 入库方向日期由请求给（StockInvSwap.CheckLot），保质期和单位缺省取存货档案（StockDom.ShelfDefaults；期初结存新增走
-    // EAI 导入，见 StockOpeningEai.ShelfDefaults）。
+    // EAI 导入，见 StockOpeningEntries.ShelfDefaults）。
     internal static class StockLotDates
     {
         // 调拨单、货位调整单上失效日期列叫 dDisDate，其余单据叫 dVDate。

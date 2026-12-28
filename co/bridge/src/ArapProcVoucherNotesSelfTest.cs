@@ -147,7 +147,7 @@ namespace U8Co
             Expect("pvn 9D bank", lines[0].Account == "100201" && lines[0].Debit == 99000.00m && lines[0].Customer == "");
             Expect("pvn 9D expense", lines[1].Account == "66039901" && lines[1].Credit == -1000.00m && lines[1].Debit == 0m);
             Expect("pvn 9D note", lines[2].Account == "112101" && lines[2].Credit == 100000m && lines[2].Customer == "C0002");
-            Expect("pvn 9D sources", plan.Sources[0][0] == "50" && plan.Sources[0][1] == NoteNo && plan.Sources[2][1] == NoteNo);
+            Expect("pvn 9D sources", plan.Gl.Sources[0][0] == "50" && plan.Gl.Sources[0][1] == NoteNo && plan.Gl.Sources[2][1] == NoteNo);
             Expect("pvn 9D entries", plan.Gl.Entries.Count == 1 && plan.Gl.Entries["AR:30257"] == 3);
             Expect("pvn 9D digest", lines[0].Digest == "收客户甲电子承兑贴现");
         }
@@ -160,7 +160,7 @@ namespace U8Co
             List<GlLine> lines = plan.Gl.Draft.Lines;
             Expect("pvn 9E lines", lines.Count == 2 && lines[0].Account == "220201" && lines[0].Debit == 80m && lines[0].Supplier == "S0001");
             Expect("pvn 9E note", lines[1].Account == "112101" && lines[1].Credit == 80m);
-            Expect("pvn 9E sources", plan.Sources[0][0] == "01" && plan.Sources[0][1] == "PI0000000001" && plan.Sources[1][0] == "50");
+            Expect("pvn 9E sources", plan.Gl.Sources[0][0] == "01" && plan.Gl.Sources[0][1] == "PI0000000001" && plan.Gl.Sources[1][0] == "50");
             Expect("pvn 9E entries", plan.Gl.Entries["AP:9001"] == 1 && plan.Gl.Entries["AR:9002"] == 2);
         }
 
@@ -179,7 +179,7 @@ namespace U8Co
             List<GlLine> lines = plan.Gl.Draft.Lines;
             Expect("pvn 9C lines", lines.Count == 2 && lines[0].Account == "112201" && lines[0].Credit == -100000m && lines[0].Debit == 0m);
             Expect("pvn 9C note", lines[1].Account == "112101" && lines[1].Debit == -100000m && lines[1].Credit == 0m);
-            Expect("pvn 9C sources", plan.Sources[0][0] == "R0" && plan.Sources[0][1] == "YS0000000002" && plan.Sources[1][0] == "50");
+            Expect("pvn 9C sources", plan.Gl.Sources[0][0] == "R0" && plan.Gl.Sources[0][1] == "YS0000000002" && plan.Gl.Sources[1][0] == "50");
             plan.Rows.RemoveAt(0);
             Status("pvn 9C no bill", 409, delegate { ArapProcVoucherNotes.Check(plan.Ask, plan.Rows, plan.NoteSubs); });
         }

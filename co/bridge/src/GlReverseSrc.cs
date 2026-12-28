@@ -181,6 +181,7 @@ namespace U8Co
         {
             line.Currency = GlSql.Col(row, "exch");
             line.Rate = line.Currency.Length > 0 ? Dec(row, "rate") : 0;
+            line.HasFc = line.Currency.Length > 0;
             decimal origFc = line.Rate > 0 ? GlSql.Money(row, debit ? "md_f" : "mc_f") : 0;
             string pfx = "entries[" + GlReverseReq.Int(index) + "]";
             line.Fc = spec != null && spec.HasFc

@@ -1,17 +1,17 @@
 using System;
 using System.Collections.Generic;
+using System.Data;
 
 namespace U8Co
 {
-    // 生产订单删除（vouchers/delete，type=production_order，id=MoId）：U8API MOrderDelete（参数 mocode），登录子系统 MO。
-    // API 自己开 TransactionScope 提交，不包 CoTrans。调用前查完闸门：集合生产订单（CollectiveFlag 非 0）不删，
-    // 行状态只能是 1 / 2（未审核），
+    // 生产订单删除（vouchers/delete，type=production_order，id=MoId），登录子系统 MO，与 U8 生产订单卡片同一套组件（MoOrderU8）：
+    // 装载整张订单 → MOrder.Delete → BFMomProcess_HMOSaveWithDocNoPara（按选项写变更日志），在 U8 自己的事务里提交。
+    // 调用前查完闸门：集合生产订单（CollectiveFlag 非 0）不删，行状态只能是 1 / 2（未审核），
     // 审批流控制且已提交的拒绝，已被材料出库（iMPoIds = 子件 AllocateId）或产成品入库（iMPoIds = 行 MoDId）引用的拒绝。
     // 调用后在新连接上确认 mom_order 已没有这张订单。见 docs/u8-notes.md「生产订单新增与删除」。
     internal static class MoDelete
     {
         public const string DeleteRule = "write:production_order:delete";
-        const string DeleteUrl = "U8API/MOrder/MOrderDelete";
         const string RowsSql = "select o.MoCode, convert(varchar(20), d.MoDId) as MoDId, convert(varchar(10), d.Status) as Status,"
             + " convert(varchar(10), isnull(d.IsWFControlled,0)) as wf, convert(varchar(10), isnull(d.iVerifyState,0)) as vs,"
             + " convert(varchar(10), isnull(d.CollectiveFlag,0)) as cf, d.InvCode, d.MDeptCode, d.WhCode"
@@ -53,9 +53,7 @@ namespace U8Co
             Gate(ctx.Conn, id, rows);
             CheckRows(perm, rule, rows);
             string code = CoRows.Col(rows[0], "MoCode");
-            // 预演（校验模式）：MOrderDelete 自己提交，闸门查完就停。
-            DryRun.Stop(ctx, "U8API MOrderDelete");
-            Exception lost = MoApi.Invoke(ctx, DeleteUrl, code);
+            Exception lost = Execute(ctx, id, code);
             Confirm(ctx, id, code, lost);
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["ok"] = true;
@@ -64,6 +62,22 @@ namespace U8Co
             body["code"] = code;
             body["deleted"] = true;
             return ApiResult.Ok(body);
+        }
+
+        static Exception Execute(WorkContext ctx, int id, string code)
+        {
+            if (ctx.Session == null)
+            {
+                throw new BridgeException(500, "internal", "没有 U8 登录");
+            }
+            using (MoU8Ctx u8 = MoU8Ctx.Open(ctx.Session.Token))
+            {
+                MoOrderU8 bf = MoOrderU8.Bind(u8, ctx.Item);
+                DataSet ds = bf.Load(id, false);
+                MoStatusPlan.CheckNoRepetitive(ds);
+                DryRun.Stop(ctx, "U8 BFMomProcess_HMOSaveWithDocNoPara");
+                return bf.Delete(ds, id, code);
+            }
         }
 
         // U8 的 Usp_MO_Del 只删 Status 1 / 2 的行；审批流控制且已提交（iVerifyState=1）在 BE 里就拒绝。
@@ -119,22 +133,18 @@ namespace U8Co
             }
         }
 
-        // 回读确认订单已不在。没删掉时：调用有 IPC 错误报 503，其他异常结果未知（504），U8 返回成功却还在也是 504（已调用，CommitReadback）。
+        // 回读确认订单已不在。提交时异常仍未删掉报 504；U8 返回成功却仍在同样 504（CommitReadback）。
         static void Confirm(WorkContext ctx, int id, string code, Exception lost)
         {
             if (Gone(ctx, id, code))
             {
                 return;
             }
-            if (lost != null && MoApi.IsIpc(lost.Message))
-            {
-                throw new BridgeException(503, "u8_unavailable", "U8 生产制造服务未运行");
-            }
             if (lost != null)
             {
                 string text = MoApi.FirstLine(lost.Message);
                 throw new BridgeException(504, "outcome_unknown",
-                    "U8 删除调用异常，结果未知，生产订单 " + code + (text.Length > 0 ? "：" + text : ""));
+                    "U8 删除提交异常，结果未知，生产订单 " + code + (text.Length > 0 ? "：" + text : ""));
             }
             throw CommitReadback.Mismatch("生产订单仍在");
         }

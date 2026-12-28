@@ -4,12 +4,10 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 凭证重做导入之后的补回（同 U8 制单的样子，与制单 arap/voucher 同一段回写 ArapVoucherBack.PatchGl / Mark）：
-    // 导入器原号修改时把来源列改成总账自己的（coutsysname 空、coutsign 空串、新的 GL 外部业务号、coutbillsign / coutid /
-    // coutaccset / ioutyear / doutdate 清空、ccodecontrol 空、bvalueedit 等改 1、bvouchmoneyhold 1、ctext 空串、删 GL_CodeRemark），
-    // 这里全部按制单写回，另把往来明细 isignseq 写成凭证的会计期间（同制单 MarkSql）。只按持久的东西算（凭证当前的行、引用本凭证的
-    // 单据和往来明细、科目的受控系统），不用导入前的映像：进程在导入和补回之间中断时，下一次重做（ArapVoucherRedoFind.Stripped）
-    // 照样补得回来。切分、往来分录核对在 ArapVoucherRedoNormPart.cs，明细行对分录的规则在 ArapVoucherRedoMap.cs。调用方包在 CoTrans 里。
+    // 凭证重做保存之后的幂等补写与历史剥离数据补回（同 U8 制单的样子，与制单 arap/voucher 同一段回写 ArapVoucherBack.PatchGl / Mark）：
+    // 统一补写来源列、受控编辑标志、iprice=0、GL_CodeRemark 及往来明细 ino_id / 摘要项目，另把往来明细 isignseq 写成凭证会计期间
+    // （同制单 MarkSql）。只按持久数据计算（凭证当前行、引用本凭证的单据与往来明细、科目受控系统），切分与往来分录核对在
+    // ArapVoucherRedoNormPart.cs，明细行对分录的规则在 ArapVoucherRedoMap.cs。调用方包在 CoTrans 里。
     internal static partial class ArapVoucherRedoNorm
     {
         internal const string SourceSql = "select convert(varchar(12), count(*)) from GL_accvouch" + GlState.KeyWhere
@@ -55,6 +53,11 @@ namespace U8Co
 
         static VoucherPlan Shell(object conn, RedoWork work, List<RedoRow> rows)
         {
+            List<int> bills = Partition(rows, Totals(work.Docs));
+            if (bills == null)
+            {
+                throw ArapVoucherDoc.Refuse("凭证 " + work.Key.Text() + " 的分录分不出各张单据（金额与单据的往来金额对不上），请在 U8 客户端处理");
+            }
             VoucherPlan shell = new VoucherPlan();
             shell.Docs = work.Docs;
             shell.Doc = work.Docs[0];
@@ -63,11 +66,6 @@ namespace U8Co
             shell.PzId = work.Ask.PzId;
             shell.Seq = GlState.SignSeq(conn, work.Key.Sign);
             shell.OutSign = ArapVoucherRule.OutSign(work.Ask.Kind, work.Ask.Flag);
-            List<int> bills = Partition(rows, Totals(work.Docs));
-            if (bills == null)
-            {
-                throw ArapVoucherDoc.Refuse("凭证 " + work.Key.Text() + " 的分录分不出各张单据（金额与单据的往来金额对不上），请在 U8 客户端处理");
-            }
             shell.Bills = bills;
             for (int i = 0; i < rows.Count; i++)
             {

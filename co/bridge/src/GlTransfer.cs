@@ -6,11 +6,11 @@ namespace U8Co
 {
     // 自定义转账 gl/transfer/custom（第二级写入，只对测试账套开放）。期间损益结转 gl/transfer/pnl 由 U8 组件生成，见 GlPnl。
     // U8 的自定义转账生成没有可无界面调用的组件（GetTranCreateData 没有 itype=10 分支）：桥按 GL_bautotran 的定义和已记账余额
-    // 算出分录（GlTransferCustom），保存走与 gl/vouchers/create 相同的凭证导入 U8PzInsert.Transact（它自己提交），保存后照 U8
-    // 生成的结转凭证补标记（GlTransferSave：coutsign、coutno_id、idoc=-1、coutsysname 为空），在新连接上回读核对。
+    // 算出分录（GlTransferCustom），经本机 U8 应用服务保存（GlSaveSvc.Insert，自行提交），保存后照 U8
+    // 生成的结转凭证补标记（GlTransferSave：coutsign、idoc=-1、coutsysname 为空），在新连接上回读核对。
     // 闸门（Gates，期间损益共用；核对模式 exclude_existing 不查，它只能预演）：期间未结账、本期凭证全部记账（取数只取已记账）。
     // 数据权限同总账查询（GlTransferPerm），在算出任何金额之前查。
-    // 预演（validate）在算完、校验完之后停在凭证导入之前，detail.transfer 是要生成的全部凭证和分录。
+    // 预演（validate）在算完、校验完之后停在 U8 应用服务保存之前，detail.transfer 是要生成的全部凭证和分录。
     internal static class GlTransfer
     {
         const string UnpostedSql = "SELECT TOP 1 csign + N'-' + CONVERT(varchar(12), ino_id) k FROM GL_accvouch"
@@ -137,7 +137,7 @@ namespace U8Co
             return value.ToString("0.00", CultureInfo.InvariantCulture);
         }
 
-        // 预演：要生成的凭证和分录、跳过的定义、核对模式去掉的凭证，停在凭证导入之前。
+        // 预演：要生成的凭证和分录、跳过的定义、核对模式去掉的凭证，停在 U8 应用服务保存之前。
         static void Preview(WorkContext ctx, GlTransferPlan plan)
         {
             if (!DryRun.Active)
@@ -161,7 +161,7 @@ namespace U8Co
                 detail["excluded"] = plan.Excluded;
             }
             DryRun.Set("transfer", detail);
-            DryRun.Stop(ctx, "U8PzInsert.Transact");
+            DryRun.Stop(ctx, GlDryRun.SaveStop());
         }
 
         internal static Dictionary<string, object> Head(GlTransferPlan plan)

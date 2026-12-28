@@ -102,6 +102,7 @@ namespace U8Co
         // 往来科目核算外币时的币种（9M：U8 的凭证行写币种、原币 0），保存后补到凭证行上。
         public string Fc = "";
         public bool Controlled;
+        public string Control = "";
         // 科目是现金流量科目（bCashItem）。只有票据处理放行这类科目，并给其余分录挂现金流量项目（ArapProcVoucherNotes.Flows）。
         public bool CashItem;
         public string Op = "";
@@ -288,7 +289,7 @@ namespace U8Co
                 ProcLine row = rows[i];
                 int entry = i + 1;
                 gl.Draft.Lines.Add(row.Line);
-                plan.Sources.Add(new string[] { row.VType, OutId(plan.Ask.Style, row.VId, entry) });
+                gl.Sources.Add(new string[] { row.VType, OutId(plan.Ask.Style, row.VId, entry) });
                 if (row.Op.Length > 0)
                 {
                     gl.Operators[entry] = row.Op;
@@ -296,6 +297,10 @@ namespace U8Co
                 if (row.Controlled)
                 {
                     gl.Controlled.Add(entry);
+                    if (row.Control.Length > 0)
+                    {
+                        gl.Controls[entry] = row.Control;
+                    }
                 }
                 if (row.Fc.Length > 0)
                 {
@@ -313,14 +318,12 @@ namespace U8Co
         }
     }
 
-    // 处理制单计划：请求、全部明细行（两张表）、凭证计划（ArapVoucherSave 用它保存、核对）、每行分录的来源、外币行。
+    // 处理制单计划：请求、全部明细行（两张表）、凭证计划（ArapVoucherSave 用它保存、核对，含每行分录的 Sources）、外币行。
     internal sealed class ProcPlan
     {
         public ProcVoucherAsk Ask;
         public List<ProcVoucherRow> Rows = new List<ProcVoucherRow>();
         public VoucherPlan Gl = new VoucherPlan();
-        // 分录号 - 1 → [coutbillsign, coutid]。
-        public List<string[]> Sources = new List<string[]>();
         // 分录号 → 币种（往来科目核算外币的 9M 行）。
         public Dictionary<int, string> Fc = new Dictionary<int, string>();
         // 票据处理批次的 AP_Note_Sub 行（ArapProcVoucherNotes.Prepare 读入；其余处理为空）。

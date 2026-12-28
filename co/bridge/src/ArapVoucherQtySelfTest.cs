@@ -5,7 +5,7 @@ using System.Globalization;
 namespace U8Co
 {
     // --selftest 的应收 / 应付制单数量：发票表体数量只带在收入 / 采购分录上、只写在有计量单位的科目上（按改写后的最终科目），
-    // 合并时数量随金额相加、不合并各行各自的数量，税金和往来分录不带数量；导入报文只在该分录写数量和单价；预演行带 qty；
+    // 合并时数量随金额相加、不合并各行各自的数量，税金和往来分录不带数量；保存 JSON 只在该分录写数量和单价；预演行带 qty；
     // 提交后回读 nd_s / nc_s 不符时给出原因。不连库、不建 COM。
     internal static class ArapVoucherQtySelfTest
     {
@@ -40,17 +40,16 @@ namespace U8Co
         }
 
         // 一行表体：应收（借）、收入（贷，KG 科目，300）、销项税（贷）。往来行即使科目有计量单位、带了数量也不写（只给对方分录）；
-        // 只有收入行有数量，报文只在第 2 条写数量和单价。
+        // 只有收入行有数量，保存 JSON 只在第 2 条写数量和单价。
         static void CheckSingle()
         {
             VoucherPlan plan = Single();
             Expect("aq single lines", plan.Draft.Lines.Count == 3 && plan.Draft.Lines[0].Qty == 0m
                 && plan.Draft.Lines[1].Qty == 300m && plan.Draft.Lines[2].Qty == 0m);
-            string xml = Xml(plan);
-            Expect("aq single xml qty", Count(xml, "<credit_quantity>300</credit_quantity>") == 1
-                && Count(xml, "<debit_quantity>") == 0 && Count(xml, "<credit_quantity>") == 1);
-            Expect("aq single xml price", Count(xml, "<unit_price>3.333333</unit_price>") == 1 && Count(xml, "<unit_price>") == 1
-                && Count(xml, "<unit_price/>") == 2);
+            string json = SaveJson(plan);
+            Expect("aq single json qty", Count(json, "\"nc_s\":300") == 1
+                && Count(json, "\"nd_s\":") == 0 && Count(json, "\"nc_s\":") == 1);
+            Expect("aq single json price", Count(json, "\"iprice\":3.333333") == 1 && Count(json, "\"iprice\":") == 1);
         }
 
         static void CheckSingleDry()
@@ -77,9 +76,9 @@ namespace U8Co
             List<VoucherRow> merged = ArapVoucherPlan.Merge(Invoice());
             Expect("aq merged", merged.Count == 3 && merged[1].Line.Credit == 1000m && merged[1].Line.Qty == 400m
                 && merged[0].Line.Qty == 0m && merged[2].Line.Qty == 0m);
-            string xml = Xml(Plan(merged));
-            Expect("aq merged xml", Count(xml, "<credit_quantity>400</credit_quantity>") == 1 && Count(xml, "<credit_quantity>") == 1
-                && Count(xml, "<unit_price>2.5</unit_price>") == 1);
+            string json = SaveJson(Plan(merged));
+            Expect("aq merged json", Count(json, "\"nc_s\":400") == 1 && Count(json, "\"nc_s\":") == 1
+                && Count(json, "\"iprice\":2.5") == 1);
         }
 
         static void CheckSplit()
@@ -87,7 +86,7 @@ namespace U8Co
             List<VoucherRow> split = Invoice();
             Expect("aq split", split.Count == 4 && split[1].Line.Qty == 200m && split[2].Line.Qty == 200m
                 && split[1].Line.Credit == 500m && split[3].Line.Qty == 0m);
-            Expect("aq split xml", Count(Xml(Plan(split)), "<credit_quantity>200</credit_quantity>") == 2);
+            Expect("aq split json", Count(SaveJson(Plan(split)), "\"nc_s\":200") == 2);
         }
 
         // 收入科目改写到没有计量单位的科目：不写数量。
@@ -101,8 +100,8 @@ namespace U8Co
             rows.Add(Row(Part("222101", false, 130m, ArapVoucherBuild.OppPart, 0m), ""));
             VoucherPlan plan = Plan(rows);
             Expect("aq override", plan.Draft.Lines[1].Qty == 0m);
-            string xml = Xml(plan);
-            Expect("aq override xml", Count(xml, "<credit_quantity>") == 0 && Count(xml, "<unit_price>") == 0);
+            string json = SaveJson(plan);
+            Expect("aq override json", Count(json, "\"nc_s\":") == 0 && Count(json, "\"iprice\":") == 0);
         }
 
         // 采购发票：采购（借，KG 科目，200）、进项税（借）、应付（贷）。数量在采购行的借方。
@@ -115,9 +114,9 @@ namespace U8Co
             VoucherPlan plan = Plan(ArapVoucherPlan.Order(rows));
             Expect("aq buy lines", plan.Draft.Lines[0].Account == "1402" && plan.Draft.Lines[0].Qty == 200m
                 && plan.Draft.Lines[1].Qty == 0m && plan.Draft.Lines[2].Qty == 0m);
-            string xml = Xml(plan);
-            Expect("aq buy xml", Count(xml, "<debit_quantity>200</debit_quantity>") == 1 && Count(xml, "<debit_quantity>") == 1
-                && Count(xml, "<credit_quantity>") == 0 && Count(xml, "<unit_price>2.5</unit_price>") == 1);
+            string json = SaveJson(plan);
+            Expect("aq buy json", Count(json, "\"nd_s\":200") == 1 && Count(json, "\"nd_s\":") == 1
+                && Count(json, "\"nc_s\":") == 0 && Count(json, "\"iprice\":2.5") == 1);
         }
 
         // 回读：数量对得上 null（六位小数原样；按两位小数舍入后在容差内）；收入行数量丢了、写到另一方向、别的行多出数量都给原因。
@@ -224,25 +223,26 @@ namespace U8Co
         {
             VoucherPlan plan = new VoucherPlan();
             VoucherDoc doc = new VoucherDoc();
+            doc.Flag = "AR";
+            doc.VType = "26";
             doc.Code = "SOZP0000000001";
+            doc.VDate = "2026-12-01";
+            plan.Doc = doc;
             plan.Docs.Add(doc);
             plan.Key.Year = 2026;
             plan.Key.Period = 12;
             plan.Key.Sign = "转";
+            plan.Seq = 3;
+            plan.Date = "2026-12-01";
+            plan.OutSign = "AR";
+            plan.PzId = "AR0000000000001";
             ArapVoucherPlan.Fill(plan, rows);
             return plan;
         }
 
-        static string Xml(VoucherPlan plan)
+        static string SaveJson(VoucherPlan plan)
         {
-            GlSource source = new GlSource();
-            source.MakingSystem = "AR";
-            source.OutSign = "AR";
-            source.OutNo = "AR0000000000001";
-            source.BillType = "26";
-            source.BillId = "SOZP0000000001";
-            source.BillDate = "2026-12-01";
-            return GlXml.Envelope(true, plan.Key, plan.Draft, new string[] { "2026-12-01", "op001" }, null, source);
+            return GlSaveDto.Json(ArapVoucherSave.Ask(plan, "op001", "801", false));
         }
 
         static Dictionary<string, object> Body(string qty)

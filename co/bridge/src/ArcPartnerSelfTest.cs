@@ -116,22 +116,71 @@ namespace U8Co
             CheckVendorContact();
         }
 
-        // 供应商联系人：报文 code 留空、of_vendor；不开放 position、favorite；新增编码第二段留空。
+        // 供应商联系人：受控 SQL 编号、OID 格式、INSERT 列与参数；不开放 position、favorite；新增编码第二段留空。
         static void CheckVendorContact()
         {
-            ArcReq req = Req("create", ArcPartner.VendorContact, "V01:", Fields("name", "张三", "mobile", "13800000000", "be_main_linker", false));
-            string xml = ArcVenContact.Envelope("V01", req.Fields);
-            Expect("vendor contact envelope", xml.IndexOf("roottag='vendorcontact'", StringComparison.Ordinal) > 0
-                && xml.IndexOf("<vendorcontact><code></code><name>张三</name><of_vendor>V01</of_vendor><mobile>13800000000</mobile>"
-                    + "<be_main_linker>0</be_main_linker></vendorcontact>", StringComparison.Ordinal) > 0);
+            Expect("ven next first", ArcVenContactSql.NextCode("S900001", null) == "S90000100000001");
+            Expect("ven next inc", ArcVenContactSql.NextCode("S900001", "00000009") == "S90000100000010");
+            RejectedStatus("ven next overflow", 409, delegate { ArcVenContactSql.NextCode("S900001", "99999999"); });
+            RejectedStatus("ven next too long", 409, delegate { ArcVenContactSql.NextCode("S1234567890123456789012", null); });
+            CheckVendorInsert();
             Rejected400("vendor contact position", delegate
             {
                 Req("update", ArcPartner.VendorContact, "V01:L1", Fields("position", "x"));
             });
             Req("update", ArcPartner.VendorContact, "V01:L1", Fields("memo", "x", "self_define1", "y"));
             string[] parts = ArcPair.Of(ArcKind.Find(ArcPartner.VendorContact)).Split("V01:", "code");
-            Expect("vendor contact open code", parts[0] == "V01" && parts[1] == "");
+            Expect("vendor contact open code", parts[0] == "V01");
+            Expect("vendor contact open empty", parts[1] == "");
             Expect("vendor contact pairs", ArcPartnerContactMap.VendorPairs().Length == ArcPartnerContactMap.Pairs().Length - 4);
+        }
+
+        static void CheckVendorInsert()
+        {
+            string oid = ArcVenContactSql.NewOid();
+            Guid parsed;
+            Expect("ven oid len", oid.Length == 36);
+            Expect("ven oid upper", oid == oid.ToUpperInvariant());
+            Expect("ven oid guid", Guid.TryParseExact(oid, "D", out parsed));
+            ArcReq req = Req("create", ArcPartner.VendorContact, "S900001:",
+                Fields("name", "张三", "sex", "男", "birthday", "1990-05-01", "mobile", "13800000000", "memo", ""));
+            VenContactNew info = new VenContactNew();
+            info.Vendor = "S900001";
+            info.Code = "S90000100000001";
+            info.Oid = oid;
+            info.Creator = "张三";
+            Dictionary<string, string> coded = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            coded["bcSexID"] = "6";
+            List<object> args = new List<object>();
+            string sql = ArcVenContactSql.BuildInsert(req, info, coded, args);
+            Expect("ven insert sql", sql == "INSERT INTO Ven_Contact (OID, cContactCode, cVenCode, cCreator, dCreateDate, bMajor, "
+                + "cContactName, bcSexID, dBirthday, cMobilePhone, cMemo) VALUES (?, ?, ?, ?, GETDATE(), ?, ?, ?, "
+                + "CONVERT(datetime, CONVERT(date, ?, 23)), ?, ?)");
+            Expect("ven insert count", args.Count == 10);
+            Expect("ven insert oid", (string)args[0] == oid);
+            Expect("ven insert code", (string)args[1] == "S90000100000001");
+            Expect("ven insert ven", (string)args[2] == "S900001");
+            Expect("ven insert creator", (string)args[3] == "张三");
+            Expect("ven insert major", (int)args[4] == 0);
+            Expect("ven insert name", (string)args[5] == "张三");
+            Expect("ven insert sex", (int)args[6] == 6);
+            Expect("ven insert bday", (string)args[7] == "1990-05-01");
+            Expect("ven insert mobile", (string)args[8] == "13800000000");
+            Expect("ven insert memo", args[9] == null);
+        }
+
+        static void RejectedStatus(string name, int status, Action act)
+        {
+            try
+            {
+                act();
+            }
+            catch (BridgeException ex)
+            {
+                Expect(name, ex.Status == status);
+                return;
+            }
+            throw new InvalidOperationException(name);
         }
 
         // 客户联系人新增的编码写成 "<客户编码>:"（U8 自动编号）；其他两列主键档案的空第二段仍 400。

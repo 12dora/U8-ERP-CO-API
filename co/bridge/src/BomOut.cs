@@ -84,13 +84,9 @@ namespace U8Co
             }
         }
 
-        // lost 非空：InvokeApi 期间或之后出了异常或 IPC 错误。回读没到目标时：IPC 错误报 503（多半没做成），其他 504。
+        // lost 非空：保存或提交期间出了异常；回读未到目标时结果未知，504。
         public static BridgeException Unreached(Exception lost, string what, int id)
         {
-            if (lost != null && MoApi.IsIpc(lost.Message))
-            {
-                return new BridgeException(503, "u8_unavailable", "U8 生产制造服务未运行");
-            }
             if (lost != null)
             {
                 string text = MoApi.FirstLine(lost.Message);

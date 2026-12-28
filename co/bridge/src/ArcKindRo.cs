@@ -57,12 +57,12 @@ namespace U8Co
                 ArcKindRw.Contra(ArcPair.Apply(Ro("customer_inventory", "CusInvContrapose", "cCusCode", "cCusInvName", "pubufts", 0))),
                 ArcKindRw.VenContra(ArcPair.Apply(Ro("vendor_inventory", "VenAndInv", "CVenCode", "cVenInvName", "pubufts", 0))),
                 // 汇率（exch）：按 (币种, 年度, 期间[, 日]) 并起记账汇率和调整汇率，编码 "<币种>:<年度>:<期间>[:<日>]"，读取在 ArcExch；
-                // 可写：新增走 EAI 分发器，修改、删除走受控 SQL（ArcExchWrite、ArcExchSql）。
+                // 可写：新增、修改、删除走受控 SQL（ArcExchWrite、ArcExchSql）。
                 ArcExchWrite.Kind(Ro(ArcExch.Name, "exch", "cexch_name", "cexch_name", "pubufts", ArcExch.CodeMax)),
                 // 固定资产卡片（fa_card）：编码是卡片编号，没有 rowversion；按登录月末取卡片版本和累计折旧，读取都在 ArcFa。
                 // 可新增（code 是资产编号）、撤销本期新增，走 EAI capitalasserts（ArcFaWrite、FaCardReq）；修改只限名称等四项，受控 SQL（FaCardEdit）。
                 FaCardReq.Kind(Ro(ArcFa.Name, "fa_Cards", "sCardNum", "sAssetName", null, ArcFa.CodeMax)),
-                // 设备台账（equipment，EQ_EQData）：按表列名读取；只能新增，走 EAI eqdata（ArcEq）。
+                // 设备台账（equipment，EQ_EQData）：按表列名读取；只能新增，走受控 SQL（ArcEq、ArcEqSql）。
                 ArcEq.Kind(Ro(ArcEq.Name, "EQ_EQData", "cEQCode", "cEQName", "ufts", ArcEq.CodeMax)),
                 // 发运方式编码最长 2（ShippingChoice.cSCCode），付款条件编码最长 3（PayCondition.cPayCode）。
                 ArcKindRwMore.ShippingKind(Ro(ArcKindRwMore.Shipping, "ShippingChoice", "cSCCode", "cSCName", "pubufts", 2)),

@@ -30,8 +30,6 @@ namespace U8Co
             + " CONVERT(varchar(20), BINARY_CHECKSUM(" + FpCols + ")) AS fp FROM fa_Cards";
         const string ByCard = " WHERE sCardNum=? ORDER BY sCardID";
         const string EditLockSql = "SELECT COUNT(*) FROM fa_Control WHERE sID=?";
-        const string PersonSql = "SELECT TOP 1 cPsn_Num AS c FROM HR_HI_Person WHERE cPsn_Num=?";
-        const string PersonNameSql = "SELECT TOP 1 cPsn_Num AS c FROM HR_HI_Person WHERE cPsn_Name=?";
         const string VendorSql = "SELECT TOP 1 cVenCode AS c FROM Vendor WHERE cVenCode=?";
 
         internal static ApiResult Apply(WorkContext ctx, ArcReq req, FaEditPlan plan)
@@ -81,7 +79,7 @@ namespace U8Co
                 }
             }
             bool closed;
-            FaPeriod period = FaPeriod.Current(ctx, out closed);
+            FaPeriod period = FaPeriod.Current(ctx, true, out closed);
             if (closed)
             {
                 throw new BridgeException(409, "period_closed", "固定资产 " + period.Label() + "已结账");
@@ -142,18 +140,12 @@ namespace U8Co
             }
         }
 
-        // 保管人不为空时必须是人员档案里的人员编码或姓名（U8 卡片按编码或姓名查人员）。
         static void CheckKeeper(object conn, FaEditPlan plan)
         {
             string keeper;
-            if (!plan.Want.TryGetValue("keeper", out keeper) || keeper.Length == 0)
+            if (plan.Want.TryGetValue("keeper", out keeper))
             {
-                return;
-            }
-            if (Rows.Scalar(conn, PersonSql, new object[] { keeper }) == null
-                && Rows.Scalar(conn, PersonNameSql, new object[] { keeper }) == null)
-            {
-                throw ArcReq.Bad("保管人 " + keeper + " 不在人员档案里（填人员编码或姓名）", "fields.keeper");
+                FaCardSql.CheckKeeper(conn, keeper);
             }
         }
 

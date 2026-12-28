@@ -38,8 +38,10 @@ namespace U8Co
             Many(MoGenU8.DbConn, U8Resolve.SubDirs),
             // 通用报表（UapEngine.Load）：u8Home\UAP。
             Asm("UFIDA.U8.UAP.Services.ReportFilterService", "UAP"),
-            // 生产订单修改（MoOrderU8）：合并子件数据集的 DataObjectReBuilder。
+            // 生产订单新增、修改、审核、弃审、删除（MoOrderU8、MoOrderBe）。
             Many(MoOrderU8.Common, U8Resolve.SubDirs),
+            Many(MoOrderU8.DoSchema, U8Resolve.SubDirs),
+            Many(MoOrderU8.GSetup, U8Resolve.SubDirs),
             Many(MoOrderBe.Be, U8Resolve.SubDirs),
             // 物料清单的修改、替代 BOM 的新增（BomU8、BomBe）。
             Many(BomBe.Be, U8Resolve.SubDirs),
@@ -52,7 +54,7 @@ namespace U8Co
             Asm("UFIDA.U8.GL.Dto", "LZW"),
             Asm("UFIDA.U8.HttpPool.SrvCommon", "LServer"),
             Asm("UFIDA.U8.HttpSrvFramework", @"U8Framework\HttpSrv"),
-            // 生产制造服务（U8MPool）执行生产订单、物料清单 API 的程序集；API、BE 见上面的登记。
+            // 生产订单、物料清单业务函数的实现程序集；BE 见上面的登记。
             Asm("SI_UFSoft.U8.U8M.BF", MPoolDir),
             Asm("UFSoft.U8.U8M.BF", MPoolDir),
             Asm("UFSoft.U8.MO.BF", MPoolDir),
@@ -64,22 +66,22 @@ namespace U8Co
         };
 
         // 桥经进程外调用依赖的 U8 服务程序（u8Home 下），与 Declared 一起进 assemblies 一节。
-        internal static readonly CompatAsm[] Programs = new CompatAsm[] { Program("U8FAGHttpPool"), Program("U8MPool") };
+        internal static readonly CompatAsm[] Programs = new CompatAsm[] { Program("U8FAGHttpPool") };
 
         // EAI\XML 下除档案 RsXml（RsFiles）外桥依赖的文件：分发表与目录、各根标签的导入样式表、非档案根标签的字段表。
         internal static readonly string[] EaiFiles = new string[]
         {
             @"Operation\Dir.xml", @"Operation\Distribute.xml", @"Operation\ImOperation.xml",
-            @"StyleSheet\balancetype.xsl", @"StyleSheet\capitalasserts.xsl", @"StyleSheet\cusinvcontrapose.xsl",
+            @"StyleSheet\balancetype.xsl", @"StyleSheet\cusinvcontrapose.xsl",
             @"StyleSheet\Customer.xsl", @"StyleSheet\CustomerClass.xsl", @"StyleSheet\CustomerLinker.xsl",
-            @"StyleSheet\department.xsl", @"StyleSheet\DistrictClass.xsl", @"StyleSheet\EQData.xsl",
+            @"StyleSheet\department.xsl", @"StyleSheet\DistrictClass.xsl",
             @"StyleSheet\Inventory.xsl", @"StyleSheet\InventoryClass.xsl", @"StyleSheet\PayCondition.xsl",
             @"StyleSheet\Position.xsl",
-            @"StyleSheet\ReceiveSendType.xsl", @"StyleSheet\storeqc.xsl", @"StyleSheet\Unit.xsl",
+            @"StyleSheet\ReceiveSendType.xsl", @"StyleSheet\Unit.xsl",
             @"StyleSheet\UnitGroup.xsl", @"StyleSheet\V_AA_Hr_Hi_Person.xsl", @"StyleSheet\venandinv.xsl",
-            @"StyleSheet\vendor.xsl", @"StyleSheet\VendorClass.xsl", @"StyleSheet\vendorcontact.xsl",
-            @"StyleSheet\voucher.xsl", @"StyleSheet\Warehouse.xsl",
-            @"RsXml\CapitalVouchersXmlRs.xml", @"RsXml\StoreQcXmlRs.xml", @"RsXml\VoucherXmlRs.xml"
+            @"StyleSheet\vendor.xsl", @"StyleSheet\VendorClass.xsl",
+            @"StyleSheet\Warehouse.xsl",
+            @"RsXml\CapitalVouchersXmlRs.xml"
         };
 
         static CompatAsm Asm(string name, string dir)

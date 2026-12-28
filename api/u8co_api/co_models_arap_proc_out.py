@@ -136,7 +136,7 @@ class CoArapProcVoucherOut(BaseModel):
     cancel_nos: list[str] | None = Field(None, description="本凭证覆盖的处理号")
     rows: Scalar = Field(None, description="回写的往来明细行数（两张表合计）")
     pz_id: Scalar = Field(None, description="外部业务号（往来明细 cPZid = 凭证 coutno_id），取消制单要用")
-    making_system: Scalar = Field(None, description="导入凭证时用的制单系统")
+    making_system: Scalar = Field(None, description="保存凭证时的制单系统（AR 或 AP，同 flag）")
     voucher: ProcVoucherKeyOut | None = Field(None, description="生成的凭证")
     lines: list[ProcVoucherLineOut] | None = Field(None, description="凭证分录（回读）")
 

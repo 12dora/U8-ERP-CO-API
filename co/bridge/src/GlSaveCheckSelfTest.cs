@@ -20,7 +20,10 @@ namespace U8Co
             CheckMatrix();
             CheckUpdateMatrix();
             CheckIdNo();
+            CheckByOutNoKnown();
             CheckBudget();
+            CheckPreSendAndSafe();
+            CheckLockOwned();
         }
 
         static GlSaveAsk Ask(GlCarry carry)
@@ -260,13 +263,99 @@ namespace U8Co
             Expect("limit big", GlSaveSvc.Limit(big) == 1503);
         }
 
-        // 发送前剩余时间不足 SaveSeconds 不发送（复制多份时第 n 份未发送，GlCopy.Partial 列出已生成的）。
+        // 发送前凭证号已知（Known=true）而按外部业务号找到的凭证号不同：不接受（Sent=1、Ours=false，不改写 key.No），Verdict 504 指出外部业务号与实际找到的号。
+        static void CheckByOutNoKnown()
+        {
+            GlSaveAsk known = Ask(null);
+            known.Key.No = 7;
+            known.Known = true;
+            known.OutNo = "GL0000000000007";
+            List<Dictionary<string, object>> rows = Two("2026-11-29 10:00:01.000");
+            rows[0]["ino_id"] = 8;
+            rows[1]["ino_id"] = 8;
+            GlSaveFacts f = GlSaveSvc.FactsByOutNo(known, 0, St(), rows);
+            Expect("byoutno known mismatch", All(f.Sent == 1, !f.Ours, known.Key.No == 7, f.FoundNo == 8, f.OutNo == "GL0000000000007"));
+            BridgeException mismatch = GlSaveCheck.Verdict(known.Key, Reply(0, ""), f, false);
+            Expect("byoutno known 504", All(mismatch != null, mismatch.Status == 504, mismatch.Code == "outcome_unknown",
+                mismatch.Message.StartsWith("凭证已保存（2026年11期 转-8）", StringComparison.Ordinal),
+                mismatch.Message.Contains("GL0000000000007"), mismatch.Message.Contains("转-7")));
+            GlSaveAsk auto = Ask(null);
+            auto.Key.No = 0;
+            auto.Known = false;
+            GlSaveFacts ok = GlSaveSvc.FactsByOutNo(auto, 0, St(), rows);
+            Expect("byoutno auto accept", All(ok.Sent == 1, ok.Ours, ok.OursCode, auto.Key.No == 8));
+        }
+
+        // 发送前剩余时间不足 SaveSeconds 不发送；GlSaveSvc 文案路由中性（不含复制提示）。
         static void CheckBudget()
         {
             long now = DateTime.UtcNow.Ticks;
             Expect("budget none", PeriodGlRun.Enough(0, now, GlSaveSvc.SaveSeconds));
             Expect("budget ok", PeriodGlRun.Enough(now + 30 * TimeSpan.TicksPerSecond, now, GlSaveSvc.SaveSeconds));
             Expect("budget short", !PeriodGlRun.Enough(now + 10 * TimeSpan.TicksPerSecond, now, GlSaveSvc.SaveSeconds));
+            Expect("budget neutral", !GlSaveSvc.TimeShort.Contains("复制"));
+            WorkContext ctx = new WorkContext { Item = new WorkItem { DeadlineUtcTicks = now + 10 * TimeSpan.TicksPerSecond } };
+            bool refused = false;
+            try
+            {
+                GlSaveSvc.RequireTime(ctx);
+            }
+            catch (BridgeException ex)
+            {
+                refused = ex.Status == 409 && ex.Code == "state_mismatch" && ex.Message == GlSaveSvc.TimeShort;
+            }
+            Expect("budget require", refused);
+        }
+
+        // 发送前意外异常（含读取登录凭据）转 502 u8_service_error「…，未保存」；发送中意外异常转 Sent=true 交由回读定性。
+        static void CheckPreSendAndSafe()
+        {
+            BridgeException pre = GlSaveSvc.PreSendError(null, "取号", new InvalidOperationException("COM timeout"));
+            Expect("presend 502", All(pre.Status == 502, pre.Code == "u8_service_error",
+                pre.Message.EndsWith("，未保存", StringComparison.Ordinal), !pre.Message.Contains("COM timeout")));
+            CheckReadToken();
+            GlFxReply failed = GlSaveSvc.SendSafe(delegate { throw new InvalidOperationException("stream broken"); });
+            Expect("sendsafe sent", All(failed.Sent, failed.Status == 0, failed.Error == "stream broken"));
+        }
+
+        static void CheckReadToken()
+        {
+            Expect("readtoken ok", GlSaveSvc.ReadToken(null, delegate { return "TKN"; }) == "TKN");
+            BridgeException com = Catch(delegate { GlSaveSvc.ReadToken(null, delegate { throw new InvalidOperationException("SignedToken secret"); }); });
+            Expect("readtoken com 502", All(com != null, com.Status == 502, com.Code == "u8_service_error",
+                com.Message.EndsWith("，未保存", StringComparison.Ordinal)));
+            BridgeException empty = Catch(delegate { GlSaveSvc.ReadToken(null, delegate { return ""; }); });
+            Expect("readtoken check 500", All(empty != null, empty.Status == 500, empty.Code == "internal"));
+        }
+
+        static BridgeException Catch(Action run)
+        {
+            try
+            {
+                run();
+                return null;
+            }
+            catch (BridgeException ex)
+            {
+                return ex;
+            }
+        }
+
+        static bool All(params bool[] checks)
+        {
+            return Array.IndexOf(checks, false) < 0;
+        }
+
+        // 回写 / 补偿前的凭证归属核对：表头存在、每行外部业务号一致且分录号不重复才放行。
+        static void CheckLockOwned()
+        {
+            GlHead head = new GlHead { Lines = 2, UniqueEntries = 2, OutNo = "AR0000000000001", MinOutNo = "AR0000000000001" };
+            Expect("own ok", GlState.SameOutNo(head, "AR0000000000001"));
+            Expect("own diff", !GlState.SameOutNo(head, "AR0000000000002"));
+            Expect("own mixed outno", !GlState.SameOutNo(new GlHead { Lines = 4, UniqueEntries = 4, OutNo = "AR0000000000002", MinOutNo = "AR0000000000001" }, "AR0000000000002"));
+            Expect("own dup inid", !GlState.SameOutNo(new GlHead { Lines = 4, UniqueEntries = 2, OutNo = "AR0000000000001", MinOutNo = "AR0000000000001" }, "AR0000000000001"));
+            Expect("own empty", !GlState.SameOutNo(head, "") && !GlState.SameOutNo(null, "AR0000000000001")
+                && !GlState.SameOutNo(new GlHead { Lines = 0, UniqueEntries = 0, OutNo = "AR0000000000001", MinOutNo = "AR0000000000001" }, "AR0000000000001"));
         }
 
         static GlKey Key()

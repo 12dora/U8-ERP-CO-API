@@ -5,20 +5,34 @@ using System.Text;
 
 namespace U8Co
 {
-    // 供应商联系人的修改、删除（受控 SQL；U8 的分发器回「供应商联系人不支持修改和删除导入」）。一个事务：UPDLOCK, HOLDLOCK
-    // 读联系人行、过闸门、写、事务内再读一遍核对、提交，再在新连接上回读核对，不符 504。
-    // 修改只写调用方给的标签（列名来自固定标签表 ArcPartnerContactMap.VendorPairs）：性别、婚姻状况按 U8 基础编码换成编号
-    // （Crm_BaseCode_Base.ID，同客户联系人）；生日按日期写；空串写成 NULL；变更人、变更日期按本操作员、当前时间补上。
+    internal sealed class VenContactNew
+    {
+        public string Vendor;
+        public string Code;
+        public string Oid;
+        public string Creator;
+    }
+
+    // 供应商联系人的新增、修改、删除（受控 SQL；U8 客户端组件独立建连，不加入桥的事务）。一个事务：UPDLOCK, HOLDLOCK
+    // 读联系人行（新增时锁同供应商编码段取最大流水加 1）、过闸门、写、事务内再读一遍核对、提交，再在新连接上回读核对，不符 504。
+    // 新增、修改只写调用方给的标签（列名来自固定标签表 ArcPartnerContactMap.VendorPairs）：性别、婚姻状况按 U8 基础编码换成编号
+    // （Crm_BaseCode_Base.ID，同客户联系人）；生日按日期写；空串写成 NULL；新增补 OID、cContactCode、cVenCode、bMajor（缺省 0）、
+    // cCreator、dCreateDate，不改供应商档案的主要联系人（Vendor.cVenContactCode）；修改补 cRevisor、dModifyDate。
     // 主要联系人：设为主要时不能已有其他主要联系人；供应商档案上登记的主要联系人（Vendor.cVenContactCode，存联系人 OID）不能取消主要。
     // 删除照客户联系人的规则：被供应商档案（及对照）的主要联系人、采购和委外单据、进项发票登记、资格审批或合同引用的不能删除。
     internal static class ArcVenContactSql
     {
         const string LockSql = "SELECT OID, CONVERT(varchar(4), CONVERT(int, bMajor)) AS m FROM Ven_Contact WITH (UPDLOCK, HOLDLOCK)"
             + " WHERE cVenCode=? AND cContactCode=?";
+        const string MaxSeqSql = "SELECT MAX(RIGHT(cContactCode, 8)) AS m FROM Ven_Contact WITH (UPDLOCK, HOLDLOCK)"
+            + " WHERE cVenCode=? AND LEFT(cContactCode, LEN(?))=? AND LEN(cContactCode)=LEN(?)+8"
+            + " AND RIGHT(cContactCode, 8) LIKE '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'";
         const string IdSql = "SELECT TOP 1 b.ID AS i FROM Crm_BaseCode_Base b JOIN Crm_BaseCode_Lang l ON l.BaseCodeOID=b.OID"
             + " AND l.LocaleID='zh-CN' WHERE b.cType=? AND l.cName=? ORDER BY b.ID";
         const string DelSql = "DELETE FROM Ven_Contact WHERE cVenCode=? AND cContactCode=?";
         const int RevisorMax = 20;
+        const int CodeMax = 30;
+        const int MaxSeq = 99999999;
         const string VendorMainSql = "SELECT TOP 1 1 AS x FROM Vendor v JOIN Ven_Contact k ON CONVERT(nvarchar(80), v.cVenContactCode)=k.OID"
             + " WHERE k.cVenCode=? AND k.cContactCode=?";
         // 每条两个参数（供应商编码, 联系人编码），查到就 409。供应商档案（及对照）上的主要联系人是 uniqueidentifier，存的是
@@ -40,7 +54,6 @@ namespace U8Co
         public static ApiResult Write(WorkContext ctx, ArcReq req, string[] parts)
         {
             object conn = ctx.Conn;
-            object[] key = new object[] { parts[0], parts[1] };
             Dictionary<string, string> coded = null;
             bool open = false;
             try
@@ -48,21 +61,7 @@ namespace U8Co
                 CoTrans.Begin(conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(conn);
-                Dictionary<string, object> row = Rows.One(conn, LockSql, key);
-                if (row == null)
-                {
-                    throw Reasons.ArchiveNotFound();
-                }
-                if (req.Op == "delete")
-                {
-                    Delete(conn, key);
-                }
-                else
-                {
-                    MainGate(conn, req, parts, row);
-                    coded = Coded(conn, req);
-                    Update(ctx, req, key, coded);
-                }
+                coded = RunOp(ctx, req, parts);
                 ArcDryRun.Set(req.Kind.Name, req.Code, req.Op, ArcDryRun.Row(conn, req.Kind, req.Code));
                 ctx.Item.TranAfter = CoTrans.Count(conn);
                 CoTrans.Commit(conn);
@@ -75,6 +74,108 @@ namespace U8Co
             }
             CoRows.Note(ctx.Item, "Ven_Contact " + req.Op + " " + req.Code);
             return Readback(ctx, req, coded);
+        }
+
+        static Dictionary<string, string> RunOp(WorkContext ctx, ArcReq req, string[] parts)
+        {
+            if (req.Op == "create")
+            {
+                Dictionary<string, string> coded = Coded(ctx.Conn, req);
+                Create(ctx, req, parts[0], coded);
+                return coded;
+            }
+            object[] key = new object[] { parts[0], parts[1] };
+            Dictionary<string, object> row = Rows.One(ctx.Conn, LockSql, key);
+            if (row == null)
+            {
+                throw Reasons.ArchiveNotFound();
+            }
+            if (req.Op == "delete")
+            {
+                Delete(ctx.Conn, key);
+                return null;
+            }
+            MainGate(ctx.Conn, req, parts, row);
+            Dictionary<string, string> map = Coded(ctx.Conn, req);
+            Update(ctx, req, key, map);
+            return map;
+        }
+
+        static void Create(WorkContext ctx, ArcReq req, string vendor, Dictionary<string, string> coded)
+        {
+            object conn = ctx.Conn;
+            ArcPartnerRun.Partner(conn, PartnerSide.Vendor, vendor);
+            if (req.Fields.Get(ArcPartnerContactMap.Major) == "1")
+            {
+                ArcVenContact.OtherMain(conn, vendor, "");
+            }
+            string maxSeq = Rows.Scalar(conn, MaxSeqSql, new object[] { vendor, vendor, vendor, vendor });
+            VenContactNew info = new VenContactNew();
+            info.Vendor = vendor;
+            info.Code = NextCode(vendor, maxSeq);
+            info.Oid = NewOid();
+            info.Creator = ctx.OperatorName;
+            List<object> args = new List<object>();
+            GlSql.Exec(conn, BuildInsert(req, info, coded, args), args.ToArray());
+            req.Code = vendor + ":" + info.Code;
+            Dictionary<string, string> after = ArcRead.Row(conn, req.Kind, req.Code);
+            if (after == null || !CallerMatches(req, after, coded))
+            {
+                throw new BridgeException(500, "internal", "供应商联系人新增后核对不一致，已回滚");
+            }
+        }
+
+        // 供应商编码 + 8 位零填充流水号（最大已有流水加 1，从 00000001 起）。
+        internal static string NextCode(string vendor, string maxSuffix)
+        {
+            int seq = 0;
+            if (!string.IsNullOrEmpty(maxSuffix))
+            {
+                int.TryParse(maxSuffix.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out seq);
+            }
+            if (seq >= MaxSeq)
+            {
+                throw ArcGuard.State("供应商 " + vendor + " 的联系人流水号已达上限");
+            }
+            string code = vendor + (seq + 1).ToString("00000000", CultureInfo.InvariantCulture);
+            if (code.Length > CodeMax)
+            {
+                throw ArcGuard.State("生成的供应商联系人编码超过 30 个字符，请在 U8 客户端处理");
+            }
+            return code;
+        }
+
+        // 36 位大写无花括号 GUID（与 U8 表里 OID / CONVERT(nvarchar(80), uniqueidentifier) 一致）。
+        internal static string NewOid()
+        {
+            return Guid.NewGuid().ToString("D").ToUpperInvariant();
+        }
+
+        // INSERT INTO Ven_Contact (OID, cContactCode, cVenCode, cCreator, dCreateDate[, bMajor], <调用方列>) VALUES (…)
+        internal static string BuildInsert(ArcReq req, VenContactNew info, Dictionary<string, string> coded, List<object> args)
+        {
+            StringBuilder cols = new StringBuilder("OID, cContactCode, cVenCode, cCreator, dCreateDate");
+            StringBuilder vals = new StringBuilder("?, ?, ?, ?, GETDATE()");
+            string creator = (info.Creator ?? "").Trim();
+            args.Add(info.Oid);
+            args.Add(info.Code);
+            args.Add(info.Vendor);
+            args.Add(creator.Length > RevisorMax ? creator.Substring(0, RevisorMax) : creator);
+            if (!req.Fields.Has(ArcPartnerContactMap.Major))
+            {
+                cols.Append(", bMajor");
+                vals.Append(", ?");
+                args.Add(0);
+            }
+            IList<string> tags = req.Fields.Tags;
+            for (int i = 0; i < tags.Count; i++)
+            {
+                string col = req.Map.Column(tags[i]);
+                cols.Append(", ").Append(col);
+                vals.Append(tags[i] == ArcPartnerContactMap.Birthday ? ", CONVERT(datetime, CONVERT(date, ?, 23))" : ", ?");
+                args.Add(Value(req, tags[i], col, coded));
+            }
+            return "INSERT INTO Ven_Contact (" + cols.ToString() + ") VALUES (" + vals.ToString() + ")";
         }
 
         // 设为主要：不能已有其他主要联系人；取消主要：不能是供应商档案上登记的主要联系人。

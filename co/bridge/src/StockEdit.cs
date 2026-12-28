@@ -321,7 +321,7 @@ namespace U8Co
         {
             KeepOnly(row, run.Eight);
             CopyTv(run, row);
-            StockDom.SetCell(run.Dom, row, "bcosting", "1", run.Schema);
+            StockDom.SetCell(run.Dom, row, "bcosting", StockOpening.CostingFlag(run.Kind), run.Schema);
             StockDom.SetCell(run.Dom, row, "irowno", run.Next.ToString(CultureInfo.InvariantCulture), run.Schema);
             StockDom.SetCell(run.Dom, row, "editprop", "A", run.Schema);
         }

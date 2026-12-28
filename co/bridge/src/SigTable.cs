@@ -38,22 +38,12 @@ namespace U8Co
         const string SaleVerify = "/u8co/v1/sale-orders/verify,/u8co/v1/dispatches/verify," + V + "verify";
         const string SaleEdit = V + "create," + V + "update," + V + "generate," + V + "change";
         const string StNumber = V + "create," + V + "generate";
-        // 经 U8PzInsert.clsPZInsert 保存凭证的总账路由：红字冲销、自定义转账（GlTransfer）。新增、修改、复制缺省经 U8 应用服务
-        // （HTTP voucher/SaveVoucher，不是 COM，不在本表），glSaveViaService=false 时才走它；期间损益结转、汇兑损益结转一直经 U8 应用服务。
-        const string GlWriteEai = "/u8co/v1/gl/vouchers/reverse,/u8co/v1/gl/transfer/custom";
-        const string GlSaveEai = "/u8co/v1/gl/vouchers/create,/u8co/v1/gl/vouchers/update,/u8co/v1/gl/vouchers/copy,";
-
-        static string GlWrite()
-        {
-            return GlSaveConfig.ViaService ? GlWriteEai : GlSaveEai + GlWriteEai;
-        }
         const string ArcWrite = "/u8co/v1/archives/create,/u8co/v1/archives/update,/u8co/v1/archives/delete";
         const string WfAll = "/u8co/v1/workflow/submit,/u8co/v1/workflow/withdraw,/u8co/v1/workflow/approve,"
             + "/u8co/v1/workflow/disagree,/u8co/v1/workflow/return,/u8co/v1/workflow/abandon,/u8co/v1/workflow/resubmit";
         const string WfAudit = "/u8co/v1/workflow/approve,/u8co/v1/workflow/disagree,/u8co/v1/workflow/return";
         const string WfTxn = "/u8co/v1/workflow/submit,/u8co/v1/workflow/withdraw";
         const string Proxy = "UFIDA.U8.Audit.ServiceProxy.AuditServiceProxy";
-        const string Broker = "UFIDA.U8.U8APIFramework.U8ApiComBroker";
         const string SaCo = "VoucherCO_Sa.ClsVoucherCO_SA";
         const string SaSys = "USSAServer.clsSystem";
         const string PuCo = "VoucherCO_PU.clsVoucherCO_PU";
@@ -73,8 +63,7 @@ namespace U8Co
             all.AddRange(Arap());
             all.AddRange(Writes());
             all.AddRange(Flow());
-            all.AddRange(ProductionOrder());
-            all.AddRange(BomApi());
+            // 生产订单、物料清单走 .NET 组件（MoOrderU8、BomU8），不是 COM，不在表里。
             // 质量单据新增、删除（QmCo；报检单删除前先弃审）。
             all.AddRange(Quality());
             // 不良品处理单生单、审核、弃审、删除（QmRejCo）。
@@ -85,8 +74,6 @@ namespace U8Co
             all.AddRange(ArapAuditSigs());
             // 应收 / 应付核销（ArapWriteoff）。
             all.AddRange(WriteoffSigs());
-            // 应收 / 应付制单（ArapVoucher）：凭证导入同总账新增。
-            all.AddRange(ArapVoucherSigs());
             // 通用报表（SigTableUap）：过滤对象、字段权限组件与点名的报表组件。
             all.AddRange(SigTableUap.Rows());
             // 现金流量录入（SigTableGlCashFlow）。
@@ -95,8 +82,6 @@ namespace U8Co
             all.AddRange(SigTableIa.Rows());
             // 无界面制单引擎（SigTableArapZd）。
             all.AddRange(SigTableArapZd.Rows());
-            // EAI 分发表转给的组件（SigTableEai）。
-            all.AddRange(SigTableEai.Rows());
             // 票据登记、删除（NotesReg）不再调用 NoteManageAR：NoteSave 无界面时在桥里挂起（测试账套实测），
             // 票据行由桥照 U8 写 AP_Note，收款单仍走上面的 UFAPBO clsCloseBill，没有另外的签名要核对。
             return all.ToArray();
@@ -271,13 +256,11 @@ namespace U8Co
             };
         }
 
-        // 总账写入、档案写入（读、列表、审核记账类操作只走 SQL）
+        // 档案写入（总账凭证保存经 U8 应用服务 HTTP voucher/SaveVoucher，不是 COM，不在本表）
         static SigNeed[] Writes()
         {
             return new SigNeed[]
             {
-                Need("gl-write", GlWrite(), "U8PzInsert.clsPZInsert", "Transact", "callref 2 ref=1"),
-                Need("gl-write", GlWrite(), "U8PzInsert.clsPZInsert", "ToEAICon", "set 1"),
                 Need("arc-write", ArcWrite, "U8SrvTrans.IClsCommon", "Transact", "callref 2 ref=1 tail=0"),
                 // 批次档案修改（ArcBatchWrite），与 U8 批次档案界面相同的调用。
                 Need("arc-batch-write", "/u8co/v1/archives/update", "U8SrvTrans.IClsCommon", "InitNew", "callref 1 ref=0 tail=0"),
@@ -288,13 +271,6 @@ namespace U8Co
                 Need("arc-gl-write", "/u8co/v1/archives/create", "U8PzInsert.IDsign", "Transact", "callref 2 ref=1 measured"),
                 // 客户联系人（ArcPartnerContact）：EAI 分发表里的 clsCRMEAI，照 IClsCommon 的 (xml, login)。
                 Need("arc-partner-write", ArcWrite, ArcPartnerContact.CustomerProgId, "Transact", "callref 2 ref=1 measured"),
-                // 库存期初结存新增（StockOpeningAdd）：U8 官方 EAI 分发 ProcessEx(xml, login)，login 按引用 {1}。
-                Need("stock-opening", "/u8co/v1/vouchers/create", StockOpeningEai.ProgId, StockOpeningEai.Method,
-                    "callref 2 ref=1 measured"),
-                // 汇率、供应商联系人新增（ArcExchWrite、ArcVenContact）：同一分发器，根标签 currencyrate / vendorcontact。
-                // 固定资产卡片新增与撤销（capitalasserts，ArcFaWrite）、设备台账新增（eqdata，ArcEq）也走它。
-                Need("arc-eai-dist", "/u8co/v1/archives/create,/u8co/v1/archives/delete", EaiDistribute.ProgId, EaiDistribute.Method,
-                    "callref 2 ref=1 measured"),
                 // 固定资产变动单新增（FaChange）：EAI 组件直接调用 Transact(xml, login)，login 按引用 {1}（探查实测）。
                 Need("fa-change", FaChangeReq.Path, FaChangeReq.ProgId, FaChangeReq.Method, "callref 2 ref=1 measured"),
             };
@@ -319,40 +295,7 @@ namespace U8Co
             };
         }
 
-        // 生产订单审核、新增、删除（U8 API 框架，.NET 组件，通常没有类型库，只核对注册）。
-        // 新增另用 GetExtBoEntity 取扩展实体；实体上的 NewItem / GetSubEntity / SetValue / Serialize 不是按 ProgID 创建的，不在表里。
-        // 修改走 .NET 组件（MoOrderU8），不经 U8 API 框架，不在表里。
-        static SigNeed[] ProductionOrder()
-        {
-            string mo = V + "verify," + V + "create," + V + "delete";
-            return new SigNeed[]
-            {
-                Need("mo", mo, "UFIDA.U8.U8APIFramework.U8EnvContext", "U8Login", "set 1"),
-                Need("mo", mo, Broker, "Connect", "call 2"),
-                Need("mo", V + "verify," + V + "delete", Broker, "AssignNormalValue", "call 2"),
-                Need("mo", V + "create", Broker, "GetExtBoEntity", "call 1"),
-                Need("mo", mo, Broker, "InvokeApi", "call 0"),
-                Need("mo", mo, Broker, "GetLastError", "call 0"),
-                Need("mo", mo, Broker, "Disconnect", "call 0"),
-            };
-        }
-
-        // 物料清单新增、修改、删除、审核（同一个 U8ApiComBroker，AppType BOM）。审核、弃审、删除用 AssignNormalValue 传三个参数，
-        // 新增、修改用 GetExtBoEntity 取扩展实体。
-        static SigNeed[] BomApi()
-        {
-            string all = V + "verify," + V + "create," + V + "update," + V + "delete";
-            return new SigNeed[]
-            {
-                Need("bom", all, "UFIDA.U8.U8APIFramework.U8EnvContext", "U8Login", "set 1"),
-                Need("bom", all, Broker, "Connect", "call 2"),
-                Need("bom", V + "verify," + V + "delete", Broker, "AssignNormalValue", "call 2"),
-                Need("bom", V + "create," + V + "update", Broker, "GetExtBoEntity", "call 1"),
-                Need("bom", all, Broker, "InvokeApi", "call 0"),
-                Need("bom", all, Broker, "GetLastError", "call 0"),
-                Need("bom", all, Broker, "Disconnect", "call 0"),
-            };
-        }
+        // 生产订单新增、修改、审核、弃审、删除均走 .NET 组件（MoOrderU8），不经 U8 API 框架，不在 COM 签名表里。
 
         // 质量单据（UFQMCo，登录子系统 QM）：Init(login, conn, bOutTrans) 引用 {0,1,2}；
         // VoucherOperate(DomHead, domBody, actionType, error, voucherid) 引用 {0,1,3}，voucherid 在类型库里是带缺省的可选参数，
@@ -520,19 +463,6 @@ namespace U8Co
                 Need("arap-exchange-gain", ArapExGainReq.CancelPath, "Pu_Productinf.cls_ForAPsrv", "UpdateBillForAP", "callref 2 ref=0"),
                 // 坏账发生：销售发票累计核销加本次（ArapBadOccurSql.SaleBill 经 ArapUnwriteoffBill.Write2）。
                 Need("arap-bad-debt", ArapBadReq.Path, W2b, "UpdateBillForAR", "callref 2 ref=0,1"),
-            };
-        }
-
-        // 制单的凭证保存走 U8PzInsert.clsPZInsert（同 gl-write：ToEAICon 设连接，Transact(xml, login) 引用 {1}）。
-        // 存货核算制单（IaVoucher）、凭证重做（ArapVoucherRedo，proc=edit）同样经它保存。
-        const string VoucherRoutes = Requests.ArapVoucherPath + "," + IaVoucherReq.Path + "," + Requests.ArapVoucherRedoPath;
-
-        static SigNeed[] ArapVoucherSigs()
-        {
-            return new SigNeed[]
-            {
-                Need("arap-voucher", VoucherRoutes, "U8PzInsert.clsPZInsert", "Transact", "callref 2 ref=1"),
-                Need("arap-voucher", VoucherRoutes, "U8PzInsert.clsPZInsert", "ToEAICon", "set 1"),
             };
         }
 

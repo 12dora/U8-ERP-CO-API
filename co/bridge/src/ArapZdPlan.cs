@@ -161,6 +161,7 @@ namespace U8Co
             {
                 ZdLineInfo info = output.Lines[i];
                 plan.Draft.Lines.Add(info.Line);
+                plan.Sources.Add(new string[] { info.OutBillSign, info.OutId });
                 plan.Names.Add(info.AccountName);
                 cashFlags.Add(info.CashItem);
                 if (info.Operator.Length > 0)

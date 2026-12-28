@@ -91,6 +91,12 @@ namespace U8Co
             get { return GlState.IsArapSys(OutSys); }
         }
 
+        // 由应收、应付或存货核算生成的凭证：保存时带来源表头列和逐行的编辑标志。
+        public bool FromModule
+        {
+            get { return IsArap || string.Equals(OutSys, IaVoucherSave.System, StringComparison.OrdinalIgnoreCase); }
+        }
+
         public string[] At(int entry)
         {
             string[] old;
@@ -105,10 +111,10 @@ namespace U8Co
                 && oldAcct.Equals(account ?? "", StringComparison.OrdinalIgnoreCase);
         }
 
-        // 应收 / 应付凭证的分录来源与编辑标志：同分录号且同科目沿用原行；改了科目或新增行保留单据号 / 日期，按 ArapVoucherParity 定标志。
+        // 模块凭证的分录来源与编辑标志：同分录号且同科目沿用原行；改了科目或新增行保留单据号 / 日期，按 ArapVoucherParity 定标志。
         public GlCarryLine DetailAt(int entry, string account, string cother)
         {
-            if (!IsArap)
+            if (!FromModule)
             {
                 return null;
             }
@@ -261,7 +267,7 @@ namespace U8Co
             {
                 return 0m;
             }
-            decimal raw = now.Fc != 0 ? now.Fc : amount / now.Rate;
+            decimal raw = now.HasFc || now.Fc != 0 ? now.Fc : amount / now.Rate;
             return decimal.Round(raw, 2, MidpointRounding.AwayFromZero);
         }
 

@@ -12,10 +12,9 @@ namespace U8Co
         public static ApiResult Update(WorkContext ctx, ArcReq req)
         {
             FaEditPlan plan = FaCardEditReq.Plan(req);
-            ApiResult result = ArcCustomerRow.Transact(ctx, "fa_card update " + req.Code,
-                delegate(object conn) { return FaCardEditSql.Apply(ctx, req, plan); });
-            FaCardEditSql.Confirm(ctx, req, plan);
-            return result;
+            return ArcCustomerRow.Transact(ctx, "fa_card update " + req.Code,
+                delegate(object conn) { return FaCardEditSql.Apply(ctx, req, plan); },
+                delegate { FaCardEditSql.Confirm(ctx, req, plan); });
         }
     }
 }

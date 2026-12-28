@@ -72,6 +72,7 @@ namespace U8Co
             line.DocDate = GlSql.Col(row, "docdate");
             line.Currency = GlSql.Col(row, "exch");
             line.Rate = line.Currency.Length > 0 ? GlReverseSrc.Dec(row, "rate") : 0;
+            line.HasFc = line.Currency.Length > 0;
             line.Fc = line.Rate > 0 ? GlSql.Money(row, debit ? "md_f" : "mc_f") : 0;
             line.Qty = GlReverseSrc.Dec(row, debit ? "nd" : "nc");
             line.Flows = Flows(GlSql.Col(row, "inid"), cash);

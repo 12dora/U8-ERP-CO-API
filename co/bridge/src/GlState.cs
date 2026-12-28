@@ -18,6 +18,8 @@ namespace U8Co
         public int Marks;
         public string OutSys;
         public string OutNo;
+        public string MinOutNo;
+        public int UniqueEntries;
         public string Date;
     }
 
@@ -32,7 +34,8 @@ namespace U8Co
             + " CASE WHEN MIN(ISNULL(iflag,0))<>MAX(ISNULL(iflag,0)) OR MIN(ISNULL(ccheck,''))<>MAX(ISNULL(ccheck,''))"
             + " OR MIN(ISNULL(ccashier,''))<>MAX(ISNULL(ccashier,'')) THEN 1 ELSE 0 END mixed,"
             + " MAX(ISNULL(iflagbank,0)) + MAX(ISNULL(iflagPerson,0)) marks, MAX(ISNULL(coutsysname,'')) outsys,"
-            + " MAX(ISNULL(coutno_id,'')) outno, CONVERT(varchar(10), MIN(dbill_date), 23) d FROM GL_accvouch";
+            + " MAX(ISNULL(coutno_id,'')) outno, MIN(ISNULL(coutno_id,'')) min_outno,"
+            + " COUNT(DISTINCT inid) uniq_inid, CONVERT(varchar(10), MIN(dbill_date), 23) d FROM GL_accvouch";
 
         public static GlHead Read(object conn, GlKey key, bool lockRows)
         {
@@ -54,6 +57,8 @@ namespace U8Co
             head.Marks = GlSql.Int(row, "marks");
             head.OutSys = GlSql.Col(row, "outsys");
             head.OutNo = GlSql.Col(row, "outno");
+            head.MinOutNo = GlSql.Col(row, "min_outno");
+            head.UniqueEntries = GlSql.Int(row, "uniq_inid");
             head.Date = GlSql.Col(row, "d");
             return head;
         }
@@ -66,6 +71,21 @@ namespace U8Co
                 throw new BridgeException(404, "not_found", "凭证不存在：" + key.Text());
             }
             return head;
+        }
+
+        // 核对凭证键下每行的外部业务号均是本次保存的且分录号不重复（纯函数，--selftest 直接覆盖）。
+        internal static bool SameOutNo(GlHead head, string outNo)
+        {
+            return head != null && !string.IsNullOrEmpty(outNo)
+                && head.Lines > 0 && head.UniqueEntries == head.Lines
+                && head.MinOutNo == outNo && head.OutNo == outNo;
+        }
+
+        // 带行锁（UPDLOCK, HOLDLOCK）按键读表头并核对外部业务号仍是本次的；不存在或不符返回 null。
+        public static GlHead LockOwned(object conn, GlKey key, string outNo)
+        {
+            GlHead head = Read(conn, key, true);
+            return SameOutNo(head, outNo) ? head : null;
         }
 
         public static int SignSeq(object conn, string sign)
@@ -159,10 +179,6 @@ namespace U8Co
             if (!IsArap(head))
             {
                 Manual(head);
-            }
-            if (!GlSaveConfig.ViaService)
-            {
-                throw Refuse("修改 " + head.OutSys + " 系统生成的凭证需要开启 U8 应用服务保存（glSaveViaService=true）");
             }
             string side = head.OutSys.ToUpperInvariant();
             if (WriteoffSql.Closed(conn, side, key.Year, key.Period))

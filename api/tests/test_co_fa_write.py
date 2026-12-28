@@ -87,6 +87,7 @@ _CARD_REJECTS = (
     _card(sAssetName="x"),
     _card(name=None),
     _card(original_value=0),
+    _card(original_value=0.004),
     _card(original_value="1e13"),
     _card(original_value=True),
     _card(start_date="2026/08/15"),

@@ -204,7 +204,7 @@ namespace U8Co
         // 生产订单新增：MoCreateReq 的表头、表体名单（修改另见 MoUpdateMeta）；物料清单新增：BomReq 的名单。
         static Func<string, bool>[] MfgRule(VoucherKind k)
         {
-            // 形态转换单、调拨申请单、盘点单（StockMiscDom）和期初结存（StockOpening，名单为 EAI storeqc 有标签的字段，StockOpeningEai）也在这里接上，免得 Rule 的分支再加。
+            // 形态转换单、调拨申请单、盘点单（StockMiscDom）和期初结存（StockOpening，名单为 EAI storeqc 有标签的字段，StockOpeningEntries）也在这里接上，免得 Rule 的分支再加。
             if (StockMisc.Handles(k) || StockOpening.Handles(k) || PositionAdjust.Handles(k))
             {
                 return Pair(

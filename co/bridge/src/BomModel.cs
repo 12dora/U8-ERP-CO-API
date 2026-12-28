@@ -230,4 +230,12 @@ namespace U8Co
             return Head.TryGetValue(key, out value) ? value as string : null;
         }
     }
+
+    // 物料清单定位信息（预演、审核、弃审、删除共用）：母件物料、清单类型、版本号（标准）或替代标识（替代）。
+    internal sealed class BomKey
+    {
+        public int PartId;
+        public int Type;
+        public string Code;
+    }
 }

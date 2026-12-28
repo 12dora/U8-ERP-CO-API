@@ -168,11 +168,11 @@ def test_a_malformed_preview_is_bad_response() -> None:
 
 def test_validate_mode_preview_without_docs() -> None:
     reply = {"ok": True, "dry_run": True, "mode": "validate", "route": "gl/vouchers/create", "warnings": ["validate_only"]}
-    fake = DryBridge(reply={**reply, "detail": {"stopped_before": "U8PzInsert"}})
+    fake = DryBridge(reply={**reply, "detail": {"stopped_before": "U8FAGHttpPool voucher/SaveVoucher"}})
     path, body = next(item for item in _DRY_WRITES if item[0] == "/v1/co/gl/vouchers/create")
     ok = _client(fake).post(path, json={**body, "dry_run": True})
     assert ok.status_code == 200, ok.text
-    assert ok.json() == {**reply, "detail": {"stopped_before": "U8PzInsert"}}
+    assert ok.json() == {**reply, "detail": {"stopped_before": "U8FAGHttpPool voucher/SaveVoucher"}}
 
 
 def test_fields_and_compact_apply_to_preview_docs() -> None:

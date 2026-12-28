@@ -15,7 +15,7 @@ EQUIPMENT = "equipment"
 FA_CARD_NO_UPDATE = (
     "固定资产卡片不能直接修改：原值、使用状况等的变化请做变动单（fa/changes/create）"
 )
-EQ_NO_UPDATE = "设备台账的 U8 官方导入（EAI eqdata）只支持新增，修改请在 U8 客户端处理"
+EQ_NO_UPDATE = "设备台账只支持新增，修改请在 U8 客户端处理"
 EQ_NO_DELETE = "档案 equipment 不支持删除，请在 U8 客户端处理"
 # 固定资产卡片的可直改字段（照 fa_Items bEdit=1，桥 FaCardEditReq），其余字段仍是变动单。
 FA_CARD_EDITABLE = {

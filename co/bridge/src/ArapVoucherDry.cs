@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 制单的预演（validate）：Prepare 的事务里拼好分录、取到外部业务号之后、提交之前，把计划的凭证交给 detail；
-    // 提交钩子随后回滚（外部业务号 Ap_CancelNo 的分配一并撤销）并结束任务，U8PzInsert.Transact 不会被调用。
+    // 提交钩子随后回滚（外部业务号 Ap_CancelNo 的分配一并撤销）并结束任务，不会调用 U8 应用服务保存凭证。
     // 合并制单时 sources 列出全部单据，每行分录另带来源单据号 bill_code。每行分录带分录号 entry、科目名称 account_name；
     // 销售发票另有 income_lines（收入分录与表体行的对应、默认科目和实际科目），带 with_arap_verify 时 arap_verify_simulated
     // 列出在本次回滚事务里模拟了应收（应付）审核的发票主键。

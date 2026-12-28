@@ -44,11 +44,11 @@ namespace U8Co
             key.Year = 2026;
             key.Period = 1;
             key.Sign = "转";
-            string xml = GlXml.Envelope(true, key, Parse(red, Line("credit", -5)), "2026-01-31", "张三", null);
-            True("gl red xml amount", xml.Contains("<natural_debit_currency>-5.00</natural_debit_currency>")
-                && xml.Contains("<natural_credit_currency>-5.00</natural_credit_currency>"));
-            True("gl red xml qty", xml.Contains("<debit_quantity>-2</debit_quantity>") && xml.Contains("<unit_price>2.5</unit_price>"));
-            True("gl red xml fc", xml.Contains("<primary_debit_amount>-2.50</primary_debit_amount>"));
+            GlSaveAsk ask = GlSaveAsk.Of(key, 1, Parse(red, Line("credit", -5)), new string[] { "2026-01-31", "op001" }, null);
+            string json = GlSaveDto.Json(ask);
+            True("gl red json amount", json.Contains("\"md\":-5") && json.Contains("\"mc\":-5"));
+            True("gl red json qty", json.Contains("\"nd_s\":-2") && json.Contains("\"iprice\":2.5"));
+            True("gl red json fc", json.Contains("\"md_f\":-2.5"));
         }
 
         static GlDraft Parse(Dictionary<string, object> first, Dictionary<string, object> second)

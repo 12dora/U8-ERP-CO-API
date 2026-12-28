@@ -109,8 +109,8 @@ namespace U8Co
             string head = done.Count > 0 ? "结转凭证已保存（" + string.Join("、", done.ToArray()) + "）"
                 : "结转凭证可能已保存（" + plan.Ask.Title() + "）";
             string remedy = done.Count == 0 || done.Count >= plan.Vouchers.Count ? ""
-                : unknown ? "。补救：先用 gl/vouchers/list 按外部业务号核对结果未知的那张；已保存时不要再结转，"
-                    + "未保存时审核、记账已保存的凭证后再调用 gl/transfer/pnl，桥仅补生成缺失的凭证"
+                : unknown ? "。补救：先用 gl/vouchers/list 列出候选凭证，再经 gl/vouchers/load 查看 voucher.out_no 核对结果未知的那张；已保存时不再结转，"
+                    + "未保存时将已保存的凭证审核、记账后再调用 gl/transfer/pnl，仅补生成缺失的凭证"
                 : "。补救：已保存的凭证带有期间损益标记（coutsign）时，审核、记账后再调用 gl/transfer/pnl，桥只补生成缺的那张；"
                     + "未标记或不需补生成时，作废并删除已保存的凭证后整体重做";
             return head + "，" + why + "；请先用 gl/vouchers/list 查询，不要重复提交" + remedy;

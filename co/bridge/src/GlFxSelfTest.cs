@@ -189,6 +189,12 @@ namespace U8Co
             Expect("not connected", GlFxHttp.NotConnected(System.Net.WebExceptionStatus.ConnectFailure)
                 && !GlFxHttp.NotConnected(System.Net.WebExceptionStatus.Timeout)
                 && !GlFxHttp.NotConnected(System.Net.WebExceptionStatus.SendFailure));
+            GlFxReply r404 = new GlFxReply { Sent = true, Status = 404, Body = "partial" };
+            GlFxHttp.FailRead(r404, new System.IO.IOException("stream broken"));
+            Expect("failread keeps 404", r404.Status == 404 && r404.Body == "" && GlSaveCheck.NotRun(r404).Status == 502);
+            GlFxReply r500 = new GlFxReply { Sent = true, Status = 500, Body = "partial" };
+            GlFxHttp.FailRead(r500, new System.IO.IOException("stream broken"));
+            Expect("failread clears 500", r500.Status == 0 && r500.Body == "" && GlSaveCheck.NotRun(r500) == null);
         }
 
         // userToken 的控制字符（含折行 CRLF + 空格）在发送前拒绝；回应正文先去掉 token 再截断。

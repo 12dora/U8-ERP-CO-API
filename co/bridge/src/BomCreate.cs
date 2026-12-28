@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 物料清单新增（vouchers/create，type=bom）：U8API BomAdd，登录子系统 BO；替代 BOM 走 BomU8。新清单状态按
+    // 物料清单新增（vouchers/create，type=bom）：标准和替代 BOM 均走 BomU8（BOMExecutor），登录子系统 BO。新清单状态按
     // mom_parameter.BomDefaultStatus（如 1 未审核）。调用前查完母件、子件、仓库、版本号和生效日期。
     // 新 BomId 不写回表头（实测），调用后在新连接上按（母件 PartId、类型、版本号或替代标识）找：
     // U8 返回成功时认创建时间不早于调用前数据库时间的那一行，并核对行号、子件、用量分子、选配、互斥；
@@ -23,7 +23,7 @@ namespace U8Co
             Prepare(ctx.Conn, ask, today);
             MoDelete.CheckRows(perm, rule, BomRoutes.ParentRows(ask.InvCode));
             ask.Since = BomSql.Now(ctx.Conn);
-            Exception lost = BomCom.Save(ctx, ask, false);
+            Exception lost = BomU8.Save(ctx, ask, false);
             int id = Recover(ctx, ask, user, lost);
             return BomOut.Saved(ctx, kind, id, "新增", ask);
         }
@@ -129,16 +129,12 @@ namespace U8Co
                 && got.Optional == want.Optional && got.Mutex == want.Mutex;
         }
 
-        // lost 为空说明 InvokeApi 返回了成功（只是回读不到或认不了新版本）。
+        // lost 为空说明保存返回了成功（只是回读不到或认不了新版本）。
         static BridgeException Unknown(Exception lost)
         {
             if (lost == null)
             {
                 return new BridgeException(504, "outcome_unknown", "U8 已返回成功但未能回读新物料清单，结果未知");
-            }
-            if (MoApi.IsIpc(lost.Message))
-            {
-                return new BridgeException(503, "u8_unavailable", "U8 生产制造服务未运行");
             }
             string text = MoApi.FirstLine(lost.Message);
             return new BridgeException(504, "outcome_unknown",

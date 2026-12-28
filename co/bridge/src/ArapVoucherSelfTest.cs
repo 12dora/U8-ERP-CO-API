@@ -17,6 +17,7 @@ namespace U8Co
             CheckDrop();
             CheckLines();
             CheckFixedNo();
+            ArapVoucherSaveSelfTest.Run();
         }
 
         static void CheckParse()
@@ -75,6 +76,12 @@ namespace U8Co
             r1["md_f"] = "100.00";
             r2["cur"] = "美元";
             Expect("av fc stray", ArapVoucherBack.FcMismatch(plan, rows, null) != null);
+            r2["cur"] = "";
+            fx.Fc = 0m;
+            fx.HasFc = true;
+            Expect("av fc zero reject calc", ArapVoucherBack.FcMismatch(plan, rows, null) != null);
+            r1["md_f"] = "0.00";
+            Expect("av fc zero ok", ArapVoucherBack.FcMismatch(plan, rows, null) == null);
         }
 
         static void CheckKeys(Dictionary<string, object> body)
@@ -335,7 +342,7 @@ namespace U8Co
             Expect("av merge one bill", same.Count == 2 && same[0].Line.Debit == 120m && same[1].Aids.Count == 2);
         }
 
-        // 指定凭证号 no：解析、GlFxCheck.NumberRefusal 闸门（自动编号、已存在、> max+1、空号 / max+1 通过）及 GlXml 报文形态。
+        // 指定凭证号 no：解析与 GlFxCheck.NumberRefusal / GlCheck 序时闸门（自动编号、已存在、> max+1、空号 / max+1 通过）。
         static void CheckFixedNo()
         {
             VoucherAsk plain = ArapVoucherReq.Parse(Body(",\"id\":5}"));
@@ -357,63 +364,10 @@ namespace U8Co
             Expect("av no order before", GlCheck.OrderRefusal("转", "2026-12-09", "2026-12-10", "2026-12-12").Contains("前一张"));
             Expect("av no order after", GlCheck.OrderRefusal("转", "2026-12-13", "2026-12-10", "2026-12-12").Contains("后一张"));
             Expect("av no order ok", GlCheck.OrderRefusal("转", "2026-12-12", "2026-12-10", "2026-12-12") == null);
+            Expect("av date future", GlCheck.FutureRefusal("2026-12-13", "2026-12-12").Contains("不能晚于服务器当天日期 2026-12-12"));
+            Expect("av date today", GlCheck.FutureRefusal("2026-12-12", "2026-12-12") == null && GlCheck.FutureRefusal("2026-12-12", null) == null);
             Expect("av no latest bad", GlCheck.LatestRefusal("转", "2026-12-11", "2026-12-12").Contains("已制单的最新日期"));
             Expect("av no latest ok", GlCheck.LatestRefusal("转", "2026-12-12", "2026-12-12") == null);
-            CheckFixedNoGuards();
-            CheckFixedNoXml();
-        }
-
-        static void CheckFixedNoGuards()
-        {
-            string pz = "AR0000000000001";
-            GlHead own = GlHeadOf(pz, "2026-12-12", "op001");
-            Expect("av drop own", ArapVoucherSave.CanDropMisplaced(own, "AR", pz, "2026-12-12", "op001"));
-            Expect("av drop gl", !ArapVoucherSave.CanDropMisplaced(own, "GL", pz, "2026-12-12", "op001"));
-            Expect("av drop other outno", !ArapVoucherSave.CanDropMisplaced(GlHeadOf("AR0000000000002", "2026-12-12", "op001"), "AR", pz, "2026-12-12", "op001"));
-            Expect("av drop empty outno", !ArapVoucherSave.CanDropMisplaced(GlHeadOf("", "2026-12-12", "op001"), "AR", pz, "2026-12-12", "op001"));
-            Expect("av drop bad date", !ArapVoucherSave.CanDropMisplaced(GlHeadOf(pz, "2026-12-11", "op001"), "AR", pz, "2026-12-12", "op001"));
-            Expect("av drop bad maker", !ArapVoucherSave.CanDropMisplaced(GlHeadOf(pz, "2026-12-12", "op002"), "AR", pz, "2026-12-12", "op001"));
-            own.Posted = true;
-            Expect("av drop posted", !ArapVoucherSave.CanDropMisplaced(own, "AR", pz, "2026-12-12", "op001"));
-            own = GlHeadOf(pz, "2026-12-12", "op001");
-            own.Checker = "op002";
-            Expect("av drop checked", !ArapVoucherSave.CanDropMisplaced(own, "AR", pz, "2026-12-12", "op001"));
-            Expect("av drop null", !ArapVoucherSave.CanDropMisplaced(null, "AR", pz, "2026-12-12", "op001"));
-            Expect("av fixed state none", ArapVoucherSave.FixedNoState(null, pz) == 0);
-            Expect("av fixed state ours", ArapVoucherSave.FixedNoState(GlHeadOf(pz, "2026-12-12", "op001"), pz) == 1);
-            Expect("av fixed state other", ArapVoucherSave.FixedNoState(GlHeadOf("GL0000000000099", "2026-12-12", "op002"), pz) == 2);
-        }
-
-        static GlHead GlHeadOf(string outNo, string date, string maker)
-        {
-            GlHead h = new GlHead();
-            h.OutNo = outNo;
-            h.Date = date;
-            h.Maker = maker;
-            h.Checker = "";
-            h.Cashier = "";
-            return h;
-        }
-
-        static void CheckFixedNoXml()
-        {
-            GlKey key = new GlKey();
-            key.Year = 2026;
-            key.Period = 12;
-            key.Sign = "转";
-            key.No = 21;
-            GlDraft draft = new GlDraft();
-            draft.Attachments = 1;
-            GlSource src = new GlSource();
-            src.MakingSystem = "AR";
-            src.OutSign = "AR";
-            src.OutNo = "AR0000000000001";
-            string autoXml = GlXml.Envelope(true, key, draft, new string[] { "2026-12-12", "op001" }, null, src);
-            Expect("av xml default", autoXml.Contains("renewproofno=\"y\"") && autoXml.Contains("<voucher_id/>"));
-            src.KeepNo = true;
-            string fixedXml = GlXml.Envelope(true, key, draft, new string[] { "2026-12-12", "op001" }, null, src);
-            Expect("av xml fixed", fixedXml.Contains("proc=\"add\"") && fixedXml.Contains("renewproofno=\"n\"")
-                && fixedXml.Contains("<voucher_id>21</voucher_id>"));
         }
 
         // 一张收款单的两行：结算行（非现金的银行科目、回写）和往来行（回写）；aid 是结算行的 Auto_ID，往来行 +1。

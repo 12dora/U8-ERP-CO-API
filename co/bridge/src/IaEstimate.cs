@@ -21,10 +21,9 @@ namespace U8Co
             IaEstimateAsk ask = IaEstimateReq.Parse(ctx.Item.Body);
             PermCheck.RequireRule(PermCheck.Of(ctx), PermRegistry.ForKey(IaEstimateReq.RuleKey));
             List<IaEstimateRow> rows = new List<IaEstimateRow>();
-            ApiResult result = ArcCustomerRow.Transact(ctx, IaEstimateReq.Title(ask),
-                delegate(object conn) { return Apply(ctx, conn, ask, rows); });
-            IaEstimateWrite.Confirm(ctx, rows);
-            return result;
+            return ArcCustomerRow.Transact(ctx, IaEstimateReq.Title(ask),
+                delegate(object conn) { return Apply(ctx, conn, ask, rows); },
+                delegate { IaEstimateWrite.Confirm(ctx, rows); });
         }
 
         static ApiResult Apply(WorkContext ctx, object conn, IaEstimateAsk ask, List<IaEstimateRow> rows)

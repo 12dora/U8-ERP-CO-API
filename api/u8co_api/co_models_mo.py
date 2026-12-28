@@ -126,7 +126,7 @@ class CoMoCreatedLine(BaseModel):
     sort_seq: int = Field(description="行号")
     inv_code: str = Field(description="存货编码")
     qty: float = Field(description="生产数量")
-    status: int = Field(description="行状态：1、2 未审核，3 已审核，4 已关闭。U8API 新增的订单是 2")
+    status: int = Field(description="行状态：1、2 未审核，3 已审核，4 已关闭。接口新增的订单是 2")
     allocates: int = Field(description="子件行数（U8 展开的或请求给出的）；0 表示没有子件")
     source_line_id: int | None = Field(
         None, description="参照销售订单生单：来源销售订单行 iSOsID。其它场合省略"

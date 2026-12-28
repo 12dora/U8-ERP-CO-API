@@ -4,10 +4,10 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 总账新增、修改、记账的预演（validate）：检查都做完之后、自提交的组件之前停下，
-    // 把桥要送给 U8 的内容放进 detail。U8 应用服务的保存（或凭证导入 U8PzInsert.Transact）、记账事务都不调用。
+    // 把桥要送给 U8 的内容放进 detail。U8 应用服务的保存、记账事务都不调用。
     internal static class GlDryRun
     {
-        // 新增、修改：停在保存之前（glSaveViaService 时是 U8 应用服务的 voucher/SaveVoucher，否则 U8PzInsert.Transact）。
+        // 新增、修改：停在 U8 应用服务 voucher/SaveVoucher 之前。
         public static void Voucher(WorkContext ctx, GlKey key, GlDraft draft, string date, string maker, string op)
         {
             if (!DryRun.Active)
@@ -35,7 +35,7 @@ namespace U8Co
         // 新增、修改预演的 stopped_before。
         internal static string SaveStop()
         {
-            return GlSaveConfig.ViaService ? "U8FAGHttpPool " + GlFxHttp.SavePath : "U8PzInsert.Transact";
+            return "U8FAGHttpPool " + GlFxHttp.SavePath;
         }
 
         // 记账：GlPostCheck 之后、年度首张凭证的期初对账（它会写 GL_merror）和记账事务之前停下。
@@ -87,7 +87,7 @@ namespace U8Co
                 {
                     row["rate"] = line.Rate;
                 }
-                if (line.Fc != 0m)
+                if (line.HasFc || line.Fc != 0m)
                 {
                     row["fc"] = line.Fc;
                 }

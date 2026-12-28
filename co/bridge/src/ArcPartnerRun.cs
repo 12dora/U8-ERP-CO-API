@@ -19,7 +19,7 @@ namespace U8Co
             return Eai(ctx, req, proc, ArcPartnerContact.CustomerProgId + ".Transact", call, check);
         }
 
-        // what：预演停下处的组件名（汇率、供应商联系人新增走 EAI 分发器 EaiDistribute.What）。
+        // what：预演停下处的组件名。
         public static ApiResult Eai(WorkContext ctx, ArcReq req, string proc, string what, PartnerCall call, PartnerCheck check)
         {
             ArcDryRun.Stop(ctx, req.Kind.Name, req.Code, req.Op, what);

@@ -22,7 +22,7 @@ namespace U8Co
     // ICurrency、IDsign 的 Transact 新增成功，diffedit / delete 回「暂不提供此项功能」，修改、删除改走受控 SQL。
     // U8PZInsert 的 EAI 组件与 U8SrvTrans.IClsCommon 一样自己提交（不包 CoTrans），调用前查完，调用后在新连接上回读。
     // 实测：按 clsPZInsert 的写法先设 ToEAICon 再 Transact，ICurrency 报 DISP_E_UNKNOWNNAME（ToEAICon 只在 clsPZInsert 上）。
-    // 这里不设 ToEAICon，只调 Transact(xml, login)，by-ref {1}，与 U8Distribute 晚绑定调用的方式相同。
+    // 这里不设 ToEAICon，只调 Transact(xml, login)，by-ref {1}。
     internal static class ArcGl
     {
         const int UnknownName = unchecked((int)0x80020006);

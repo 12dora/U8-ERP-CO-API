@@ -17,15 +17,30 @@ namespace U8Co
         public string First;
         public string Last;
 
-        const string OptSql = "SELECT cName AS n, CONVERT(nvarchar(40), cValue) AS v FROM AccInformation"
-            + " WHERE cSysID=N'FA' AND cName IN (N'iLastPeriod', N'dWritableDate')";
+        const string OptSqlPlain = "SELECT cName AS n,"
+            + " CONVERT(nvarchar(40), LTRIM(RTRIM(ISNULL(NULLIF(LTRIM(RTRIM(cValue)), N''), ISNULL(cDefault, N''))))) AS v"
+            + " FROM AccInformation WHERE cSysID=N'FA' AND cName IN (N'iLastPeriod', N'dWritableDate')";
+        const string OptSqlHeld = "SELECT cName AS n,"
+            + " CONVERT(nvarchar(40), LTRIM(RTRIM(ISNULL(NULLIF(LTRIM(RTRIM(cValue)), N''), ISNULL(cDefault, N''))))) AS v"
+            + " FROM AccInformation WITH (HOLDLOCK, ROWLOCK) WHERE cSysID=N'FA' AND cName IN (N'iLastPeriod', N'dWritableDate')";
+
+        internal static string OptionSql(bool held)
+        {
+            return held ? OptSqlHeld : OptSqlPlain;
+        }
 
         // 读选项、结账标志并判断；不通过 409 state_mismatch。
         internal static FaPeriod Require(WorkContext ctx)
         {
+            return Require(ctx, false);
+        }
+
+        // held 为真时在事务内持锁复核 AccInformation 与 GL_mend，防止并发结账。
+        internal static FaPeriod Require(WorkContext ctx, bool held)
+        {
             DateTime login = DateTime.ParseExact(ctx.Item.Date.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture);
-            Dictionary<string, string> opts = Options(ctx);
-            PeriodState closed = PeriodFlag.Read(ctx.Conn, PeriodFlag.FixedAsset, login.Year, login.Month, false);
+            Dictionary<string, string> opts = Options(ctx, held);
+            PeriodState closed = PeriodFlag.Read(ctx.Conn, PeriodFlag.FixedAsset, login.Year, login.Month, held);
             string lastPeriod = Opt(opts, "iLastPeriod");
             string writable = Opt(opts, "dWritableDate");
             string refusal = Judge(login, lastPeriod, writable, closed);
@@ -41,10 +56,10 @@ namespace U8Co
             return Of(login);
         }
 
-        static Dictionary<string, string> Options(WorkContext ctx)
+        static Dictionary<string, string> Options(WorkContext ctx, bool held)
         {
             Dictionary<string, string> opts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (Dictionary<string, object> row in Rows.Query(ctx.Conn, OptSql, new object[0], 10))
+            foreach (Dictionary<string, object> row in Rows.Query(ctx.Conn, OptionSql(held), new object[0], 10))
             {
                 opts[ArcRead.Cell(row, "n") ?? ""] = ArcRead.Cell(row, "v");
             }
@@ -55,14 +70,19 @@ namespace U8Co
         // closed 是该期间的结账标志。读不到当前期间 409 state_mismatch。
         internal static FaPeriod Current(WorkContext ctx, out bool closed)
         {
+            return Current(ctx, false, out closed);
+        }
+
+        internal static FaPeriod Current(WorkContext ctx, bool held, out bool closed)
+        {
             DateTime login = DateTime.ParseExact(ctx.Item.Date.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture);
-            Dictionary<string, string> opts = Options(ctx);
+            Dictionary<string, string> opts = Options(ctx, held);
             FaPeriod p = Resolve(login, Opt(opts, "iLastPeriod"), Opt(opts, "dWritableDate"));
             if (p == null)
             {
                 throw ArcGuard.State("账套未启用固定资产，或未能读取固定资产的当前期间");
             }
-            closed = PeriodFlag.Read(ctx.Conn, PeriodFlag.FixedAsset, p.Year, p.Period, false) == PeriodState.Closed;
+            closed = PeriodFlag.Read(ctx.Conn, PeriodFlag.FixedAsset, p.Year, p.Period, held) == PeriodState.Closed;
             return p;
         }
 

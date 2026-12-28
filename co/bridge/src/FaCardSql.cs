@@ -24,13 +24,25 @@ namespace U8Co
         public string SameAsset;
     }
 
-    // 固定资产卡片写入的查库部分（ArcFaWrite）：调用 EAI 之前的档案核对、撤销新增的闸门、调用后在新连接上的回读。
+    // 固定资产卡片写入的查库部分（ArcFaWrite）：新增前的档案核对与属性读取、撤销新增的闸门、写入后回读。
     // 表名列名都是常量，调用方的值只进 ? 参数。
     internal static class FaCardSql
     {
-        const string AssetSql = "SELECT TOP 1 sCardNum AS c FROM fa_Cards WHERE sAssetNum=?";
+        const string AssetSql = "SELECT TOP 1 sCardNum AS c FROM fa_Cards WITH (UPDLOCK, HOLDLOCK) WHERE sAssetNum=?";
         const string BaseSql = "SELECT TOP 1 cexch_name AS c FROM foreigncurrency WHERE iotherused=-1";
         const string DeptSql = "SELECT TOP 1 CONVERT(varchar(1), ISNULL(bDepEnd, 0)) AS e FROM Department WHERE cDepCode=?";
+        const string TypeAttrSql = "SELECT TOP 1 ISNULL(iLife, 0) AS life, CONVERT(decimal(28,6), ISNULL(dblBVRate, 0)) AS bvr,"
+            + " ISNULL(iDeprType, 0) AS dtype, ISNULL(sDefaultDeprSubjectByType, N'') AS subj, ISNULL(lChilds, 0) AS ch"
+            + " FROM fa_AssetTypes WHERE sNum=?";
+        const string OriginAttrSql = "SELECT TOP 1 ISNULL(sAddID, N'') AS addid, ISNULL(lChilds, 0) AS ch FROM fa_Origins WHERE sID=?";
+        const string StatusAttrSql = "SELECT TOP 1 CONVERT(int, ISNULL(bNeedDepr, 0)) AS depr, ISNULL(lChilds, 0) AS ch FROM fa_Status WHERE sID=?";
+        const string MethodAttrSql = "SELECT TOP 1 CONVERT(int, ISNULL(bNeedDepr, 0)) AS depr,"
+            + " CONVERT(int, ISNULL(bNeedWorkInfo, 0)) AS work FROM fa_Depreciations WHERE sID=?";
+        const string FaDeptSql = "SELECT TOP 1 ISNULL(sName, N'') AS name, ISNULL(sSubjectNum, N'') AS snum,"
+            + " ISNULL(sSubjectName, N'') AS sname, ISNULL(lChilds, 0) AS ch FROM fa_Departments WHERE sNum=?";
+        const string CodeNameSql = "SELECT TOP 1 ISNULL(ccode_name, N'') AS n FROM code WHERE ccode=? AND iyear=?";
+        const string PersonSql = "SELECT TOP 1 cPsn_Num AS c FROM HR_HI_Person WHERE cPsn_Num=?";
+        const string PersonNameSql = "SELECT TOP 1 cPsn_Num AS c FROM HR_HI_Person WHERE cPsn_Name=?";
         const string CardSql = "SELECT TOP 3 sCardID AS id, sAssetNum AS asset, CONVERT(varchar(10), dInputDate, 23) AS input,"
             + " CONVERT(varchar(10), dDisposeDate, 23) AS disposed, CONVERT(varchar(10), iOptType) AS opt, sZWVoucherNum AS serial"
             + " FROM fa_Cards WHERE sCardNum=? ORDER BY sCardID";
@@ -56,6 +68,65 @@ namespace U8Co
             new string[] { "fa_Status", "sID", "使用状况", "status_code", "1" },
             new string[] { "fa_Depreciations", "sID", "折旧方法", "depreciation_method_code", "" }
         };
+
+        // 新增前完整核对：除 CheckAdd 的存在性与末级校验外，读取资产类别、增加方式、使用状况、折旧方法与固定资产部门属性。
+        internal static FaCardAddLookups CheckAddFull(object conn, FaCardPlan plan, FaPeriod period, FaCardOptions opts)
+        {
+            FaCardAddLookups r = new FaCardAddLookups();
+            r.Currency = CheckAdd(conn, plan);
+            Dictionary<string, object> typeRow = Rows.One(conn, TypeAttrSql, new object[] { plan.Type });
+            if (typeRow == null || plan.Type == "&" || GlSql.Int(typeRow, "ch") != 0)
+            {
+                throw ArcReq.Bad("资产类别 " + plan.Type + " 不是末级", "fields.type_code");
+            }
+            r.TypeLife = GlSql.Int(typeRow, "life");
+            r.TypeBvRate = FaCardTotalSql.Dec(typeRow, "bvr");
+            r.TypeDeprType = GlSql.Int(typeRow, "dtype");
+            Dictionary<string, object> origRow = Rows.One(conn, OriginAttrSql, new object[] { plan.Origin });
+            if (origRow == null || GlSql.Col(origRow, "addid").Length == 0 || GlSql.Int(origRow, "ch") != 0)
+            {
+                throw ArcReq.Bad("增加方式 " + plan.Origin + " 不是有效的末级增加方式", "fields.origin_code");
+            }
+            LoadStatusMethodDept(conn, plan, period, opts, GlSql.Col(typeRow, "subj"), r);
+            return r;
+        }
+
+        static void LoadStatusMethodDept(object conn, FaCardPlan plan, FaPeriod period, FaCardOptions opts,
+            string typeSubject, FaCardAddLookups r)
+        {
+            Dictionary<string, object> stRow = Rows.One(conn, StatusAttrSql, new object[] { plan.Status });
+            if (stRow == null || plan.Status == "0" || GlSql.Int(stRow, "ch") != 0)
+            {
+                throw ArcReq.Bad("使用状况 " + plan.Status + " 不是末级", "fields.status_code");
+            }
+            r.StatusNeedDepr = GlSql.Int(stRow, "depr") != 0;
+            Dictionary<string, object> methRow = Rows.One(conn, MethodAttrSql, new object[] { plan.Method });
+            r.MethodNeedDepr = methRow != null && GlSql.Int(methRow, "depr") != 0;
+            r.MethodNeedWork = methRow != null && GlSql.Int(methRow, "work") != 0;
+            Dictionary<string, object> deptRow = Rows.One(conn, FaDeptSql, new object[] { plan.Dept });
+            if (deptRow == null || GlSql.Int(deptRow, "ch") != 0)
+            {
+                throw ArcReq.Bad("固定资产部门档案中不存在末级部门 " + plan.Dept, "fields.dept_code");
+            }
+            r.DeptName = GlSql.Col(deptRow, "name");
+            ResolveSubject(conn, period, opts, typeSubject, deptRow, r);
+        }
+
+        static void ResolveSubject(object conn, FaPeriod period, FaCardOptions opts, string typeSubject,
+            Dictionary<string, object> deptRow, FaCardAddLookups r)
+        {
+            if (opts.DeprSubjectByType)
+            {
+                r.DeprSubjectNum = typeSubject.Length > 0 ? typeSubject : null;
+                r.DeprSubjectName = r.DeprSubjectNum == null ? null
+                    : (Rows.Scalar(conn, CodeNameSql, new object[] { r.DeprSubjectNum, period.Year }) ?? "").Trim();
+                return;
+            }
+            string num = GlSql.Col(deptRow, "snum");
+            string name = GlSql.Col(deptRow, "sname");
+            r.DeprSubjectNum = num.Length > 0 ? num : null;
+            r.DeprSubjectName = name.Length > 0 ? name : null;
+        }
 
         // 新增前：资产编号未用、四类固定资产档案存在且为末级、部门存在且为末级、币种是本位币；返回本位币名称。
         internal static string CheckAdd(object conn, FaCardPlan plan)
@@ -102,6 +173,21 @@ namespace U8Co
                 throw ArcReq.Bad(spec[2] + " " + code + " 不是末级", at);
             }
             return stored.Trim();
+        }
+
+        // 保管人不为空时必须是人员档案里的人员编码或姓名（U8 卡片按编码或姓名查人员）；新增与修改共用。
+        internal static void CheckKeeper(object conn, string keeper)
+        {
+            string text = keeper == null ? "" : keeper.Trim();
+            if (text.Length == 0)
+            {
+                return;
+            }
+            if (Rows.Scalar(conn, PersonSql, new object[] { text }) == null
+                && Rows.Scalar(conn, PersonNameSql, new object[] { text }) == null)
+            {
+                throw ArcReq.Bad("保管人 " + text + " 不在人员档案里（填人员编码或姓名）", "fields.keeper");
+            }
         }
 
         // 只收本位币：没给取本位币，给了必须等于本位币名称。
@@ -248,7 +334,7 @@ namespace U8Co
             return string.Equals(Text(row, "n"), plan.Name, StringComparison.Ordinal)
                 && string.Equals(Text(row, "t"), plan.Type, StringComparison.Ordinal)
                 && decimal.TryParse(Text(row, "v"), NumberStyles.Float, CultureInfo.InvariantCulture, out value)
-                && Math.Abs(value - plan.Value) < 0.005m;
+                && Math.Abs(value - FaCardCalc.Round2(plan.Value)) < FaCardCalc.MoneyTol;
         }
 
         // 单元格去空格，NULL 为空串。
@@ -269,7 +355,7 @@ namespace U8Co
             d["asset_num"] = plan.AssetNum;
             d["name"] = plan.Name;
             d["type_code"] = plan.Type;
-            d["original_value"] = plan.Value;
+            d["original_value"] = FaCardCalc.Round2(plan.Value);
             d["dept_code"] = plan.Dept;
             d["currency"] = currency;
             return d;

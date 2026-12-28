@@ -7,6 +7,16 @@ using System.Web.Script.Serialization;
 
 namespace U8Co
 {
+    // 命令行登录检查的输入（--login-check 和 --app-server 共用）。
+    internal sealed class LoginCheckInput
+    {
+        public string Acc;
+        public string Year;
+        public string Operator;
+        public string Date;
+        public string Password;
+    }
+
     // --login-check：在本进程按 /u8co/v1/login-check 的解析（账套名单、字段校验）和写线程执行体登录一次，写一行审计。
     // 口令只从标准输入读。
     internal static class LoginCheckCli
@@ -24,15 +34,16 @@ namespace U8Co
             {
                 throw new AdminRefusal("bad_request", "口令为空");
             }
-            AuditDraft draft = new AuditDraft();
-            draft.Start = DateTime.UtcNow;
-            draft.Ip = "local";
-            draft.Path = Route;
-            draft.Route = Route;
+            LoginCheckInput input = new LoginCheckInput();
+            input.Acc = opts.Value("--acc") ?? "";
+            input.Year = opts.Value("--year") ?? "";
+            input.Operator = opts.Value("--operator") ?? "";
+            input.Date = opts.Value("--date");
+            input.Password = password;
+            AuditDraft draft = NewDraft();
             try
             {
-                WorkItem item = Requests.ForPath(cfg, Route, Body(cfg, opts, password), draft);
-                ApiResult result = OnSta(item);
+                ApiResult result = Check(cfg, input, draft, WorkItem.HttpWaitMs);
                 AccountNames.Finish(NamesWaitSeconds);
                 AuditLog.Write(cfg, draft, result.Code, "", null);
                 return AdminResult.Done(result.Body, "登录成功：" + result.Body["operator_name"]);
@@ -44,8 +55,18 @@ namespace U8Co
             }
         }
 
+        internal static AuditDraft NewDraft()
+        {
+            AuditDraft draft = new AuditDraft();
+            draft.Start = DateTime.UtcNow;
+            draft.Ip = "local";
+            draft.Path = Route;
+            draft.Route = Route;
+            return draft;
+        }
+
         // 服务启动里登录用得到的那部分。登录不复用，用完即关。
-        static BridgeConfig Prepare()
+        internal static BridgeConfig Prepare()
         {
             try
             {
@@ -65,18 +86,27 @@ namespace U8Co
             }
         }
 
-        internal static byte[] Body(BridgeConfig cfg, BridgeArgs opts, string password)
+        internal static ApiResult Check(BridgeConfig cfg, LoginCheckInput input, AuditDraft draft, int waitMs)
+        {
+            WorkItem item = Requests.ForPath(cfg, Route, Body(cfg, input), draft);
+            return OnSta(item, waitMs);
+        }
+
+        internal static byte[] Body(BridgeConfig cfg, LoginCheckInput input)
         {
             Dictionary<string, object> body = new Dictionary<string, object>();
-            body["acc"] = opts.Value("--acc") ?? "";
-            body["year"] = opts.Value("--year") ?? "";
-            body["operator"] = opts.Value("--operator") ?? "";
-            body["date"] = opts.Value("--date") ?? DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            body["password_enc"] = Crypto.Encrypt(cfg.EncKey, password);
+            body["acc"] = input.Acc ?? "";
+            body["year"] = input.Year ?? "";
+            body["operator"] = input.Operator ?? "";
+            string date = input.Date;
+            body["date"] = string.IsNullOrEmpty(date)
+                ? DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+                : date;
+            body["password_enc"] = Crypto.Encrypt(cfg.EncKey, input.Password);
             return Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(body));
         }
 
-        static ApiResult OnSta(WorkItem item)
+        static ApiResult OnSta(WorkItem item, int waitMs)
         {
             ApiResult result = null;
             Exception error = null;
@@ -94,9 +124,9 @@ namespace U8Co
             thread.IsBackground = true;
             thread.SetApartmentState(ApartmentState.STA);
             thread.Start();
-            if (!thread.Join(WorkItem.HttpWaitMs))
+            if (!thread.Join(waitMs))
             {
-                throw new BridgeException(504, "timeout", "U8 登录超过 " + (WorkItem.HttpWaitMs / 1000) + " 秒未返回");
+                throw new BridgeException(504, "timeout", "U8 登录超过 " + (waitMs / 1000) + " 秒未返回");
             }
             BridgeException refused = error as BridgeException;
             if (refused != null)

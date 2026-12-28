@@ -166,9 +166,9 @@ namespace U8Co
             {
                 throw ArcReq.Bad("字段 net_salvage_rate 必须小于 1", "fields.net_salvage_rate");
             }
-            if (Dec(plan.Tags["originalvalue"]) <= 0m)
+            if (FaCardCalc.Round2(plan.Value) <= 0m)
             {
-                throw ArcReq.Bad("原值 original_value 必须大于 0", "fields.original_value");
+                throw ArcReq.Bad("原值 original_value 保留两位小数后必须大于 0", "fields.original_value");
             }
         }
 
@@ -180,7 +180,8 @@ namespace U8Co
             {
                 throw ArcReq.Bad("字段 " + name + " 必须是 0 到 1000000000000 之间的数", at);
             }
-            return Format(value);
+            // 不在这里舍入：金额只在 FaCardCalc.Round2 舍入一次。
+            return value.ToString("0.############################", CultureInfo.InvariantCulture);
         }
 
         // 去掉末尾的 0（1200.00 发 1200），最多 10 位小数。

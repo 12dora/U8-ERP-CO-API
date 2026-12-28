@@ -24,6 +24,7 @@ namespace U8Co
             CheckAlternateEdit();
             CheckAlternateRefused();
             CheckFree();
+            CheckU8();
         }
 
         static void CheckCreate()
@@ -469,6 +470,46 @@ namespace U8Co
             }
             throw new InvalidOperationException(name);
         }
+
+        static void CheckU8()
+        {
+            System.Collections.Hashtable audit = BomU8.StateArgs(typeof(TestBomCat), typeof(TestStateProc), 7, 1, true, " 12.00 ");
+            Expect("bom u8 audit args", (TestBomCat)audit["BomType"] == TestBomCat.Standard && (int)audit["BomId"] == 7
+                && (TestStateProc)audit["ProcessType"] == TestStateProc.Auditing && (string)audit["Ufts"] == " 12.00 "
+                && (string)audit["Reason"] == "");
+            System.Collections.Hashtable unaudit = BomU8.StateArgs(typeof(TestBomCat), typeof(TestStateProc), 9, 2, false, "99.00");
+            Expect("bom u8 unaudit args", (TestBomCat)unaudit["BomType"] == TestBomCat.Alternate
+                && (TestStateProc)unaudit["ProcessType"] == TestStateProc.Unauditing);
+            DataSet ds = new DataSet();
+            DataTable head = ds.Tables.Add("StandardBom");
+            head.Columns.Add("StrUfts", typeof(string));
+            head.Rows.Add(" 100.00 ");
+            Expect("bom u8 strufts", BomU8.StrUftsOf(ds) == " 100.00 ");
+            Expect("bom u8 refusal", BomU8.IsRefusal(new UFBusinessException()) && !BomU8.IsRefusal(new InvalidOperationException())
+                && !BomU8.IsRefusal(null));
+            Expect("bom state refusal wins verify", StatusOf(delegate { BomState.ConfirmState(Map("status", "3"), true, new U8MDBConcurrentException(), "审核", 7); }) == 409);
+            Expect("bom state refusal wins unverify", StatusOf(delegate { BomState.ConfirmState(Map("status", "1"), false, new UFBusinessException(), "弃审", 7); }) == 409);
+            BomState.ConfirmState(Map("status", "3"), true, new InvalidOperationException("net"), "审核", 7);
+            Expect("bom state uncertain miss", StatusOf(delegate { BomState.ConfirmState(Map("status", "1"), true, new InvalidOperationException("net"), "审核", 7); }) == 504);
+        }
+
+        static int StatusOf(Action run)
+        {
+            try
+            {
+                run();
+                return 0;
+            }
+            catch (BridgeException ex)
+            {
+                return ex.Status;
+            }
+        }
+
+        enum TestBomCat { Standard = 1, Alternate = 2 }
+        enum TestStateProc { Unauditing = 1, Auditing = 2 }
+        sealed class UFBusinessException : Exception { }
+        sealed class U8MDBConcurrentException : Exception { }
 
         static void Expect(string name, bool ok)
         {

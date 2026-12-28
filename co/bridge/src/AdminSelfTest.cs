@@ -103,6 +103,7 @@ namespace U8Co
             facts.U8Home = @"C:\U8SOFT";
             facts.LoginFileVersion = "18.0.0.1";
             facts.U8Server = "APPHOST";
+            facts.U8AppService = "running";
             facts.LicenseServer = "APPHOST";
             facts.Products.Add(new Dictionary<string, object>());
             facts.Signatures = new Dictionary<string, object>();

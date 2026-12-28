@@ -216,17 +216,58 @@ namespace U8Co
             Expect("compare link", GlReverseBack.Compare(plan, red) != null);
             red.RemoveAt(1);
             Expect("compare count", GlReverseBack.Compare(plan, red) != null);
+            CheckZeroFcReversal();
         }
 
-        // 负数量照写、单价为正；原样复制的原币不按汇率重算。
+        // 外币原币为 0 的分录：红字草稿标 HasFc=true 且 Fc=0，DTO 原样发 md_f=0，回读核对也比对 0（非 0 拒绝）。
+        static void CheckZeroFcReversal()
+        {
+            GlKey key = new GlKey { Year = 2026, Period = 1, Sign = "转", No = 9 };
+            List<Dictionary<string, object>> src = Source();
+            src[0]["md"] = "70.0000";
+            src[0]["exch"] = "美元";
+            src[0]["rate"] = "7.0000000000";
+            src[0]["md_f"] = "0.0000";
+            src[1]["mc"] = "70.0000";
+            GlDraft draft = GlReverseSrc.Draft(key, "2025-11-30", src, new List<Dictionary<string, object>>());
+            Expect("zero fc draft", draft.Lines[0].HasFc && draft.Lines[0].Fc == 0m && !draft.Lines[1].HasFc);
+            GlReversePlan plan = new GlReversePlan();
+            plan.Red = key;
+            plan.Seq = 1;
+            plan.Date = "2026-01-31";
+            plan.Maker = "op001";
+            plan.BlueNo = "GL0000000900001";
+            plan.RedNo = "GL0000000900002";
+            plan.Draft = draft;
+            plan.SourceRows = src;
+            string json = GlSaveDto.Json(GlReverse.Ask(plan));
+            Expect("zero fc json", json.Contains("\"md_f\":0") && !json.Contains("\"md_f\":-10"));
+            List<Dictionary<string, object>> red = new List<Dictionary<string, object>>();
+            red.Add(Row(1, "51019901", "-70.0000", "0.0000", "-100.000000"));
+            red.Add(Row(2, "22029902", "0.0000", "-70.0000", "0.000000"));
+            foreach (Dictionary<string, object> row in red)
+            {
+                row["blue"] = plan.BlueNo;
+                row["outno"] = plan.RedNo;
+            }
+            Expect("zero fc compare ok", GlReverseBack.Compare(plan, red) == null);
+            red[0]["md_f"] = "-10.0000";
+            Expect("zero fc compare bad", GlReverseBack.Compare(plan, red) != null);
+        }
+
+        // 红字冲销 JSON：负金额、负数量（单价为正）、负原币、负现金流量与原凭证备注 / 原始单据。
         static void CheckXml()
         {
-            GlKey key = new GlKey();
-            key.Year = 2026;
-            key.Period = 1;
-            key.Sign = "转";
-            GlDraft draft = new GlDraft();
-            draft.Sign = "转";
+            GlReversePlan plan = new GlReversePlan();
+            plan.Red = new GlKey();
+            plan.Red.Year = 2026;
+            plan.Red.Period = 1;
+            plan.Red.Sign = "转";
+            plan.Seq = 1;
+            plan.Date = "2026-01-31";
+            plan.Maker = "op001";
+            plan.Draft = new GlDraft();
+            plan.Draft.Sign = "转";
             GlLine line = new GlLine();
             line.Account = "51019901";
             line.Digest = "x";
@@ -235,11 +276,20 @@ namespace U8Co
             line.Currency = "美元";
             line.Rate = 7.1m;
             line.Fc = -173.87m;
-            draft.Lines.Add(line);
-            string xml = GlXml.Envelope(true, key, draft, "2026-01-31", "张三", null);
-            Expect("xml qty", xml.Contains("<debit_quantity>-100</debit_quantity>") && xml.Contains("<unit_price>12.345"));
-            Expect("xml fc", xml.Contains("<primary_debit_amount>-173.87</primary_debit_amount>"));
-            Expect("xml amount", xml.Contains("<natural_debit_currency>-1234.50</natural_debit_currency>"));
+            GlFlow flow = new GlFlow();
+            flow.Item = "04";
+            flow.Debit = -1234.50m;
+            line.Flows.Add(flow);
+            plan.Draft.Lines.Add(line);
+            plan.Carry = new GlCarry();
+            plan.Carry.Memo1 = "文本A";
+            plan.Carry.Put(1, "51019901", new string[] { "XS", "DEMO-001", "op002" });
+            string json = GlSaveDto.Json(GlReverse.Ask(plan));
+            Expect("json qty", json.Contains("\"nd_s\":-100") && json.Contains("\"iprice\":12.345"));
+            Expect("json fc", json.Contains("\"md_f\":-173.87") && json.Contains("\"md\":-1234.5"));
+            Expect("json cash", json.Contains("\"ccashitem\":\"04\"") && json.Contains("\"cashflows\":[{\"inid\":1"));
+            Expect("json carry", json.Contains("\"ctext1\":\"文本A\"") && json.Contains("\"coutbillsign\":\"XS\"")
+                && json.Contains("\"coutid\":\"DEMO-001\"") && json.Contains("\"cname\":\"op002\""));
         }
 
         static void Refused(string name, List<Dictionary<string, object>> rows)

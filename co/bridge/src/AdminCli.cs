@@ -8,7 +8,7 @@ using System.Web.Script.Serialization;
 
 namespace U8Co
 {
-    // 安装程序和管理工具用的命令行：--probe-host、--login-check、--set-access、--diagnose、--compat-report、--errors、--peers、--accounts、--write-policy、--database。
+    // 安装程序和管理工具用的命令行：--probe-host、--login-check、--set-access、--diagnose、--compat-report、--errors、--peers、--accounts、--write-policy、--database、--app-server。
     // --json 时标准输出恰好一行纯 ASCII JSON，否则是简短中文。
     // 退出码：0 成功，1 意外错误（命令行写法错误也是 1），2 执行了但结果为否，3 需要管理员身份或无权读写。
     internal static class AdminCli
@@ -21,7 +21,7 @@ namespace U8Co
         public static readonly string[] Modes = new string[]
         {
             "--probe-host", "--login-check", "--set-access", "--diagnose", "--errors", Peers.Mode, AccountNames.Mode,
-            WritePolicyCli.Mode, DatabaseCli.Mode, CompatReport.Mode
+            WritePolicyCli.Mode, DatabaseCli.Mode, AppServerCli.Mode, CompatReport.Mode
         };
 
         public static bool Owns(string mode)
@@ -32,7 +32,15 @@ namespace U8Co
         // 带子命令的管理命令的子命令；其他开关返回 null。
         internal static string[] Verbs(string mode)
         {
-            return mode == WritePolicyCli.Mode ? WritePolicyCli.Verbs : mode == DatabaseCli.Mode ? DatabaseCli.Verbs : null;
+            if (mode == WritePolicyCli.Mode)
+            {
+                return WritePolicyCli.Verbs;
+            }
+            if (mode == DatabaseCli.Mode)
+            {
+                return DatabaseCli.Verbs;
+            }
+            return mode == AppServerCli.Mode ? AppServerCli.Verbs : null;
         }
 
         internal static bool NeedsAdmin(string mode)
@@ -97,6 +105,15 @@ namespace U8Co
                     return Diagnose.Run(opts);
                 case CompatReport.Mode:
                     return CompatReport.Run(opts);
+                default:
+                    return DispatchMore(opts);
+            }
+        }
+
+        static AdminResult DispatchMore(BridgeArgs opts)
+        {
+            switch (opts.Mode)
+            {
                 case Peers.Mode:
                     return Peers.Run(opts);
                 case AccountNames.Mode:
@@ -105,6 +122,8 @@ namespace U8Co
                     return WritePolicyCli.Run(opts);
                 case DatabaseCli.Mode:
                     return DatabaseCli.Run(opts);
+                case AppServerCli.Mode:
+                    return AppServerCli.Run(opts);
                 default:
                     return RecentErrors.Run(opts);
             }

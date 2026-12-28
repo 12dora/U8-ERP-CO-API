@@ -23,22 +23,27 @@ namespace U8Co
             }
         }
 
-        // 一个事务：开事务、跑 apply、提交；预演（DryRunDone）原样上抛，其它异常交给 CoRows.CatchTran 回滚。
+        // 一个事务：开事务、跑 apply、提交；提交前异常经 CoRows.CatchTran 回滚并原样上抛，
+        // 预演（DryRunDone）与幂等台账明确中止原样上抛，提交阶段不确定异常一律 504 outcome_unknown。
         public static ApiResult Transact(WorkContext ctx, string note, Func<object, ApiResult> apply)
+        {
+            return Transact(ctx, note, apply, null);
+        }
+
+        // 带提交后新连接回读确认（confirm）的事务：提交成功时照常执行 confirm；
+        // 提交阶段抛不确定异常时先尽力清理事务并弃用登录缓存，再由 confirm 确认是否已落库（未确认或失败返回 504 outcome_unknown）。
+        public static ApiResult Transact(WorkContext ctx, string note, Func<object, ApiResult> apply, Action confirm)
         {
             object conn = ctx.Conn;
             bool open = false;
+            ApiResult result;
             try
             {
                 CoTrans.Begin(conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(conn);
-                ApiResult result = apply(conn);
+                result = apply(conn);
                 ctx.Item.TranAfter = CoTrans.Count(conn);
-                CoTrans.Commit(conn);
-                open = false;
-                CoRows.Note(ctx.Item, note);
-                return result;
             }
             catch (DryRunDone)
             {
@@ -48,6 +53,99 @@ namespace U8Co
             {
                 CoRows.CatchTran(conn, ctx.Item, open);
                 throw;
+            }
+            return FinishCommit(ctx, note, result,
+                delegate { CoTrans.Commit(conn); },
+                confirm,
+                delegate { CoRows.CatchTran(conn, ctx.Item, true); });
+        }
+
+        internal static ApiResult FinishCommit(WorkContext ctx, string note, ApiResult result,
+            Action commit, Action confirm, Action cleanup)
+        {
+            bool uncertain = false;
+            try
+            {
+                commit();
+            }
+            catch (DryRunDone)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                HandleCommitError(ctx, note, ex, confirm, cleanup);
+                uncertain = true;
+            }
+            if (confirm != null)
+            {
+                RunConfirm(confirm, uncertain);
+            }
+            if (ctx != null)
+            {
+                CoRows.Note(ctx.Item, note);
+            }
+            return result;
+        }
+
+        static void HandleCommitError(WorkContext ctx, string note, Exception ex, Action confirm, Action cleanup)
+        {
+            if (IsPreCommitAbort(ex))
+            {
+                cleanup();
+                throw ex;
+            }
+            cleanup();
+            if (ctx != null)
+            {
+                ctx.DropLogin();
+                CoRows.Note(ctx.Item, "commit uncertain " + note + " " + ex.Message);
+            }
+            BridgeException be = ex as BridgeException;
+            if (be != null && be.Code == "outcome_unknown")
+            {
+                throw be;
+            }
+            if (confirm == null)
+            {
+                throw new BridgeException(504, "outcome_unknown",
+                    "提交写入时出错，结果未知，请先查询核对，不要直接重发");
+            }
+        }
+
+        internal static bool IsPreCommitAbort(Exception ex)
+        {
+            if (DryRun.Active || Compose.Active)
+            {
+                return true;
+            }
+            BridgeException be = ex as BridgeException;
+            return be != null && (be.Code == "key_fenced" || be.Code == "ledger_unavailable");
+        }
+
+        static void RunConfirm(Action confirm, bool uncertain)
+        {
+            try
+            {
+                confirm();
+            }
+            catch (BridgeException ex)
+            {
+                if (!uncertain || ex.Code == "outcome_unknown")
+                {
+                    throw;
+                }
+                throw new BridgeException(504, "outcome_unknown",
+                    "提交写入时出错且回读确认失败，结果未知，请先查询核对，不要直接重发");
+            }
+            catch (Exception)
+            {
+                if (!uncertain)
+                {
+                    throw;
+                }
+                throw new BridgeException(504, "outcome_unknown",
+                    "提交写入时出错且回读确认失败，结果未知，请先查询核对，不要直接重发");
             }
         }
 

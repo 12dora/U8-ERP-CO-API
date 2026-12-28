@@ -12,7 +12,7 @@ namespace U8Co
     {
         internal const string WriteoffDisabled = "核销制单选项 bHXNeedZd 未开启，无需对核销（9P）制单";
         internal const string EngineDryMessage =
-            "预演完成：已调用 U8 制单引擎生成分录并消耗一个外部业务号（Ap_CancelNo），未调用凭证导入，未写入总账凭证和单据回写";
+            "预演完成：已调用 U8 制单引擎生成分录并消耗一个外部业务号（Ap_CancelNo），未写入总账凭证和单据回写";
         internal const string BadStyleChangedText = "坏账处理方式（iJtStyle / iBadAccDeal）在制单过程中发生变化，请重新提交制单";
 
         // 判断处理制单是否走 U8 制单引擎：9P 核销、外币 9G、或直接转销法（iBadAccDeal=4 / Ar_BadPara.iJtStyle=4）下的 9G / 9H。
@@ -133,15 +133,14 @@ namespace U8Co
             if (DryRun.Active)
             {
                 ArapProcVoucherPlan.Dry(plan, true);
-                DryRun.Stop(ctx, "U8PzInsert.Transact", EngineDryMessage);
+                DryRun.Stop(ctx, GlDryRun.SaveStop(), EngineDryMessage);
             }
             ArapVoucherSave.Save(ctx, plan.Gl);
-            ArapVoucherSave.Identify(ctx, plan.Gl);
             FinishProc(ctx, plan, output, routedDirect);
             return ArapProcVoucher.Readback(ctx, plan);
         }
 
-        // AP_ZD 返回后、调用凭证导入前确认请求连接上没有残留事务（防止 U8PzInsert.Transact 在脏连接上执行）。
+        // AP_ZD 返回后、保存凭证前确认请求连接上没有残留事务。
         internal static void RequireCleanTrans(object conn)
         {
             if (CoTrans.Count(conn) != "0")
@@ -212,11 +211,6 @@ namespace U8Co
             plan.Gl.Doc = doc;
             plan.Gl.Docs = new List<VoucherDoc>();
             plan.Gl.Docs.Add(doc);
-            plan.Sources.Clear();
-            for (int i = 0; i < output.Lines.Count; i++)
-            {
-                plan.Sources.Add(new string[] { output.Lines[i].OutBillSign, output.Lines[i].OutId });
-            }
         }
 
         static void FinishProc(WorkContext ctx, ProcPlan plan, ZdOutput output, bool routedDirect)
@@ -227,21 +221,11 @@ namespace U8Co
             {
                 if (CoTrans.Count(conn) != "0")
                 {
-                    throw ArapVoucherSave.Saved(plan.Gl, "导入后连接上仍有未结束的事务，未回写往来明细");
+                    throw ArapVoucherSave.Saved(plan.Gl, "保存凭证后连接上仍有未结束的事务，未回写往来明细");
                 }
                 CoTrans.Begin(conn);
                 open = true;
-                CheckBadStyleStable(conn, plan, routedDirect);
-                ArapZdBack.PatchGl(conn, output, plan.Ask.Flag, ctx.Item.Acc);
-                ArapZdBack.MarkProc(conn, plan, output);
-                string clash = ArapVoucherBack.Clash(conn, plan.Gl);
-                plan.Gl.Clash = clash != null;
-                string problem = ArapProcVoucherBack.Mismatch(conn, plan)
-                    ?? ArapZdBack.ProcEntryMismatch(conn, plan) ?? clash;
-                if (problem != null)
-                {
-                    throw ArapVoucherDoc.Refuse(problem);
-                }
+                WriteProc(conn, plan, output, ctx.Item.Acc, routedDirect);
                 CoTrans.CommitSeen(conn);
                 open = false;
             }
@@ -259,6 +243,25 @@ namespace U8Co
                 }
                 CoRows.Note(ctx.Item, "引擎处理制单回写 " + ex.Message);
                 throw ArapProcVoucher.Compensate(ctx, plan, known != null ? known.Message : "回写往来明细出错");
+            }
+        }
+
+        static void WriteProc(object conn, ProcPlan plan, ZdOutput output, string acc, bool routedDirect)
+        {
+            if (GlState.LockOwned(conn, plan.Gl.Key, plan.Gl.PzId) == null)
+            {
+                throw ArapVoucherSave.Saved(plan.Gl, "回写前凭证已被改动或不存在，未回写往来明细");
+            }
+            CheckBadStyleStable(conn, plan, routedDirect);
+            ArapZdBack.PatchGl(conn, output, plan.Ask.Flag, acc);
+            ArapZdBack.MarkProc(conn, plan, output);
+            string clash = ArapVoucherBack.Clash(conn, plan.Gl);
+            plan.Gl.Clash = clash != null;
+            string problem = ArapProcVoucherBack.Mismatch(conn, plan)
+                ?? ArapZdBack.ProcEntryMismatch(conn, plan) ?? clash;
+            if (problem != null)
+            {
+                throw ArapVoucherDoc.Refuse(problem);
             }
         }
 

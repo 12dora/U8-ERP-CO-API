@@ -43,7 +43,7 @@ VoucherType = Literal[
     "arrival_reject",
     # 来料报检单（QM01）、产品报检单（QM02），只读
     "qm_incoming_inspect", "qm_product_inspect",
-    # 物料清单（标准 BOM 和替代 BOM，U8API BOM）
+    # 物料清单（标准 BOM 和替代 BOM）
     "bom",
     # 形态转换单、调拨申请单、盘点单（USERPCO.VoucherCO）
     "shape_change", "transfer_request", "stock_check",
@@ -100,7 +100,7 @@ VerifyType = Literal[
     "sale_return",
     # 请购单审核 / 弃审
     "purchase_requisition",
-    # 物料清单审核 / 弃审（U8API BomAuditing / BomUnauditing）
+    # 物料清单审核 / 弃审
     "bom",
     # 形态转换单、调拨申请单、盘点单（审核生成盘盈、盘亏其他出入库单）
     "shape_change", "transfer_request", "stock_check",
@@ -145,9 +145,9 @@ CreateType = Literal[
     "purchase_in",
     # 请购单
     "purchase_requisition",
-    # 生产订单（U8API MOrderAdd）
+    # 生产订单
     "production_order",
-    # 物料清单（U8API BomAdd）
+    # 物料清单
     "bom",
     # 形态转换单、调拨申请单、盘点单（USERPCO.VoucherCO）
     "shape_change",
@@ -211,9 +211,9 @@ DeleteType = Literal[
     "sale_return",
     # 请购单
     "purchase_requisition",
-    # 生产订单（U8API MOrderDelete）
+    # 生产订单
     "production_order",
-    # 物料清单（U8API BomDelete）
+    # 物料清单
     "bom",
     # 报检单、检验单（VoucherOperate delete）
     "qm_incoming_inspect",

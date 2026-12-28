@@ -35,6 +35,7 @@ namespace U8Co
                 object[] head = new object[] { src.BillType, src.BillCode, src.BillDate, src.Control, src.Editable ? 1 : 0, src.CodeEditable ? 1 : 0 };
                 GlSql.Exec(conn, line, GlSql.With(GlSql.With(head, GlSql.KeyArgs(key)), new object[] { i + 1 }));
             }
+            ArapVoucherParity.RestoreLineMeta(conn, key, plan.Draft, plan.Operators);
             GlSql.Exec(conn, "update GL_CashTable set csign=? where iyear=? and iPeriod=? and iSignSeq=? and iNo_id=? and csign is null",
                 new object[] { key.Sign, key.Year, key.Period, plan.Seq, key.No });
         }

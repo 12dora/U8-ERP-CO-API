@@ -5,7 +5,7 @@ using System.Globalization;
 namespace U8Co
 {
     // 库存期初结存单（stock_opening，U8 单据类型 34，卡片 0319，表 rdrecord34 / rdrecords34）。
-    // Dispatch.Handle 先问这里：测试账套闸门、存货核算闸门，再换登录日期，最后交给 StockOpeningAdd（新增，U8 官方 EAI 导入）、
+    // Dispatch.Handle 先问这里：测试账套闸门、存货核算闸门，再换登录日期，最后交给 StockOpeningAdd（新增，USERPCO Insert）、
     // StockEdit.Update（修改，新增行经 StockOpeningCheck 与新增跑同一套查库校验）或 StockCo（删除、审核、弃审）。
     // 单据日期固定为库存启用日前一天（同 U8：如启用日为某月 1 日，期初单 dDate 是上月最后一天），请求里的 ddate 不用。
     // 审核后在同一事务里把 dVeriDate 改成单据日期（U8 写的是登录日期，U8 自己的期初单是 dDate，VerifyCheck）。
@@ -25,6 +25,17 @@ namespace U8Co
         internal static bool Handles(VoucherKind kind)
         {
             return kind != null && kind.Family == "st" && kind.StType == StType;
+        }
+
+        // 计价标志 bCosting：库存期初结存（34）为 0，其余库存单据新增行为 1（StockOpeningEntries 与 StockEdit 共用）。
+        internal static string CostingFlag(string stType)
+        {
+            return stType == StType ? "0" : "1";
+        }
+
+        internal static string CostingFlag(VoucherKind kind)
+        {
+            return Handles(kind) ? CostingFlag(StType) : "1";
         }
 
         public static ApiResult Try(WorkContext ctx, string path)

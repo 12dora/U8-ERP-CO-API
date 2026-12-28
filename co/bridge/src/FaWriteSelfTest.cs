@@ -3,8 +3,8 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // --selftest 的固定资产写入与设备台账部分（FaCardReq、FaCardEai、FaPeriod、FaCardSql、ArcEq）：
-    // 只测纯逻辑（档案登记、请求校验、EAI 报文、期间与撤销闸门、预演模式、写入分类、权限登记），不连库、不建 COM。
+    // --selftest 的固定资产写入与设备台账部分（FaCardReq、FaCardCalc、FaPeriod、FaCardSql、ArcEq）：
+    // 只测纯逻辑（档案登记、请求校验、选项与推导、对账公式、期间与撤销闸门、预演模式、写入分类、权限登记），不连库、不建 COM。
     internal static class FaWriteSelfTest
     {
         public static void Run()
@@ -12,7 +12,11 @@ namespace U8Co
             CheckKinds();
             CheckOtherKinds();
             CheckCardReq();
-            CheckEnvelopes();
+            CheckCalc();
+            CheckOptionsAndTotal();
+            CheckSqlGuards();
+            CheckCommitRecovery();
+            CheckEqInsert();
             CheckGates();
             CheckWiring();
             FaCardEditSelfTest.Run();
@@ -46,6 +50,7 @@ namespace U8Co
             Rejected("fa depr cap", ArcFa.Name, "create", "900001", With(Card(), "accumulated_depreciation", 1300), "原值");
             Rejected("fa rate", ArcFa.Name, "create", "900001", With(Card(), "net_salvage_rate", 1), "小于 1");
             Rejected("fa zero", ArcFa.Name, "create", "900001", With(Card(), "original_value", 0), "大于 0");
+            Rejected("fa tiny", ArcFa.Name, "create", "900001", With(Card(), "original_value", 0.004), "大于 0");
             Rejected("fa life", ArcFa.Name, "create", "900001", With(Card(), "useful_life_months", 12000), "整数");
             Rejected("fa unknown", ArcFa.Name, "create", "900001", With(Card(), "asset_num", "1"), "未知字段");
             Dictionary<string, object> body = Body(ArcFa.Name, "900001", Card());
@@ -60,26 +65,289 @@ namespace U8Co
             Expect("eq ok", ArcReq.Parse("create", Body(ArcEq.Name, "ZZ01", Fields("name", "设备", "intsynx", 8.5))).Code == "ZZ01");
         }
 
-        static void CheckEnvelopes()
+        static void CheckCalc()
         {
+            FaPeriod period = FaPeriod.Of(new DateTime(2026, 9, 15));
+            FaCardOptions opts = FaCardOptions.Parse(new Dictionary<string, string>(), 2026);
+            FaCardAddLookups refs = Lookups(60, 0.05m, false);
             FaCardPlan plan = FaCardReq.Plan(Arc(ArcFa.Name, "create", "900001", Card()));
-            string add = FaCardEai.Add(plan, "人民币");
-            Expect("fa add xml", add.IndexOf("roottag='capitalasserts'", StringComparison.Ordinal) > 0
-                && add.IndexOf("proc='add'", StringComparison.Ordinal) > 0
-                && add.IndexOf("<header><assetno>900001</assetno><assetname>测试设备 &amp; 夹具</assetname><typeno>50</typeno>"
-                    + "<originalvalue>1200</originalvalue><startusedate>2026-08-15</startusedate><currency>人民币</currency>"
-                    + "<exchangerate>1</exchangerate>", StringComparison.Ordinal) > 0
-                && add.IndexOf("<body><entry><assetno>900001</assetno><deptno>0101</deptno><deptscale>1</deptscale></entry></body>"
-                    + "</capitalasserts></ufinterface>", StringComparison.Ordinal) > 0
-                && add.IndexOf("<deptno>0101</deptno><deptscale>", StringComparison.Ordinal) > 0);
-            string del = FaCardEai.Delete("900001");
-            Expect("fa delete xml", del.IndexOf("proc='delete'", StringComparison.Ordinal) > 0
-                && del.IndexOf("<capitalasserts><header><assetno>900001</assetno></header></capitalasserts>", StringComparison.Ordinal) > 0);
-            ArcReq eq = ArcReq.Parse("create", Body(ArcEq.Name, "ZZ01", Fields("name", "设备", "cdepcode", "01", "cdefine3", "甲")));
-            string xml = ArcEq.Envelope(eq.Code, eq.Fields, "张三", "2026-09-15");
-            Expect("eq xml", xml.IndexOf("roottag='eqdata'", StringComparison.Ordinal) > 0
-                && xml.IndexOf("<eqdata><header><ceqcode>ZZ01</ceqcode><ceqname>设备</ceqname><cdepcode>01</cdepcode>"
-                    + "<cmaker>张三</cmaker><dtdate>2026-09-15</dtdate><cdefine3>甲</cdefine3></header></eqdata>", StringComparison.Ordinal) > 0);
+            FaCardResolved r = FaCardCalc.Resolve(plan, refs, period, opts);
+            Expect("calc value", r.Value == 1200m && r.Bv == 60m && r.BvRate == 0.05m && r.Life == 60);
+            Expect("calc period", r.UsedMonths == 0 && r.PeriodValue == 0m && r.PeriodDeprTotal == 0m && r.Keeper == "");
+            CheckCalcDerived(period, opts, refs);
+            CheckCalcRejects(period, opts, refs);
+        }
+
+        static void CheckCalcDerived(FaPeriod period, FaCardOptions opts, FaCardAddLookups refs)
+        {
+            FaCardPlan prevYr = FaCardReq.Plan(Arc(ArcFa.Name, "create", "900002",
+                With(With(Card(), "start_date", "2025-06-15"), "accumulated_depreciation", 100)));
+            FaCardResolved rPrev = FaCardCalc.Resolve(prevYr, refs, period, opts);
+            Expect("calc prior year", rPrev.PeriodValue == 1200m && rPrev.PeriodDeprTotal == 100m);
+            // 缺省使用类别的 iLife、dblBVRate；只给净残值时反算净残值率。
+            Dictionary<string, object> minimal = Without(Without(Card(), "useful_life_months"), "net_salvage_rate");
+            FaCardResolved rDef = FaCardCalc.Resolve(FaCardReq.Plan(Arc(ArcFa.Name, "create", "900003", minimal)), refs, period, opts);
+            Expect("calc type default", rDef.Life == 60 && rDef.BvRate == 0.05m && rDef.Bv == 60m);
+            FaCardResolved rBv = FaCardCalc.Resolve(
+                FaCardReq.Plan(Arc(ArcFa.Name, "create", "900004", With(minimal, "net_salvage", 120))), refs, period, opts);
+            Expect("calc bv to rate", rBv.Bv == 120m && rBv.BvRate == 0.1m);
+        }
+
+        static void CheckCalcRejects(FaPeriod period, FaCardOptions opts, FaCardAddLookups refs)
+        {
+            FaCardPlan badBv = FaCardReq.Plan(Arc(ArcFa.Name, "create", "900005", With(Card(), "net_salvage", 50)));
+            Expect("calc bv mismatch", Status(delegate { FaCardCalc.Resolve(badBv, refs, period, opts); }) == 400);
+            FaCardPlan overDepr = FaCardReq.Plan(Arc(ArcFa.Name, "create", "900006",
+                With(Card(), "accumulated_depreciation", 1150)));
+            Expect("calc depr over net", Status(delegate { FaCardCalc.Resolve(overDepr, refs, period, opts); }) == 400);
+            FaCardPlan zeroLife = FaCardReq.Plan(Arc(ArcFa.Name, "create", "900007", With(Card(), "useful_life_months", 0)));
+            Expect("calc life zero", Status(delegate { FaCardCalc.Resolve(zeroLife, refs, period, opts); }) == 400);
+            FaCardAddLookups noDepr = Lookups(0, 0m, false);
+            noDepr.MethodNeedDepr = false;
+            Expect("calc no depr zero life", FaCardCalc.Resolve(zeroLife, noDepr, period, opts).Life == 0);
+            FaCardPlan overUsed = FaCardReq.Plan(Arc(ArcFa.Name, "create", "900008", With(Card(), "used_months", 1)));
+            Expect("calc used over", Status(delegate { FaCardCalc.Resolve(overUsed, refs, period, opts); }) == 400);
+            FaCardAddLookups work = Lookups(60, 0.05m, true);
+            Expect("calc work refused", Status(delegate { FaCardCalc.Resolve(overUsed, work, period, opts); }) == 400);
+            FaCardPlan imp = FaCardReq.Plan(Arc(ArcFa.Name, "create", "900009", With(Card(), "impairment", 10)));
+            Expect("calc impairment refused", Status(delegate { FaCardCalc.Resolve(imp, refs, period, opts); }) == 409);
+            try
+            {
+                FaCardCalc.Resolve(imp, refs, period, opts);
+                Expect("calc impairment threw", false);
+            }
+            catch (BridgeException ex)
+            {
+                Expect("calc impairment msg", Has(ex.Message, "U8 客户端") && !Has(ex.Message, "变动单"));
+            }
+            FaCardPlan tiny = FaCardReq.Plan(Arc(ArcFa.Name, "create", "900010", With(Without(Card(), "net_salvage_rate"), "net_salvage", 0)));
+            tiny.Value = 0.004m;
+            Expect("calc tiny value 400", Status(delegate { FaCardCalc.Resolve(tiny, refs, period, opts); }) == 400);
+            Expect("fa value one rounding", FaCardReq.Dec(FaCardReq.Money("100.00499999999", "original_value", "x")) == 100.00499999999m
+                && FaCardCalc.Round2(FaCardReq.Dec(FaCardReq.Money("100.00499999999", "original_value", "x"))) == 100.00m);
+            FaCardPlan ownRate = FaCardReq.Plan(Arc(ArcFa.Name, "create", "900012", With(With(With(Card(), "original_value", 30000),
+                "net_salvage", 1000), "net_salvage_rate", 0.033333)));
+            FaCardResolved own = FaCardCalc.Resolve(ownRate, refs, period, opts);
+            Expect("fa own rate", own.Bv == 1000m && own.BvRate == 0.033333m);
+            FaCardPlan centBv = FaCardReq.Plan(Arc(ArcFa.Name, "create", "900011", With(Card(), "net_salvage", 60.01)));
+            Expect("calc bv cent mismatch", Status(delegate { FaCardCalc.Resolve(centBv, refs, period, opts); }) == 400);
+        }
+
+        static void CheckOptionsAndTotal()
+        {
+            Dictionary<string, string> raw = new Dictionary<string, string>();
+            raw["bAutoFillNumber"] = "False";
+            raw["iCardNumLen"] = "6";
+            raw["sBeginCardNum"] = "00010";
+            raw["dStartDate"] = "2026-01-01";
+            FaCardOptions o = FaCardOptions.Parse(raw, 2026);
+            o.CheckSupported(true);
+            Expect("opts parsed", !o.AutoFillNumber && o.CardNumLen == 6 && o.BeginCardNum == 10 && o.YearStart == new DateTime(2026, 1, 1));
+            Expect("fmt card num", FaCardCalc.FormatCardNum(7, 5) == "00007" && FaCardCalc.FormatCardNum(123456, 5) == "123456");
+            Expect("next card start", FaCardCalc.NextCardStart(10, 0) == 10 && FaCardCalc.NextCardStart(10, 9) == 10
+                && FaCardCalc.NextCardStart(10, 12) == 13);
+            Expect("rollback counter", FaCardCalc.RollbackCounter(10, 0) == 9 && FaCardCalc.RollbackCounter(10, 5) == 9
+                && FaCardCalc.RollbackCounter(10, 11) == 11 && FaCardCalc.RollbackCounter(1, 0) == 0);
+            o.DeprBySource = true;
+            Expect("opts source refused", Status(delegate { o.CheckSupported(true); }) == 409);
+            o.DeprBySource = false;
+            o.CardNumType = "2";
+            Expect("opts non-numeric refused", Status(delegate { o.CheckSupported(true); }) == 409);
+            CheckTotalRows();
+        }
+
+        static void CheckTotalRows()
+        {
+            FaTotalRow empty = new FaTotalRow();
+            Expect("total empty", FaCardCalc.TotalEmpty(empty) && FaCardCalc.TotalMatches(null, 0m, 0m, 0m));
+            FaTotalRow cent = new FaTotalRow();
+            cent.Value = 0.01m;
+            Expect("total cent not empty", !FaCardCalc.TotalEmpty(cent));
+            FaTotalRow hist = new FaTotalRow();
+            hist.LastDepr = 0.01m;
+            Expect("total hist not empty", !FaCardCalc.TotalEmpty(hist));
+            FaTotalRow work = new FaTotalRow();
+            work.LastWork = 1m;
+            Expect("total work not empty", !FaCardCalc.TotalEmpty(work));
+            FaTotalRow row = new FaTotalRow();
+            row.MonthCount = 1m;
+            row.Count = 2m;
+            row.MonthValue = 1000m;
+            row.AddValue = 1200m;
+            row.Value = 2200m;
+            row.MonthDeprTotal = 100m;
+            row.TransInDeprTotal = 50m;
+            row.DeprTotal = 150m;
+            Expect("total match", !FaCardCalc.TotalEmpty(row) && FaCardCalc.TotalMatches(row, 2m, 2200m, 150m));
+            Expect("total match dust", FaCardCalc.TotalMatches(row, 2m, 2200.00001m, 150m));
+            Expect("total mismatch cent", !FaCardCalc.TotalMatches(row, 2m, 2200.01m, 150m));
+            Expect("total mismatch sum", !FaCardCalc.TotalMatches(row, 2m, 2100m, 150m));
+            row.AddValue = 1100m;
+            Expect("total mismatch eq", !FaCardCalc.TotalMatches(row, 2m, 2200m, 150m));
+        }
+
+        static void CheckSqlGuards()
+        {
+            Expect("opt sql default lock", Has(FaCardTotalSql.OptSql, "cDefault") && Has(FaCardTotalSql.OptSql, "HOLDLOCK"));
+            Expect("period sql lock", Has(FaPeriod.OptionSql(true), "HOLDLOCK") && Has(FaPeriod.OptionSql(true), "cDefault")
+                && !Has(FaPeriod.OptionSql(false), "HOLDLOCK"));
+            string[] totalCols = new string[]
+            {
+                "lMonthCount", "lCount", "dblYearValue", "dblYearDeprTotal",
+                "dblLastAccrualValue", "dblLastDepr", "dblLastAddValue", "dblLastDecValue",
+                "dblLastWork", "dblLastWorkTotal", "dblWork", "dblWorkT",
+                "dblMonthValue", "dblValue", "dblMonthDeprTotal", "dblDeprTotal",
+                "dblAddValue", "dblDecValue", "dblTransInDeprTotal", "dblTransOutDeprTotal",
+                "dblAccrualValue", "dblDepr"
+            };
+            for (int i = 0; i < totalCols.Length; i++)
+            {
+                Expect("del total col " + totalCols[i], Has(FaCardTotalSql.DelTotalSql, totalCols[i]));
+            }
+            string[] linked = new string[]
+            {
+                "fa_CardOfInv", "fa_AssetAttached", "fa_DeptProScale", "fa_ApplyDeptProScale",
+                "FA_AccAttachs", "FA_ApplyDetail", "fa_CheckCompare", "fa_CheckDataCache",
+                "fa_EvaluateVouchers", "fa_EvaluateVouchers_Detail", "fa_EvaluateVouchers_SourceDetail",
+                "FA_SourceVouchers", "fa_splitCards", "fa_Vouchers_Detail", "fa_Vouchers_Group",
+                "fa_Vouchers_GroupDetail", "fa_Vouchers_SourceDetail", "fa_WorkLoad_SourceDetail"
+            };
+            for (int i = 0; i < linked.Length; i++)
+            {
+                Expect("undo linked " + linked[i], Has(FaCardUndoSql.ExtraLinkedSql, linked[i]));
+            }
+            int qCount = 0;
+            for (int i = 0; i < FaCardUndoSql.ExtraLinkedSql.Length; i++)
+            {
+                if (FaCardUndoSql.ExtraLinkedSql[i] == '?')
+                {
+                    qCount++;
+                }
+            }
+            Expect("undo linked args", qCount == FaCardUndoSql.ExtraLinkedArgs("00001", 10).Length);
+        }
+
+        static void CheckCommitRecovery()
+        {
+            ApiResult ok = ApiResult.Ok(new Dictionary<string, object>());
+            int cleaned = 0;
+            int confirmed = 0;
+            ApiResult got = ArcCustomerRow.FinishCommit(null, "t", ok,
+                delegate { throw new InvalidOperationException("ack lost"); },
+                delegate { confirmed++; },
+                delegate { cleaned++; });
+            Expect("commit recover ok", object.ReferenceEquals(got, ok) && cleaned == 1 && confirmed == 1);
+            Expect("commit no confirm 504", Status(delegate
+            {
+                ArcCustomerRow.FinishCommit(null, "t", ok,
+                    delegate { throw new InvalidOperationException("ack lost"); },
+                    null,
+                    delegate { });
+            }) == 504);
+            Expect("commit confirm fail 504", Status(delegate
+            {
+                ArcCustomerRow.FinishCommit(null, "t", ok,
+                    delegate { throw new InvalidOperationException("ack lost"); },
+                    delegate { throw new BridgeException(504, "outcome_unknown", "未确认"); },
+                    delegate { });
+            }) == 504);
+            Expect("commit fenced 409", Status(delegate
+            {
+                ArcCustomerRow.FinishCommit(null, "t", ok,
+                    delegate { throw new BridgeException(409, "key_fenced", "已封存"); },
+                    delegate { Expect("no confirm on fenced", false); },
+                    delegate { });
+            }) == 409);
+            Expect("commit mark lost 504", Status(delegate
+            {
+                ArcCustomerRow.FinishCommit(null, "t", ok,
+                    delegate { throw new BridgeException(504, "outcome_unknown", "台账未写入"); },
+                    delegate { Expect("no confirm on mark lost", false); },
+                    delegate { });
+            }) == 504);
+        }
+
+        static FaCardAddLookups Lookups(int life, decimal bvRate, bool needWork)
+        {
+            FaCardAddLookups r = new FaCardAddLookups();
+            r.Currency = "人民币";
+            r.TypeLife = life;
+            r.TypeBvRate = bvRate;
+            r.TypeDeprType = 2;
+            r.StatusNeedDepr = true;
+            r.MethodNeedDepr = true;
+            r.MethodNeedWork = needWork;
+            r.DeptName = "示例部";
+            return r;
+        }
+
+        static void CheckEqInsert()
+        {
+            ArcReq eq = ArcReq.Parse("create", Body(ArcEq.Name, "ZZ01",
+                Fields("name", "设备", "ceqtypecode", "0101", "cstacode", "01", "cdepcode", "D901",
+                    "dtgmdate", "2026-09-01", "intdjnum", "2", "intsynx", "8.5", "dblzdsj", "12.5", "cdefine3", "甲")));
+            EqNew eqInfo = new EqNew();
+            eqInfo.Code = eq.Code;
+            eqInfo.Maker = "张三";
+            eqInfo.Date = "2026-09-15";
+            eqInfo.VtId = 11;
+            eqInfo.LbCode = "1";
+            eqInfo.AssetName = "固定资产甲";
+            eqInfo.CardNum = "00001";
+            List<object> eqArgs = new List<object>();
+            string eqSql = ArcEqSql.BuildInsert(eq, eqInfo, eqArgs);
+            Expect("eq insert sql", eqSql == "INSERT INTO EQ_EQData (cEQCode, cMaker, dtDate, intAudit, iNumEQ, EQScheduleFlag, "
+                + "cSysBarCode, VT_ID, cLBCode, cAssetName, cCardNum, cEQName, ceqtypecode, cstacode, cdepcode, dtgmdate, "
+                + "intdjnum, intsynx, dblzdsj, cdefine3) VALUES (?, ?, CONVERT(datetime, CONVERT(date, ?, 23)), ?, ?, ?, ?, "
+                + "?, ?, ?, ?, ?, ?, ?, ?, CONVERT(datetime, CONVERT(date, ?, 23)), ?, CONVERT(float, ?), "
+                + "CONVERT(decimal(18, 6), ?), ?)");
+            Expect("eq insert count", eqArgs.Count == 20);
+            Expect("eq insert code", (string)eqArgs[0] == "ZZ01");
+            Expect("eq insert maker", (string)eqArgs[1] == "张三");
+            Expect("eq insert date", (string)eqArgs[2] == "2026-09-15");
+            Expect("eq insert audit", (int)eqArgs[3] == 0);
+            Expect("eq insert numeq", (int)eqArgs[4] == 1);
+            Expect("eq insert sched", (int)eqArgs[5] == 0);
+            Expect("eq insert barcode", (string)eqArgs[6] == "||EQ02|ZZ01");
+            Expect("eq insert vtid", (int)eqArgs[7] == 11);
+            Expect("eq insert lb", (string)eqArgs[8] == "1");
+            Expect("eq insert aname", (string)eqArgs[9] == "固定资产甲");
+            Expect("eq insert card", (string)eqArgs[10] == "00001");
+            Expect("eq insert name", (string)eqArgs[11] == "设备");
+            Expect("eq insert djnum", (int)eqArgs[16] == 2);
+            Expect("eq insert synx", (string)eqArgs[17] == "8.5");
+            Expect("eq insert zdsj", (string)eqArgs[18] == "12.5");
+            CheckEqNumbersAndLocks();
+        }
+
+        static void CheckEqNumbersAndLocks()
+        {
+            ArcReq eq = ArcReq.Parse("create", Body(ArcEq.Name, "ZZ02",
+                Fields("name", "设备", "intdjnum", "2.0", "cdefine5", "1e2", "dblzdsj", "1e2", "intsynx", "1.5e1")));
+            EqNew info = new EqNew();
+            info.Code = eq.Code;
+            info.Maker = "张三";
+            info.Date = "2026-09-15";
+            List<object> args = new List<object>();
+            ArcEqSql.BuildInsert(eq, info, args);
+            Expect("eq int 2.0", (int)args[8] == 2);
+            Expect("eq int 1e2", (int)args[9] == 100);
+            Expect("eq dec 1e2", (string)args[10] == "100");
+            Expect("eq float 1.5e1", (string)args[11] == "1.5e1");
+            Expect("eq lock type", Has(ArcEqSql.TypeSql, "WITH (HOLDLOCK)"));
+            Expect("eq lock sta", Has(ArcEqSql.StaSql, "WITH (HOLDLOCK)"));
+            Expect("eq lock cards", Has(ArcEqSql.AssetCardsSql, "WITH (HOLDLOCK)"));
+            Expect("eq lock asset", Has(ArcEqSql.AssetSql, "WITH (HOLDLOCK)") && Has(ArcEqSql.AssetSql, "ORDER BY sCardID DESC"));
+            for (int i = 2; i < ArcEqSql.OptionalRefs.Length; i += 3)
+            {
+                Expect("eq lock opt " + ArcEqSql.OptionalRefs[i - 2], Has(ArcEqSql.OptionalRefs[i], "WITH (HOLDLOCK)"));
+            }
+            List<Dictionary<string, object>> one = new List<Dictionary<string, object>>();
+            one.Add(Fields("c", "00001"));
+            Expect("eq pick one", ArcEqSql.PickCard(one, "A1") == "00001");
+            Expect("eq pick none", Status(delegate { ArcEqSql.PickCard(new List<Dictionary<string, object>>(), "A1"); }) == 409);
+            one.Add(Fields("c", "00002"));
+            Expect("eq pick multi", Status(delegate { ArcEqSql.PickCard(one, "A1"); }) == 409);
         }
 
         static void CheckGates()
@@ -152,9 +420,9 @@ namespace U8Co
 
         static void CheckWiring()
         {
-            Expect("dry fa", DryRunModes.Lookup("archives/create", ArcFa.Name, "", "") == DryRunModes.Validate
-                && DryRunModes.Lookup("archives/delete", ArcFa.Name, "", "") == DryRunModes.Validate
-                && DryRunModes.Lookup("archives/create", ArcEq.Name, "", "") == DryRunModes.Validate);
+            Expect("dry fa", DryRunModes.Lookup("archives/create", ArcFa.Name, "", "") == DryRunModes.Rollback
+                && DryRunModes.Lookup("archives/delete", ArcFa.Name, "", "") == DryRunModes.Rollback
+                && DryRunModes.Lookup("archives/create", ArcEq.Name, "", "") == DryRunModes.Rollback);
             Expect("class fa", WriteClass.Of(Requests.ArcRoot + "create", Body(ArcFa.Name, "1", null)).Type == ArcFa.Name
                 && WriteClass.Of(Requests.ArcRoot + "delete", Body(ArcFa.Name, "1", null)).Type == ArcFa.Name
                 && WriteClass.Of(Requests.ArcRoot + "create", Body(ArcEq.Name, "1", null)).Type == "archives");

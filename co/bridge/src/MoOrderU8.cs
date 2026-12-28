@@ -1,31 +1,37 @@
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using System.Data;
 using System.Globalization;
 using System.Reflection;
 
 namespace U8Co
 {
-    // 生产订单修改的装载与保存（行字段、子件、替代料共用），与 U8 生产订单卡片（未审核 MO02001、已审核 MO03002）同一套：
-    // 反射调用 UFSoft.U8.U8M.BFDispatcher.MOMExecutor 的真实公共静态方法（代理按自己的方法名拼 BF 动作）：
-    //   BFMOrder_LoadData / BFMOrder_LoadAuditData(string command="LoadById", int moId, ctx)：表头 + 行，不含子件；
-    //   BFMOrder_LoadMoAllocates(string "ByMoDId", int moDId, ctx)、BFMOrder_LoadMoAllocateSubs(同)：每行的子件、替代料，
-    //     用 UFSoft.U8.U8M.Common.DataObjectReBuilder.MergeWithExclude(源, 目标, 排除表) 并进订单数据集；
-    //   BFMomProcess_GetSTFlag / GetSTApplyFlag(int allocateId, ctx)：子件有材料出库 / 领料申请（卡片删除前的检查）；
-    //   BFMomProcess_HMOSaveWithDocNoPara(MOrderDs, AutoDocNoGenerateParam=null, ctx)：未审核保存；
-    //   BFMomProcess_AuditdMoSave(int type=1 生产订单, DataSet, ctx)：已审核保存（「变更」）。
-    // 按数据集行状态写库：没动的行、子件保留 AllocateId；行数量变了时保存里按新旧数量的比例重算变动用量子件。
-    // Pack 和保存包在 U8 自己的事务里（MoU8Ctx.InTransaction），不包 CoTrans。每一步记一条 CoRows.Note，跑测试账套时能看出停在哪一步。
+    // 生产订单的新增、修改、审核 / 弃审、删除，与 U8 客户端生产订单卡片（MO02001 / MO03002）和批处理同一套组件：
+    // 反射调用 UFSoft.U8.U8M.BFDispatcher.MOMExecutor（及 U8MCommonExecutor / BASExecutor / SFExecutor）的真实公共静态方法：
+    //   BFMOrder_LoadData / BFMOrder_LoadAuditData(string "LoadById", int moId, ctx)：表头 + 行，不含子件；
+    //   BFMOrder_LoadMoAllocates / BFMOrder_LoadMoAllocateSubs(string "ByMoDId", int moDId, ctx)：每行子件与替代料；
+    //   BFMomProcess_GetSTFlag / GetSTApplyFlag(int allocateId, ctx)：子件材料出库 / 领料申请检查；
+    //   BFVoucher_GetVoucherID("MO21", docParam, false, ctx)：新增未指定单号时预取单号；
+    //   BFMomProcess_HMOSaveWithDocNoPara / BFMomProcess_ExPortMOSave(MOrderDs, AutoDocNoGenerateParam, ctx)：新增 / 未审核修改 / 删除；
+    //   BFMomProcess_AuditdMoSave(1, DataSet, ctx)：已审核修改（「变更」）；
+    //   BFMomProcess_MOStatusProcess("RLS"/"UNR", DataSet, ListDictionary, ctx)：审核 / 弃审；
+    //   BFSfcProcess_MoToMoRouting(count, DataTable, ctx)：审核且 AutoSFCFlag 打开时生成车间工序计划；
+    //   BFBasProcess_IsExistVariation / BFMomProcess_SaveVariation：变更日志。
+    // 写操作全部包在 U8 自己的事务里（MoU8Ctx.InTransaction），不包 CoTrans。提交前出错即回滚并按 U8 拒绝报；提交时出错返回给调用方回读确认。
     internal sealed class MoOrderU8
     {
-        internal const string Common = "UFSoft.U8.U8M.Common";
+        internal const string Common = MoOrderU8Net.Common;
+        internal const string DoSchema = MoOrderU8Net.DoSchema;
+        internal const string GSetup = MoOrderU8Net.GSetup;
         static readonly object Gate = new object();
-        static Net _net;
+        static MoOrderU8Net _net;
 
-        readonly Net _n;
+        readonly MoOrderU8Net _n;
         readonly MoU8Ctx _ctx;
         readonly WorkItem _item;
 
-        MoOrderU8(Net n, MoU8Ctx ctx, WorkItem item)
+        MoOrderU8(MoOrderU8Net n, MoU8Ctx ctx, WorkItem item)
         {
             _n = n;
             _ctx = ctx;
@@ -37,7 +43,7 @@ namespace U8Co
         {
             try
             {
-                return new MoOrderU8(Load(), ctx, item);
+                return new MoOrderU8(LoadNet(), ctx, item);
             }
             catch (BridgeException)
             {
@@ -49,7 +55,18 @@ namespace U8Co
             }
         }
 
-        // 整张订单：表头 + 全部行 + 每行的子件和替代料（只改一行也装全，数据集要完整）。没有子件的行 U8 抛 UFNoDataException，跳过。
+        // 仅装载表头和行（不装子件），供审核 / 弃审使用。
+        public DataSet LoadHeaderLines(int moId)
+        {
+            DataSet ds = Step("BFMOrder_LoadData", _n.LoadData, new object[] { "LoadById", moId, _ctx.Container }) as DataSet;
+            if (ds == null || !ds.Tables.Contains(MoCompDs.Lines) || ds.Tables[MoCompDs.Lines].Rows.Count == 0)
+            {
+                throw new BridgeException(409, "u8_rejected", "U8 未返回生产订单");
+            }
+            return ds;
+        }
+
+        // 整张订单：表头 + 全部行 + 每行的子件和替代料（只改一行或整单删除也装全）。没有子件的行 U8 抛 UFNoDataException，跳过。
         public DataSet Load(int moId, bool audited)
         {
             string name = audited ? "BFMOrder_LoadAuditData" : "BFMOrder_LoadData";
@@ -68,6 +85,253 @@ namespace U8Co
             Note("装载完成 " + MoCompDs.Counts(ds));
             MoCompDs.Settle(ds, _item);
             return ds;
+        }
+
+        // 构造待新增的生产订单数据集和业务对象（不写库）：清档案缓存、建空白 MOrderDs、取编号参数并赋值表头、行与子件。
+        public MoOrderNew BuildCreate(MoCreateAsk ask)
+        {
+            MoOrderNew made = new MoOrderNew();
+            Before("MOrder 新增赋值", delegate
+            {
+                MoU8Refl.Call(_n.ClearRefs, null);
+                DataSet ds = (DataSet)Activator.CreateInstance(_n.OrderDs);
+                object orders = MoOrderBe.Get(ds, "Order");
+                object head = MoOrderBe.Call(orders, "NewOrderRow", new object[0]);
+                MoOrderBe.Call(orders, "AddOrderRow", new object[] { head });
+                MoOrderBe order = MoOrderBe.Open(ds);
+                object docNoParam = MakeDocNoParam();
+                string code = ResolveDocNo(ask.Code, docNoParam);
+                order.FillCreate(code, ask);
+                made.Ds = ds;
+                made.Order = order;
+                made.DocNoParam = docNoParam;
+            });
+            Note("新增准备完成 " + MoCompDs.Counts(made.Ds));
+            return made;
+        }
+
+        // 新增保存：Pack 后调 BFMomProcess_HMOSaveWithDocNoPara（按 BOM 展开）或 BFMomProcess_ExPortMOSave（带子件）。
+        // 提交前出错整笔回滚并直接抛 409；提交时出错返回异常供调用方回读确认。
+        public Exception SaveNew(MoOrderNew made, bool hasComps, out int moId)
+        {
+            string name = hasComps ? "BFMomProcess_ExPortMOSave" : "BFMomProcess_HMOSaveWithDocNoPara";
+            int got = 0;
+            bool committing = false;
+            try
+            {
+                bool wide = _ctx.InTransaction(delegate
+                {
+                    Before("MOrder.Pack", delegate { made.Order.Pack(); });
+                    Note(name + " 开始 " + MoCompDs.Counts(made.Ds));
+                    object r = MoU8Refl.Call(hasComps ? _n.ExPortSave : _n.Save, new object[] { made.Ds, made.DocNoParam, _ctx.Container });
+                    got = r == null ? 0 : Convert.ToInt32(r, CultureInfo.InvariantCulture);
+                    Note(name + " 返回 " + BomReq.Num(got));
+                    committing = true;
+                });
+                Note(name + " 已提交" + (wide ? "（分布式事务）" : ""));
+                moId = got;
+                return null;
+            }
+            catch (BridgeException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                moId = got;
+                if (!committing)
+                {
+                    throw Fail(name, ex);
+                }
+                Note(name + " 提交异常 " + ex.GetType().Name + " " + MoApi.FirstLine(ex.Message));
+                return ex;
+            }
+        }
+
+        // 整单删除：标记删除、调 BFMomProcess_HMOSaveWithDocNoPara，按选项记变更日志。提交前出错回滚并抛 409，提交时出错返回回读。
+        public Exception Delete(DataSet ds, int moId, string moCode)
+        {
+            const string name = "BFMomProcess_HMOSaveWithDocNoPara";
+            bool committing = false;
+            try
+            {
+                bool wide = _ctx.InTransaction(delegate
+                {
+                    Before("MOrder Delete", delegate { MoOrderBe.Open(ds).Delete(); });
+                    Note(name + " 删除开始 " + MoCompDs.Counts(ds));
+                    MoU8Refl.Call(_n.Save, new object[] { ds, null, _ctx.Container });
+                    if (LogVariation())
+                    {
+                        SaveVariation(moId, moCode, _n.VarDelete, 0, 0);
+                    }
+                    committing = true;
+                });
+                Note(name + " 删除已提交" + (wide ? "（分布式事务）" : ""));
+                return null;
+            }
+            catch (BridgeException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                if (!committing)
+                {
+                    throw Fail(name, ex);
+                }
+                Note(name + " 删除提交异常 " + ex.GetType().Name + " " + MoApi.FirstLine(ex.Message));
+                return ex;
+            }
+        }
+
+        // 审核（RLS）/ 弃审（UNR）：按选项写变更日志、调 BFMomProcess_MOStatusProcess、核对每行 Errflag、按选项生成工序计划。
+        // 任一行失败或提交前出错即回滚并抛 409；提交时出错返回异常供回读。
+        public Exception Status(MoStatusPlan plan, bool verify)
+        {
+            string tag = verify ? "RLS" : "UNR";
+            string name = "BFMomProcess_MOStatusProcess(" + tag + ")";
+            bool committing = false;
+            try
+            {
+                bool wide = _ctx.InTransaction(delegate
+                {
+                    RunStatus(plan, verify, tag);
+                    committing = true;
+                });
+                Note(name + " 已提交" + (wide ? "（分布式事务）" : ""));
+                return null;
+            }
+            catch (BridgeException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                if (!committing)
+                {
+                    throw Fail(name, ex);
+                }
+                Note(name + " 提交异常 " + ex.GetType().Name + " " + MoApi.FirstLine(ex.Message));
+                return ex;
+            }
+        }
+
+        void RunStatus(MoStatusPlan plan, bool verify, string tag)
+        {
+            bool log = LogVariation();
+            if (log)
+            {
+                EnsureVariation(plan.MoId, plan.MoCode);
+            }
+            DataSet res = MoU8Refl.Call(_n.StatusProcess, new object[] { tag, plan.Input, plan.AllMoDId, _ctx.Container }) as DataSet;
+            List<int> succ = MoStatusPlan.CheckResult(res, plan, verify, _item);
+            if (verify && AutoSfc())
+            {
+                RunSfc(plan, succ);
+            }
+            if (log && succ.Count > 0)
+            {
+                SaveVariation(plan.MoId, plan.MoCode, _n.VarModify, 1, 1);
+            }
+        }
+
+        // 与 U8 MOrderAPI 及客户端 OrderBatchProcessor 一致：工序计划未生成行（selcol > 0）只记提示，不回滚审核。
+        void RunSfc(MoStatusPlan plan, List<int> succ)
+        {
+            DataTable sfc = MoStatusPlan.BuildSfc(plan, succ);
+            if (sfc.Rows.Count == 0)
+            {
+                return;
+            }
+            DataTable res = MoU8Refl.Call(_n.MoToRouting, new object[] { sfc.Rows.Count, sfc, _ctx.Container }) as DataTable;
+            if (res == null)
+            {
+                return;
+            }
+            DataRow[] failed = res.Select("selcol > 0");
+            if (failed.Length > 0)
+            {
+                Note("BFSfcProcess_MoToMoRouting 未生成 " + BomReq.Num(failed.Length) + " 行");
+            }
+        }
+
+        object MakeDocNoParam()
+        {
+            object info = _ctx.LoginInfo();
+            if (info == null)
+            {
+                throw new BridgeException(503, "com_unavailable", "U8 登录上下文不可用");
+            }
+            object param = MoU8Refl.Unwrap(delegate { return _n.DocNoCtor.Invoke(new object[] { _n.DocNoHandAuto, "MO21" }); });
+            Hashtable map = (Hashtable)MoOrderBe.Get(param, "Paramaters");
+            Type t = info.GetType();
+            map["CreateUser"] = LoginField(info, t, "UserId");
+            map["CreateDate"] = LoginField(info, t, "OperDate");
+            return param;
+        }
+
+        string ResolveDocNo(string given, object docNoParam)
+        {
+            if (!string.IsNullOrEmpty(given))
+            {
+                MoOrderBe.Set(docNoParam, "IsCurrentDocNoByHand", true);
+                return given;
+            }
+            Hashtable map = (Hashtable)MoOrderBe.Get(docNoParam, "Paramaters");
+            string preview = Values.Text(MoU8Refl.Call(_n.GetVoucherId, new object[] { "MO21", map, false, _ctx.Container }));
+            MoOrderBe.Set(docNoParam, "IsCurrentDocNoByHand", false);
+            return preview;
+        }
+
+        static object LoginField(object info, Type t, string name)
+        {
+            FieldInfo f = t.GetField(name, BindingFlags.Public | BindingFlags.Instance);
+            if (f == null)
+            {
+                throw new BridgeException(503, "com_unavailable", "U8 登录上下文缺少字段 " + name);
+            }
+            return f.GetValue(info);
+        }
+
+        bool LogVariation()
+        {
+            object opt = Options();
+            return FlagProp(opt, "MoLogNAStatus") || FlagProp(opt, "MoLogFMStatus") || FlagProp(opt, "MoLogOPStatus");
+        }
+
+        bool AutoSfc()
+        {
+            return FlagProp(Options(), "AutoSFCFlag");
+        }
+
+        object Options()
+        {
+            object inst = MoU8Refl.Unwrap(delegate { return _n.ParamsInstance.GetValue(null, null); });
+            return MoOrderBe.Get(inst, "Options");
+        }
+
+        static bool FlagProp(object target, string name)
+        {
+            object v = MoOrderBe.Get(target, name);
+            return v is bool && (bool)v;
+        }
+
+        void EnsureVariation(int moId, string moCode)
+        {
+            Hashtable ht = new Hashtable();
+            ht["BillType"] = "MOM";
+            ht["BillNo"] = moCode;
+            ht["BillId"] = moId;
+            object exists = MoU8Refl.Call(_n.IsExistVariation, new object[] { ht, _ctx.Container });
+            if (!(exists is bool && (bool)exists))
+            {
+                SaveVariation(moId, moCode, _n.VarModify, 1, 1);
+            }
+        }
+
+        void SaveVariation(int moId, string moCode, object status, int detail, int allocate)
+        {
+            MoU8Refl.Call(_n.SaveVariation, new object[] { moId, moCode, status, _n.VarManual, detail, allocate, "", _ctx.Container });
         }
 
         void Merge(DataSet ds, MethodInfo load, string name, int moDId, string[] exclude)
@@ -140,7 +404,7 @@ namespace U8Co
             }
         }
 
-        // 结构检查、写修改人（Pack）和保存，放在一个事务里：U8 正常返回才提交，中途任何拒绝或异常都整体回滚。
+        // 修改保存：结构检查、写修改人（Pack）和保存放在一个事务里，U8 正常返回才提交，中途任何拒绝或异常都整体回滚。
         // Pack 的拒绝直接抛；保存或提交的异常返回给调用方，由回读确认库里没变（提交时断线结果未知）。
         public Exception Save(DataSet ds, bool audited)
         {
@@ -169,7 +433,6 @@ namespace U8Co
             }
         }
 
-        // 保存之前的调用：出错时什么都没写，按 MoApi.Failed 报（IPC 503，其余 409 u8_rejected），并记下是哪一步。
         object Step(string name, MethodInfo m, object[] args)
         {
             try
@@ -193,46 +456,15 @@ namespace U8Co
             CoRows.Note(_item, "MoOrder " + text);
         }
 
-        static Net Load()
+        static MoOrderU8Net LoadNet()
         {
             lock (Gate)
             {
                 if (_net == null)
                 {
-                    _net = Net.Build();
+                    _net = MoOrderU8Net.Build();
                 }
                 return _net;
-            }
-        }
-
-        sealed class Net
-        {
-            public MethodInfo LoadData;
-            public MethodInfo LoadAudit;
-            public MethodInfo LoadAllocs;
-            public MethodInfo LoadSubs;
-            public MethodInfo Merge;
-            public MethodInfo StFlag;
-            public MethodInfo StApply;
-            public MethodInfo Save;
-            public MethodInfo AuditSave;
-
-            public static Net Build()
-            {
-                Assembly bf = MoU8Refl.Asm(MoU8Ctx.Dispatcher);
-                Type mom = MoU8Refl.Need(bf, MoU8Ctx.Dispatcher + ".MOMExecutor");
-                Net n = new Net();
-                n.LoadData = MoU8Refl.Proxy(mom, "BFMOrder_LoadData", 3);
-                n.LoadAudit = MoU8Refl.Proxy(mom, "BFMOrder_LoadAuditData", 3);
-                n.LoadAllocs = MoU8Refl.Proxy(mom, "BFMOrder_LoadMoAllocates", 3);
-                n.LoadSubs = MoU8Refl.Proxy(mom, "BFMOrder_LoadMoAllocateSubs", 3);
-                n.StFlag = MoU8Refl.Proxy(mom, "BFMomProcess_GetSTFlag", 2);
-                n.StApply = MoU8Refl.Proxy(mom, "BFMomProcess_GetSTApplyFlag", 2);
-                n.Save = MoU8Refl.Proxy(mom, "BFMomProcess_HMOSaveWithDocNoPara", 3);
-                n.AuditSave = MoU8Refl.Proxy(mom, "BFMomProcess_AuditdMoSave", 3);
-                Type rebuild = MoU8Refl.Need(MoU8Refl.Asm(Common), Common + ".DataObjectReBuilder");
-                n.Merge = MoU8Refl.Method(rebuild, "MergeWithExclude", new Type[] { typeof(DataSet), typeof(DataSet), typeof(string[]) });
-                return n;
             }
         }
     }

@@ -19,6 +19,7 @@ namespace U8Co
             CheckLines();
             CheckBill();
             CheckKeys();
+            CheckSaveCarryAndPartial();
             IaVoucherPairSelfTest.Run();
         }
 
@@ -37,8 +38,6 @@ namespace U8Co
                 IaType.PairOf("11", "调拨出库") == "", IaType.PairOf("09", "其他出库") == "", IaType.PairOf("09", "") == ""));
             Expect("iv source", All(IaType.Find("24").SourceOk(""), IaType.Find("30").SourceOk("01"), !IaType.Find("30").SourceOk("70"),
                 IaType.Find("09").SourceOk("70")));
-            Expect("iv retry gl", All(IaVoucherSave.SystemRefused("x " + IaVoucherSave.SystemRejected + " y"), !IaVoucherSave.SystemRefused("科目不存在"),
-                !IaVoucherSave.SystemRefused(null)));
             try
             {
                 IaVoucherAcct.HeadRank(Head("W1", "01", ""), Row("09", "1001", "0101", "W1"));
@@ -49,6 +48,73 @@ namespace U8Co
                 Expect("iv head class wh", ex.Status == 409);
             }
             Expect("iv pz year", IaVoucherBack.PzYear("2026IA0000000000001") == 2026);
+        }
+
+        // 存货核算 GlCarry 与 SaveVoucher JSON、第 2 张凭证失败的 Partial 映射。
+        static void CheckSaveCarryAndPartial()
+        {
+            IaPlan plan = SamplePlan("2026IA0000000000001", 1, "DEMO-001");
+            GlCarry carry = IaVoucherSave.Carry(plan, "801");
+            Expect("iv carry head", All(carry.FromModule, carry.OutSys == "IA", carry.OutSign == "存货核算",
+                carry.OutAccSet == "801", carry.OutYear == 2026, carry.OutPeriod == 9, carry.AddOrDele));
+            string json = GlSaveDto.Json(IaVoucherSave.Ask(plan, "801", "op002"));
+            Expect("iv json head", All(json.Contains("\"coutsysname\":\"IA\""), json.Contains("\"coutsign\":\"存货核算\""),
+                json.Contains("\"coutno_id\":\"2026IA0000000000001\""), json.Contains("\"coutaccset\":\"801\""),
+                json.Contains("\"ioutyear\":2026"), json.Contains("\"ioutperiod\":9")));
+            Expect("iv json line1", All(json.Contains("\"coutbillsign\":\"01\""), json.Contains("\"coutid\":\"DEMO-001\""),
+                json.Contains("\"doutbilldate\":\"2026-09-30T00:00:00\""), json.Contains("\"doutdate\":\"2026-09-15T00:00:00\""),
+                json.Contains("\"bvalueedit\":false"), json.Contains("\"bcodeedit\":false"),
+                json.Contains("\"ccodecontrol\":\"IA\""), json.Contains("\"cname\":\"op001\"")));
+            CheckSavePartial(plan);
+        }
+
+        static void CheckSavePartial(IaPlan first)
+        {
+            IaJob job = new IaJob();
+            first.Key.No = 12;
+            IaPlan second = SamplePlan("2026IA0000000000002", 2, "DEMO-002");
+            job.Plans.Add(first);
+            job.Plans.Add(second);
+            BridgeException rej = new BridgeException(409, "u8_rejected", "科目封存");
+            BridgeException e1 = IaVoucherSave.FailSave(job, first, rej);
+            Expect("iv fail 1st", All(e1.Status == 409, e1.Code == "u8_rejected", e1.Detail == null));
+            job.Done = 1;
+            BridgeException e2 = IaVoucherSave.FailSave(job, second, rej);
+            Expect("iv fail 2nd 409", All(e2.Status == 409, e2.Code == "u8_rejected", e2.Detail != null,
+                e2.Message.Contains("2026年9期 转-12"), e2.Message.Contains("2026IA0000000000001")));
+            BridgeException unk = new BridgeException(504, "outcome_unknown", "回读失败");
+            BridgeException e3 = IaVoucherSave.FailSave(job, second, unk);
+            Expect("iv fail 2nd 504", All(e3.Status == 504, e3.Code == "outcome_unknown", e3.Detail != null,
+                e3.Message.Contains("2026IA0000000000002"), e3.Message.Contains("2026年9期 转-12")));
+        }
+
+        static IaPlan SamplePlan(string pzId, int billId, string code)
+        {
+            IaPlan plan = new IaPlan();
+            plan.Key.Year = 2026;
+            plan.Key.Period = 9;
+            plan.Key.Sign = "转";
+            plan.Seq = 1;
+            plan.Date = "2026-09-30";
+            plan.PzId = pzId;
+            IaBill bill = new IaBill();
+            bill.Type = IaType.Find("01");
+            bill.Id = billId;
+            bill.Code = code;
+            plan.Bills.Add(bill);
+            plan.Draft.Lines.Add(Line("1405", 100m, 0m).Line);
+            plan.Draft.Lines.Add(Line("2202", 0m, 100m).Line);
+            IaLineSrc s1 = new IaLineSrc();
+            s1.BillType = "01";
+            s1.BillCode = code;
+            s1.BillDate = "2026-09-15";
+            s1.Control = "IA";
+            s1.Editable = false;
+            s1.CodeEditable = false;
+            plan.Src.Add(s1);
+            plan.Src.Add(new IaLineSrc());
+            plan.Operators[1] = "op001";
+            return plan;
         }
 
         static void CheckParse()

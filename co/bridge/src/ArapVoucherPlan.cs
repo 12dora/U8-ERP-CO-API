@@ -12,8 +12,7 @@ namespace U8Co
     // 取不出时用调用方的 cash_items，见 ArapCashItems）。
     internal static class ArapVoucherPlan
     {
-        // 实测 U8PzInsert.clsPZInsert.Transact 可导入 1002 行分录（GL_accvouch.inid 为 smallint）；
-        // 应收应付制单与处理制单统一上限 1000 行（足以覆盖 500 行发票 + 往来/税金及合并制单）。
+        // GL_accvouch.inid 为 smallint；应收应付制单与处理制单统一上限 1000 行（足以覆盖 500 行发票 + 往来/税金及合并制单）。
         public const int MaxEntries = 1000;
 
         // 合并制单：每张单据各自拼分录、按选项在本单内合并（不跨单据合并，同 U8 实测），

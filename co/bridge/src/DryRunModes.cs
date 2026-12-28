@@ -94,7 +94,7 @@ namespace U8Co
             // 其余已实测设置的前向路径由 U8 组件自行提交，预演仅做只读预检并停在组件之前，运行时以 validate 模式结束（见 MetaDryRun.Notes）。
             Add(list, "ia/post", Any, Any, Any, Rollback);
             Add(list, "ia/period_end", Any, Any, Any, Rollback);
-            // 存货核算制单：Prepare 的事务（取外部业务号）走到提交点由钩子回滚并结束，凭证导入不调用（同 arap/voucher）；
+            // 存货核算制单：Prepare 的事务（取外部业务号）走到提交点由钩子回滚并结束，不调用保存服务（同 arap/voucher）；
             // 取消制单整笔在事务里，回滚。
             Add(list, "ia/voucher", Any, Any, Any, Validate);
             Add(list, "ia/voucher/delete", Any, Any, Any, Rollback);
@@ -136,8 +136,8 @@ namespace U8Co
             "purchase_in create update delete verify generate",
             "other_in create update delete verify",
             "other_out create update delete verify",
-            // 期初结存新增走 EAI 导入（自行提交），停在 ProcessEx 之前；删除、审核在请求连接的事务里。
-            "stock_opening update delete verify | create",
+            // 期初结存新增、修改、删除、审核均经 USERPCO 在请求连接的事务里。
+            "stock_opening create update delete verify",
             "product_in create update delete verify generate",
             "material_out create update delete verify generate",
             "sale_out create update delete verify generate",
@@ -224,21 +224,20 @@ namespace U8Co
             {
                 Add(list, "gl/vouchers/" + state[i], Any, Any, Any, Rollback);
             }
-            // 新增 / 修改经 U8 应用服务保存（glSaveViaService=false 时 U8PzInsert.Transact），记账走 TransactionScope + VouchPostAll：
-            // 都停在组件之前。
+            // 新增 / 修改经 U8 应用服务保存，记账走 TransactionScope + VouchPostAll：都停在调用之前。
             Add(list, "gl/vouchers/create", Any, Any, Any, Validate);
             Add(list, "gl/vouchers/update", Any, Any, Any, Validate);
             Add(list, "gl/vouchers/post", Any, Any, Any, Validate);
             // 取消记账：请求连接上的一个事务（GlUnpost），走到提交点由钩子回滚。
             Add(list, "gl/vouchers/unpost", Any, Any, Any, Rollback);
-            // 红字冲销：Prepare 的事务（取外部业务号）走到提交点由钩子回滚并结束，凭证导入不调用（同 arap/voucher）。
+            // 红字冲销：Prepare 的事务（取外部业务号）走到提交点由钩子回滚并结束，不调用保存服务（同 arap/voucher）。
             Add(list, "gl/vouchers/reverse", Any, Any, Any, Validate);
             // 复制凭证：同 create，停在保存之前。
             Add(list, "gl/vouchers/copy", Any, Any, Any, Validate);
             // 现金流量录入：请求连接上的一个事务（GlCashFlow），组件保存、回读后走到提交点由钩子回滚。
             Add(list, "gl/vouchers/cash_flow", Any, Any, Any, Rollback);
             // 期间损益结转：U8 组件生成、分录核对完停在 U8 应用服务保存之前（GlPnl.Preview）；
-            // 自定义转账：算完、校验完停在凭证导入之前（GlTransfer.Preview）。
+            // 自定义转账：算完、校验完停在 U8 应用服务保存之前（GlTransfer.Preview）。
             Add(list, "gl/transfer/pnl", Any, Any, Any, Validate);
             Add(list, "gl/transfer/custom", Any, Any, Any, Validate);
             // 汇兑损益结转：组件算完、分录核对完停在 U8 应用服务保存之前（GlFx.Preview）。
@@ -268,16 +267,18 @@ namespace U8Co
             string[] sqlOps = new string[] { "archives/update", "archives/delete" };
             AddMany(list, sqlOps, "currency", Any, Rollback);
             AddMany(list, sqlOps, "voucher_sign", Any, Rollback);
-            // 汇率、供应商联系人：新增走 EAI 分发器（validate），修改、删除是受控 SQL。
-            AddMany(list, sqlOps, "exchange_rate", Any, Rollback);
-            AddMany(list, sqlOps, "vendor_contact", Any, Rollback);
+            // 汇率、供应商联系人：新增、修改、删除均为受控 SQL（提交钩子回滚）。
+            AddMany(list, ops, "exchange_rate", Any, Rollback);
+            AddMany(list, ops, "vendor_contact", Any, Rollback);
+            // 设备台账：仅支持新增，受控 SQL（提交钩子回滚）。
+            AddMany(list, new string[] { "archives/create" }, "equipment", Any, Rollback);
             // 收付款协议（新增、修改、删除）、自定义项档案和客户、供应商存货对照的修改、两种存货对照的删除：受控 SQL。
             AddMany(list, ops, "pay_agreement", Any, Rollback);
             AddMany(list, new string[] { "archives/update" }, "user_define", Any, Rollback);
             AddMany(list, sqlOps, ArcPairWrite.Contra, Any, Rollback);
             AddMany(list, sqlOps, ArcPairWrite.VenContra, Any, Rollback);
-            // 固定资产卡片修改（FaCardEdit）：受控 SQL 照常写、回读，提交钩子回滚；新增、撤销新增走 EAI（下面的 validate）。
-            AddMany(list, new string[] { "archives/update" }, "fa_card", Any, Rollback);
+            // 固定资产卡片（ArcFaWrite、FaCardEdit）：新增、修改、撤销新增均为受控 SQL，照常写、回读，提交钩子回滚。
+            AddMany(list, ops, "fa_card", Any, Rollback);
             AddMany(list, ops, Any, Any, Validate);
         }
 

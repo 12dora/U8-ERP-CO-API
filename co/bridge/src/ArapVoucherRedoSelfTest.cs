@@ -104,11 +104,12 @@ namespace U8Co
                 && Array.IndexOf(fields, ArapVoucherRedoReq.ExpectField) >= 0 && Array.IndexOf(fields, ArapVoucherIncome.Field) >= 0);
         }
 
-        // 预演时原号修改的导入停在 DryRun.Stop（不建 COM、不连库）。
+        // 预演时原号替换停在 DryRun.Stop（不连服务、不连库）。
         static void CheckDryRun()
         {
             VoucherPlan plan = new VoucherPlan();
             plan.Doc = new VoucherDoc();
+            plan.Doc.Flag = "AR";
             plan.Doc.VType = "26";
             plan.Doc.Code = "SV001";
             plan.Docs.Add(plan.Doc);
@@ -116,27 +117,32 @@ namespace U8Co
             plan.Key.Period = 9;
             plan.Key.Sign = "转";
             plan.Key.No = 12;
+            plan.Seq = 3;
             plan.Date = "2026-09-30";
+            plan.OutSign = "AR";
             plan.PzId = Pz;
             plan.Draft.Lines.Add(Line("1122", 113m, 0m));
             plan.Draft.Lines.Add(Line("6001", 0m, 113m));
+            RedoWork work = new RedoWork();
+            work.Plan = plan;
+            work.Key = plan.Key;
             bool stopped = false;
             DryRun.Begin(null);
             try
             {
-                ArapVoucherSave.Transact(null, plan, "AR", "maker", false);
+                ArapVoucherSave.Replace(null, work, "maker");
             }
             catch (DryRunDone done)
             {
                 object what;
                 stopped = done.Body.ContainsKey("detail") && ((Dictionary<string, object>)done.Body["detail"]).TryGetValue("stopped_before", out what)
-                    && (string)what == "U8PzInsert.Transact";
+                    && (string)what == GlDryRun.SaveStop();
             }
             finally
             {
                 DryRun.End();
             }
-            Expect("rd dry stops before transact", stopped);
+            Expect("rd dry stops before save", stopped);
         }
 
         // 借方行、贷方行各按发票的往来金额切分（单张也要正好凑满）；只改摘要（行数不变）、收入科目拆成两行都切得开；金额对不上切不开。
@@ -187,6 +193,9 @@ namespace U8Co
             object[] none = ArapVoucherParity.Role("");
             Expect("rd roles", All((int)ar[0] == 0, (string)ar[1] == "AR", (int)ar[2] == 0, (int)ar[3] == 0, (int)none[0] == 1,
                 (string)none[1] == ArapVoucherParity.Uncontrolled, (int)none[3] == 1));
+            RedoWork unkWork = new RedoWork { Key = new GlKey { Year = 2026, Period = 9, Sign = "转", No = 12 }, Ask = new VoucherRedoAsk { PzId = Pz } };
+            BridgeException unk = ArapVoucherRedoView.Unknown(unkWork, "回读失败");
+            Expect("rd unknown hint", All(unk.Status == 504, !unk.Message.Contains("repair: true"), unk.Message.Contains("新的幂等键")));
         }
 
         // 往来行（第 1 行）、收入拆成两行（第 2、3 行）、税额（第 4 行）；发票无税 100、税 13。

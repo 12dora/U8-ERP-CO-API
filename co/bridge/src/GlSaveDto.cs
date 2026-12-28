@@ -5,8 +5,9 @@ using System.Web.Script.Serialization;
 
 namespace U8Co
 {
-    // 经 U8 应用服务保存的一张总账凭证（gl/vouchers/create、update、copy；GlSaveSvc）：键（No 为 0 表示自动编号，U8 保存时取号）、
-    // 类别序号 isignseq、草稿、[制单日期, 制单人]、修改时从原凭证带过来的字段（新增为 null）和外部业务号。
+    // 经 U8 应用服务保存的一张凭证（GlSaveSvc，全部凭证写入共用）：键（No 为 0 表示自动编号，U8 保存时取号）、
+    // 类别序号 isignseq、草稿、[制单日期, 制单人]、来源列（Carry：修改总账凭证时抄自原凭证，模块制单时由调用方按单据填，
+    // 总账手工新增为 null）和外部业务号（空则保存前按总账凭证取号）。
     internal sealed class GlSaveAsk
     {
         public GlKey Key;
@@ -20,11 +21,8 @@ namespace U8Co
         public List<string> Roles;
         // 保存前凭证号已知（修改、手工编号的新增）：回应里的凭证号须与它相同。
         public bool Known;
-
-        public bool Update
-        {
-            get { return Carry != null; }
-        }
+        // 修改（原号整张替换）；否则是新增。
+        public bool Update;
 
         internal static GlSaveAsk Of(GlKey key, int seq, GlDraft draft, string[] when, GlCarry carry)
         {
@@ -35,15 +33,27 @@ namespace U8Co
             ask.Date = when[0];
             ask.Maker = when[1];
             ask.Carry = carry;
-            ask.Known = carry != null;
+            ask.Update = carry != null;
+            ask.Known = ask.Update;
+            return ask;
+        }
+
+        // 模块制单（应收应付、存货核算、红字冲销、自定义转账）的新增：carry 给来源列（可为 null），outNo 是调用方已取的外部业务号。
+        // key.No 大于 0 表示指定凭证号。凭证重做用同样的内容，另设 Update = true。
+        internal static GlSaveAsk Of(GlKey key, int seq, GlDraft draft, string[] when, GlCarry carry, string outNo)
+        {
+            GlSaveAsk ask = Of(key, seq, draft, when, carry);
+            ask.Update = false;
+            ask.Known = key.No > 0;
+            ask.OutNo = outNo ?? "";
             return ask;
         }
     }
 
-    // voucher/SaveVoucher 的 VoucherDto JSON（照 U8 客户端，不在进程内加载 U8 程序集）。字段与凭证导入报文（GlXml.Envelope）一一对应，
-    // 并补上 EAI 会写、U8 应用服务不会自己填的列（测试账套逐列核对）：ioutperiod = 期间，bvouchAddordele、bvouchmoneyhold 为 1。
-    // 表头的这些字段 U8 保存时抄到每条分录上。空值一律不送。仍与 EAI 不同的（实测）：空备注 ctext1 / ctext2 存 NULL（同 U8 客户端，
-    // EAI 存空串；修改时非空的原备注照送）；GL_CashTable 的 md_f / mc_f / nd_s / nc_s 存 0（EAI 为 NULL）。
+    // voucher/SaveVoucher 的 VoucherDto JSON（照 U8 客户端，不在进程内加载 U8 程序集）。
+    // 总账凭证另送 U8 应用服务不会自己填的列：ioutperiod = 期间，bvouchAddordele、bvouchmoneyhold 为 1；模块凭证按来源列送。
+    // 表头的这些字段 U8 保存时抄到每条分录上。空值一律不送：空备注 ctext1 / ctext2 存 NULL（同 U8 客户端，修改时非空的原备注照送）；
+    // GL_CashTable 的 md_f / mc_f / nd_s / nc_s 存 0。
     internal static class GlSaveDto
     {
         public static string Json(GlSaveAsk ask)
@@ -98,11 +108,11 @@ namespace U8Co
             return h;
         }
 
-        // 应收 / 应付凭证修改时保留原来源表头列；普通总账凭证沿用缺省（ioutperiod = 期间，两个标志为 true）。
+        // 模块凭证（应收、应付、存货核算）带来源表头列；普通总账凭证沿用缺省（ioutperiod = 期间，两个标志为 true）。
         static void ArapHead(Dictionary<string, object> h, GlSaveAsk ask)
         {
             GlCarry c = ask.Carry;
-            if (c != null && c.IsArap)
+            if (c != null && c.FromModule)
             {
                 Put(h, "coutsysname", c.OutSys);
                 Put(h, "coutaccset", c.OutAccSet);
@@ -121,7 +131,7 @@ namespace U8Co
         }
 
         // old：原凭证同一分录号上的 [原始单据类型, 原始单据号, 业务员]（→ coutbillsign / coutid / cname）；
-        // det：应收 / 应付凭证的分录来源与编辑标志（普通总账凭证为 null）。
+        // det：模块凭证的分录来源与编辑标志（普通总账凭证为 null）。
         static Dictionary<string, object> Line(GlLine line, int inid, string[] old, GlCarryLine det, string status)
         {
             bool debit = line.Debit != 0;
@@ -173,7 +183,7 @@ namespace U8Co
             Put(d, "ccodecontrol", det.CodeControl);
         }
 
-        // [md, mc]：借方有数（含红字负数）就记借方，否则记贷方（同 GlXml.Entry），两位小数。回读核对（GlSaveCheck）用同一口径。
+        // [md, mc]：借方有数（含红字负数）就记借方，否则记贷方，两位小数。回读核对（GlSaveCheck）用同一口径。
         internal static decimal[] Sides(GlLine line)
         {
             bool debit = line.Debit != 0;
@@ -181,7 +191,7 @@ namespace U8Co
             return debit ? new decimal[] { amount, 0m } : new decimal[] { 0m, amount };
         }
 
-        // 币种、汇率、原币：有汇率时本方向写原币（调用方给了原币就用它，否则本币 / 汇率，两位小数），另一方向不写。
+        // 币种、汇率、原币：有汇率时本方向写原币（明确给了原币含 0 就用它，否则本币 / 汇率，两位小数），另一方向不写。
         static void Foreign(Dictionary<string, object> d, GlLine line, bool debit, decimal amount)
         {
             Put(d, "cexch_name", line.Currency);
@@ -190,10 +200,10 @@ namespace U8Co
                 return;
             }
             d["nfrat"] = line.Rate;
-            d[debit ? "md_f" : "mc_f"] = Money(line.Fc != 0 ? line.Fc : amount / line.Rate);
+            d[debit ? "md_f" : "mc_f"] = Money(line.HasFc || line.Fc != 0 ? line.Fc : amount / line.Rate);
         }
 
-        // 数量写在本方向，单价 = 本币 / 数量（六位小数，同 GlXml 的 unit_price）。
+        // 数量写在本方向，单价 = 本币 / 数量（六位小数）。
         static void Quantity(Dictionary<string, object> d, GlLine line, bool debit, decimal amount)
         {
             if (line.Qty == 0)

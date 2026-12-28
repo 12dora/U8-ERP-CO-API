@@ -13,6 +13,9 @@ namespace U8Co
         public bool Ours;
         // 新增时：带本次外部业务号的新凭证张数（0、1，2 表示重号）。不为 0 就是已经保存了，不论内容是否相符。
         public int Sent;
+        // 新增按外部业务号查到唯一一张时的实际凭证号与外部业务号（已知号不符时供 504 指出实际保存的凭证）。
+        public int FoundNo;
+        public string OutNo = "";
         // Ours 那一张的每行都有凭证线索号 cpzchcode。
         public bool OursCode;
         // 修改时：该键下有行。
@@ -57,14 +60,14 @@ namespace U8Co
         static bool MatchRows(GlSaveAsk ask, List<Dictionary<string, object>> rows, List<GlLine> lines)
         {
             string maker = (ask.Maker ?? "").Trim();
-            bool checkArap = ask.Carry != null && ask.Carry.IsArap;
+            bool checkSource = ask.Carry != null && ask.Carry.FromModule;
             for (int i = 0; i < rows.Count; i++)
             {
                 if (!SameLine(rows[i], lines[i], i + 1) || GlSql.Col(rows[i], "cbill") != maker)
                 {
                     return false;
                 }
-                if (checkArap && !SameSource(rows[i], ask, i))
+                if (checkSource && !SameSource(rows[i], ask, i))
                 {
                     return false;
                 }
@@ -72,7 +75,7 @@ namespace U8Co
             return true;
         }
 
-        // 应收 / 应付凭证修改回读：每行须保留原 coutsysname、coutno_id 与编辑锁标志，避免退化成总账凭证或丢锁。
+        // 模块凭证回读：每行的 coutsysname、coutno_id 与编辑锁标志，避免退化成总账凭证或丢锁。
         static bool SameSource(Dictionary<string, object> row, GlSaveAsk ask, int index)
         {
             if (!GlSql.Col(row, "outsys").Equals(ask.Carry.OutSys ?? "", StringComparison.OrdinalIgnoreCase)
@@ -166,11 +169,27 @@ namespace U8Co
             {
                 return Unknown(key, "回读到多张凭证使用本次的外部业务号");
             }
+            if (WrongNo(key, f))
+            {
+                return MismatchedNo(key, f);
+            }
             if (f.IdValid || f.Sent == 1)
             {
                 return Saved(key, "回读到的凭证与请求不符");
             }
             return NotOurs(key, reply, f, update);
+        }
+
+        static bool WrongNo(GlKey key, GlSaveFacts f)
+        {
+            return f.Sent == 1 && f.FoundNo > 0 && key.No > 0 && f.FoundNo != key.No;
+        }
+
+        static BridgeException MismatchedNo(GlKey key, GlSaveFacts f)
+        {
+            GlKey found = new GlKey { Year = key.Year, Period = key.Period, Sign = key.Sign, No = f.FoundNo };
+            string ext = string.IsNullOrEmpty(f.OutNo) ? "" : "外部业务号 " + f.OutNo + " ";
+            return Saved(found, ext + "与请求的 " + key.Text() + " 不符");
         }
 
         // 找到了本次写的凭证：每行都有线索号且 U8 没有报错才算成功；U8 报了错（提交后才出的异常）一律 504。

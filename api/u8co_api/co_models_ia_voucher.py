@@ -115,7 +115,7 @@ class IaVoucherOneOut(BaseModel):
     model_config = _OUT
     pz_id: str = Field(description="外部业务号（凭证 coutno_id = 存货明细账 cPZID），取消制单要用")
     making_system: str | None = Field(
-        None, description="导入凭证时用的制单系统（IA，被拒时改用的 GL）；凭证上最终都写成 IA"
+        None, description="保存凭证时的制单系统（IA）"
     )
     year: int = Field(description="会计年度")
     period: int = Field(description="会计期间")

@@ -5,20 +5,18 @@ using System.Text;
 
 namespace U8Co
 {
-    // 自定义转账凭证的保存与标记（期间损益结转经 U8 应用服务保存，不在这里，见 GlPnl）。每张凭证：U8PzInsert.Transact 保存（自己提交）→ 桥的事务里照 U8 取外部业务号（Ap_CancelNo 的 PZ / GL 行，
-    // 同 GlReverse）、补标记、补 GL_CashTable.csign，提交。全部保存后在新连接上回读核对。
-    // 标记照 U8 生成的结转凭证：coutsign「自定义转账」、coutno_id = GL + 13 位、idoc=-1、coutsysname 为空
+    // 自定义转账凭证的保存与标记（期间损益结转经 U8 应用服务保存，不在这里，见 GlPnl）。每张凭证：GlSaveSvc.Insert 保存
+    // 并按外部业务号回读 → 桥的事务里补标记，提交。全部保存后在新连接上回读核对。
+    // 标记照 U8 生成的结转凭证：coutsign「自定义转账」、coutno_id = GL + 13 位（GlSaveSvc 取）、idoc=-1、coutsysname 为空
     // （不是 GL）、ioutyear 为空、ioutperiod = 期间、doutbilldate = 凭证日期、bvouchAddordele=0。凭证未审核、未记账。
     // 第一张保存之后出错（含第二张被 U8 拒绝）一律 504 outcome_unknown，消息列出已保存的凭证和补救办法。
     internal static class GlTransferSave
     {
-        const string PatchSql = "UPDATE GL_accvouch SET coutsign=?, coutno_id=?, idoc=-1, coutsysname=NULL, ioutyear=NULL,"
+        const string PatchSql = "UPDATE GL_accvouch SET coutsign=?, idoc=-1, coutsysname=NULL, ioutyear=NULL,"
             + " ioutperiod=?, doutbilldate=CONVERT(datetime, CONVERT(date, ?, 23)), bvouchAddordele=0" + GlState.KeyWhere
             + " AND ISNULL(ibook,0)=0";
         const string MarkedSql = "SELECT CONVERT(varchar(12), COUNT(*)) n FROM GL_accvouch" + GlState.KeyWhere
             + " AND coutsign=? AND coutno_id=? AND idoc=-1";
-        const string PatchCash = "UPDATE GL_CashTable SET csign=? WHERE iyear=? AND iPeriod=? AND iSignSeq=? AND iNo_id=?"
-            + " AND csign IS NULL";
         internal const string LineSql = "SELECT CONVERT(varchar(12), inid) inid, ccode, CONVERT(varchar(40), ISNULL(md,0)) md,"
             + " CONVERT(varchar(40), ISNULL(mc,0)) mc, ISNULL(coutsign,N'') outsign, ISNULL(coutno_id,N'') outno,"
             + " CONVERT(varchar(12), ISNULL(idoc,0)) idoc, ISNULL(coutsysname,N'') outsys FROM GL_accvouch" + GlState.KeyWhere
@@ -26,7 +24,7 @@ namespace U8Co
 
         public static void All(WorkContext ctx, GlTransferPlan plan)
         {
-            DryRun.Stop(ctx, "U8PzInsert.Transact");
+            DryRun.Stop(ctx, GlDryRun.SaveStop());
             // 核对模式不查结账、未记账、重复三道闸门，绝不能走到保存（GlTransfer.Run 已拒绝，这里兜底）。
             if (plan.Ask.Exclude)
             {
@@ -35,28 +33,36 @@ namespace U8Co
             for (int i = 0; i < plan.Vouchers.Count; i++)
             {
                 GlTransferVoucher v = plan.Vouchers[i];
-                string xml = GlXml.Envelope(true, v.Key, v.Draft, plan.Date, plan.Maker, null);
-                GlReply reply;
+                GlSaveAsk ask = Ask(plan, v);
                 try
                 {
-                    reply = GlSave.Transact(ctx, xml, v.Key);
+                    GlSaveSvc.Insert(ctx, ask);
                 }
                 catch (BridgeException ex)
                 {
-                    if (i == 0)
-                    {
-                        throw;
-                    }
-                    throw new BridgeException(504, "outcome_unknown", Saved(plan, "第 " + Int(i + 1) + " 张未保存（" + ex.Message + "）"));
+                    throw FailAt(plan, i, ex);
                 }
-                if (reply.No <= 0 || (reply.Period > 0 && reply.Period != v.Key.Period) || (reply.Year > 0 && reply.Year != v.Key.Year))
-                {
-                    CoRows.Note(ctx.Item, "GlTransfer reply year=" + Int(reply.Year) + " period=" + Int(reply.Period) + " no=" + Int(reply.No));
-                    throw new BridgeException(504, "outcome_unknown", Saved(plan, "第 " + Int(i + 1) + " 张 U8 未返回凭证号"));
-                }
-                v.Key.No = reply.No;
+                v.OutNo = ask.OutNo;
                 Mark(ctx, plan, v);
             }
+        }
+
+        internal static GlSaveAsk Ask(GlTransferPlan plan, GlTransferVoucher v)
+        {
+            v.Draft.Attachments = -1;
+            GlCarry carry = new GlCarry();
+            carry.OutSign = plan.Ask.OutSign;
+            return GlSaveAsk.Of(v.Key, v.Seq, v.Draft, new string[] { plan.Date, plan.Maker }, carry, "");
+        }
+
+        internal static BridgeException FailAt(GlTransferPlan plan, int index, BridgeException ex)
+        {
+            if (index == 0)
+            {
+                return ex;
+            }
+            string state = ex.Code == "outcome_unknown" ? "结果未确认" : "未保存";
+            return new BridgeException(504, "outcome_unknown", Saved(plan, "第 " + Int(index + 1) + " 张" + state + "（" + ex.Message + "）"));
         }
 
         static void Mark(WorkContext ctx, GlTransferPlan plan, GlTransferVoucher v)
@@ -69,14 +75,16 @@ namespace U8Co
                 ctx.Item.TranBefore = CoTrans.Count(conn);
                 if (ctx.Item.TranBefore != "0")
                 {
-                    throw new BridgeException(504, "outcome_unknown", Saved(plan, "导入后连接上仍有未结束的事务"));
+                    throw new BridgeException(504, "outcome_unknown", Saved(plan, "保存后连接上仍有未结束的事务"));
                 }
                 CoTrans.Begin(conn);
                 open = true;
-                v.OutNo = ArapVoucherNo.Allocate(conn, "GL");
-                GlSql.Exec(conn, PatchSql, GlSql.With(new object[] { plan.Ask.OutSign, v.OutNo, v.Key.Period, plan.Date },
+                if (GlState.LockOwned(conn, v.Key, v.OutNo) == null)
+                {
+                    throw new BridgeException(504, "outcome_unknown", Saved(plan, "补写前凭证已被改动或不存在"));
+                }
+                GlSql.Exec(conn, PatchSql, GlSql.With(new object[] { plan.Ask.OutSign, v.Key.Period, plan.Date },
                     GlSql.KeyArgs(v.Key)));
-                GlSql.Exec(conn, PatchCash, new object[] { v.Key.Sign, v.Key.Year, v.Key.Period, v.Seq, v.Key.No });
                 string n = Rows.Scalar(conn, MarkedSql, GlSql.With(GlSql.KeyArgs(v.Key), new object[] { plan.Ask.OutSign, v.OutNo }));
                 if ((n ?? "").Trim() != Int(v.Draft.Lines.Count))
                 {
@@ -184,13 +192,19 @@ namespace U8Co
             return body;
         }
 
-        // 已保存（含部分保存）时的消息：列出已拿到凭证号的凭证。
+        // 仅在 Insert 返回并写入 OutNo 后计入已保存（不含预分配凭证号但未保存的凭证）。
+        static bool IsSaved(GlTransferVoucher v)
+        {
+            return v.Key != null && v.Key.No > 0 && !string.IsNullOrEmpty(v.OutNo);
+        }
+
+        // 已保存（含部分保存）时的消息：列出已确认保存的凭证。
         static string Saved(GlTransferPlan plan, string why)
         {
             StringBuilder done = new StringBuilder();
             foreach (GlTransferVoucher v in plan.Vouchers)
             {
-                if (v.Key != null && v.Key.No > 0)
+                if (IsSaved(v))
                 {
                     done.Append(done.Length > 0 ? "、" : "").Append(v.Key.Text());
                 }
@@ -205,11 +219,15 @@ namespace U8Co
             int saved = 0;
             foreach (GlTransferVoucher v in plan.Vouchers)
             {
-                saved += v.Key != null && v.Key.No > 0 ? 1 : 0;
+                saved += IsSaved(v) ? 1 : 0;
             }
             if (saved == 0 || saved >= plan.Vouchers.Count)
             {
                 return "";
+            }
+            if (plan.Ask != null && plan.Ask.AllowRepeat)
+            {
+                return "。补救：本次启用了 allow_repeat，请先核对结果未确认的凭证，再按缺失的 tran_id 逐个提交；重复提交原请求会再次生成已保存的转账序号";
             }
             return "。补救：已保存的转账序号带有自定义转账标记时，审核、记账后再调用会按「本期已生成」跳过它、生成其余序号";
         }

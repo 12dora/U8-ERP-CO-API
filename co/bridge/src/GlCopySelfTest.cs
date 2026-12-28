@@ -111,8 +111,17 @@ namespace U8Co
             fx[0]["exch"] = "美元";
             fx[0]["rate"] = "7.1000000000";
             fx[0]["md_f"] = "173.8700";
-            GlLine foreign = GlCopySrc.Draft("转", "2026-02-01", fx, Cash()).Lines[0];
-            Expect("draft fc", foreign.Currency == "美元" && foreign.Rate == 7.1m && foreign.Fc == 173.87m);
+            GlDraft fxDraft = GlCopySrc.Draft("转", "2026-02-01", fx, Cash());
+            GlLine foreign = fxDraft.Lines[0];
+            Expect("draft fc", foreign.Currency == "美元" && foreign.Rate == 7.1m && foreign.Fc == 173.87m && foreign.HasFc && !fxDraft.Lines[1].HasFc);
+            fx[0]["md_f"] = "0.0000";
+            GlDraft zeroDraft = GlCopySrc.Draft("转", "2026-02-01", fx, Cash());
+            Expect("draft zero fc", zeroDraft.Lines[0].HasFc && zeroDraft.Lines[0].Fc == 0m);
+            Dictionary<string, object> dryZero = (Dictionary<string, object>)GlDryRun.Lines(zeroDraft)[0];
+            Expect("dry zero fc", dryZero.ContainsKey("fc") && (decimal)dryZero["fc"] == 0m);
+            string zeroJson = GlSaveDto.Json(GlSaveAsk.Of(new GlKey { Year = 2026, Period = 2, Sign = "转" }, 1, zeroDraft,
+                new string[] { "2026-02-01", "op001" }, null));
+            Expect("dto zero fc", zeroJson.Contains("\"md_f\":0"));
         }
 
         static List<Dictionary<string, object>> Cash()
@@ -139,7 +148,7 @@ namespace U8Co
             Expect("draft flow", two.Flows.Count == 1 && two.Flows[0].Item == "04" && two.Flows[0].Credit == 1234.50m);
         }
 
-        // 新凭证报文是总账来源：制单系统 GL，不带外部业务号、业务类型、单据号、业务员、备注。
+        // 新凭证报文是总账来源：不带外部系统、业务类型、单据号、业务员、备注。
         static void CheckXml()
         {
             GlKey key = new GlKey();
@@ -147,14 +156,12 @@ namespace U8Co
             key.Period = 2;
             key.Sign = "转";
             GlDraft draft = GlCopySrc.Draft("转", "2026-02-01", Source(), new List<Dictionary<string, object>>());
-            string xml = GlXml.Envelope(true, key, draft, new string[] { "2026-02-01", "张三" }, null, null);
-            Expect("xml origin", xml.Contains("<voucher_making_system>GL</voucher_making_system>") && xml.Contains("<reserve1/>")
-                && xml.Contains("<reserve2/>") && xml.Contains("<memo1/>") && xml.Contains("<bill_type/>")
-                && xml.Contains("<bill_id/>"));
-            Expect("xml add", xml.Contains("proc=\"add\"") && xml.Contains("<voucher_id/>"));
-            Expect("xml amount", xml.Contains("<natural_debit_currency>1234.50</natural_debit_currency>")
-                && xml.Contains("<debit_quantity>100</debit_quantity>"));
-            Expect("xml no origin ids", !xml.Contains("GL0000000900001") && !xml.Contains("0000000001"));
+            string json = GlSaveDto.Json(GlSaveAsk.Of(key, 1, draft, new string[] { "2026-02-01", "op001" }, null));
+            Expect("json insert", json.Contains("\"_status\":\"Insert\"") && !json.Contains("\"ino_id\""));
+            Expect("json no origin", !json.Contains("\"coutsysname\"") && !json.Contains("\"coutsign\"")
+                && !json.Contains("\"ctext1\"") && !json.Contains("\"coutbillsign\"") && !json.Contains("\"coutid\""));
+            Expect("json amount", json.Contains("\"md\":1234.5") && json.Contains("\"nd_s\":100"));
+            Expect("json no origin ids", !json.Contains("GL0000000900001") && !json.Contains("0000000001"));
         }
 
         static GlKey Target()
