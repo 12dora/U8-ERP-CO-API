@@ -33,9 +33,10 @@ cat > "$out/$name.txt" <<TEXT
 离线安装（Linux $arch，须已安装 Docker 与 Docker Compose 2.20.2 及以上版本）
 
 1. 将发布附件中的 install.sh 与本压缩包（$name.tar.gz）置于同一目录。
-2. 在该目录执行安装命令（脚本自动识别并导入同目录离线镜像包）：
-   - 配对安装：
-     sudo sh ./install.sh --pair <U8 连接服务地址:18089> --pair-code <配对码>
+2. 在该目录运行安装脚本（自动识别并导入同目录离线镜像包，导入完成后提示输入授权码）：
+   - 授权码安装：
+     sudo sh ./install.sh
+     授权码在 U8 应用服务器上生成，也可使用 --auth-code <授权码> 传入。
    - 连接文件安装：
      sudo sh ./install.sh --connect <连接文件.u8co-connect>
    - 升级已有部署目录（缺省 /opt/u8co）：

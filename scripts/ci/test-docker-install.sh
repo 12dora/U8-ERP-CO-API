@@ -12,6 +12,8 @@ BAD_IMG="${PREFIX}/u8-erp-co-api:${BAD_VER}"
 PAIR_PEER="${U8CO_PAIR_PEER:-$ROOT/api/tests/pair_peer.py}"
 PAIR_CODE="7K3M-Q9TX-2B4F-VWHJ"
 PAIR_CODE2="9P4W-M2RT-8C6N-KXYZ"
+PAIR_CODE3="5D8E-HJ2K-R7VA-3QNS"
+AUTH_CODE=""
 export COMPOSE_PROJECT_NAME="u8co-e2e-$$-$(date +%s)"
 
 WORK=$(mktemp -d)
@@ -24,14 +26,15 @@ step() { printf '==> %s\n' "$*"; }
 cleanup() {
   set +e
   for pid in "${PIDS[@]:-}"; do [[ -n "$pid" ]] && kill "$pid" 2>/dev/null || true; done
-  if [[ -f "$WORK/conn-dir/compose.yml" ]]; then
-    (cd "$WORK/conn-dir" && COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME}-conn" docker compose down -v --remove-orphans >/dev/null 2>&1) || true
-  fi
+  for sub in conn tty; do
+    [[ -f "$WORK/$sub-dir/compose.yml" ]] || continue
+    (cd "$WORK/$sub-dir" && COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME}-$sub" docker compose down -v --remove-orphans >/dev/null 2>&1) || true
+  done
   if [[ -f "$DIR/compose.yml" ]]; then
     (cd "$DIR" && docker compose down -v --remove-orphans >/dev/null 2>&1) || true
   fi
   if [[ -d "$WORK" ]] && docker image inspect "$API_IMG" >/dev/null 2>&1; then
-    docker run --rm --user 0 -v "$WORK:/work" "$API_IMG" sh -c 'rm -rf /work/deploy /work/conn-dir' >/dev/null 2>&1 || true
+    docker run --rm --user 0 -v "$WORK:/work" "$API_IMG" sh -c 'rm -rf /work/deploy /work/conn-dir /work/tty-dir' >/dev/null 2>&1 || true
   fi
   docker image rm -f "$BAD_IMG" "$API_IMG" >/dev/null 2>&1 || true
   rm -rf "$WORK"
@@ -79,68 +82,32 @@ build_images() {
   docker rm -f "$cid" >/dev/null
 }
 
+# 启动只服务一次的授权码测试服务端；AUTH_CODE = 指向测试桥 HOST_GW:FRONT_PORT 的授权码（测试桥转发到本服务端）。
 start_pair_peer() {
   local code=$1
+  : >"$WORK/pair.log"  # 不读到上一次的授权码
   PYTHONPATH="$ROOT/api" "${PY_CMD[@]}" "$PAIR_PEER" \
-    --port "$PAIR_PORT" --code "$code" \
+    --port "$PAIR_PORT" --code "$code" --advertise "${HOST_GW}:${FRONT_PORT}" \
     --bridge-url "http://${HOST_GW}:${FRONT_PORT}/u8co" \
-    --secret-file "$WORK/bridge.secret" --accounts 801,802 --once >"$WORK/pair.log" 2>&1 &
+    --secret-file "$WORK/bridge.secret" --accounts 801,802 --once >"$WORK/pair.log" 2>"$WORK/pair.err" &
   PIDS+=($!)
-  for _ in $(seq 1 20); do
-    python3 -c "import socket; s=socket.create_connection(('127.0.0.1', $PAIR_PORT), 0.2); s.close()" 2>/dev/null && return 0
+  for _ in $(seq 1 50); do
+    AUTH_CODE=$(head -n 1 "$WORK/pair.log" 2>/dev/null || true)
+    [[ "$AUTH_CODE" =~ ^[0-9A-Z]{4}(-[0-9A-Z]{1,4})+$ ]] && return 0
     sleep 0.2
   done
-  cat "$WORK/pair.log" >&2 || true; fail "配对测试服务未就绪"
+  cat "$WORK/pair.err" >&2 || true; fail "授权码测试服务端未就绪"
 }
 
 start_peers() {
-  [[ -f "$PAIR_PEER" ]] || fail "未找到配对测试服务：$PAIR_PEER"
+  [[ -f "$PAIR_PEER" ]] || fail "未找到授权码测试服务端：$PAIR_PEER"
   HOST_GW=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
   [[ -n "$HOST_GW" ]] || fail "未能获取 Docker 默认网桥网关地址"
   python3 -c 'import secrets; print(secrets.token_hex(32))' > "$WORK/bridge.secret"
   chmod 0600 "$WORK/bridge.secret"
-  step "启动测试桥与配对服务（$HOST_GW:$FRONT_PORT）"
+  step "启动测试桥与授权码测试服务端（$HOST_GW:$FRONT_PORT）"
   start_pair_peer "$PAIR_CODE"
-  PYTHONPATH="$ROOT/api" "${PY_CMD[@]}" - "$HOST_GW" "$FRONT_PORT" "$PAIR_PORT" "$WORK/bridge.secret" >"$WORK/mux.log" 2>&1 <<'PY' &
-import email.utils, hmac, http.client, json, pathlib, sys
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from u8co_api.co_crypto import SignedRequest, derive_keys, sign
-
-host, fport, pport, sec_path = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), pathlib.Path(sys.argv[4])
-class Mux(BaseHTTPRequestHandler):
-    def log_message(self, *a): pass
-    def _send(self, code, data, ctype="application/json; charset=utf-8"):
-        self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(data)))
-        self.end_headers(); self.wfile.write(data)
-    def _proxy_pair(self):
-        body = self.rfile.read(int(self.headers.get("Content-Length") or "0"))
-        hdrs = {k: v for k, v in self.headers.items() if k.lower() not in ("host", "connection")}
-        conn = http.client.HTTPConnection("127.0.0.1", pport, timeout=30)
-        try:
-            conn.request(self.command, self.path, body=body, headers=hdrs)
-            resp = conn.getresponse(); data = resp.read()
-            self._send(resp.status, data, resp.getheader("Content-Type") or "application/json")
-        finally: conn.close()
-    def do_GET(self):
-        if self.path == "/u8co/v1/health": self._send(200, b'{"ok":true,"version":"1"}')
-        else: self._send(404, b'{"ok":false}')
-    def do_POST(self):
-        if self.path.startswith("/u8co-pair/"): return self._proxy_pair()
-        raw = self.rfile.read(int(self.headers.get("Content-Length") or "0"))
-        sec = sec_path.read_text(encoding="ascii").strip()
-        req = SignedRequest("POST", self.path, raw, self.headers.get("X-U8co-Ts", ""), self.headers.get("X-U8co-Nonce", ""))
-        if not hmac.compare_digest(sign(derive_keys(sec)[0], req), self.headers.get("X-U8co-Sig", "")):
-            return self._send(401, b'{"ok":false,"code":"unauthorized","message":"bad sig"}')
-        doc = json.loads(raw or b"{}")
-        if self.path == "/u8co/v1/meta/accounts":
-            rows = [{"acc": a, "name": f"A{a}", "read_only": False} for a in doc.get("accounts", []) if a in ("801", "802")]
-            return self._send(200, json.dumps({"ok": True, "accounts": rows}).encode())
-        if self.path == "/u8co/v1/login-check":
-            ok = doc.get("acc") == "801" and doc.get("operator") == "op001" and bool(doc.get("password") or doc.get("password_enc"))
-            return self._send(200 if ok else 422, json.dumps({"ok": ok, "message": "" if ok else "bad"}).encode())
-        self._send(200, b'{"ok":true}')
-ThreadingHTTPServer((host, fport), Mux).serve_forever()
-PY
+  PYTHONPATH="$ROOT/api" "${PY_CMD[@]}" "$ROOT/scripts/ci/pair_front.py" "$HOST_GW" "$FRONT_PORT" "$PAIR_PORT" "$WORK/bridge.secret" >"$WORK/mux.log" 2>&1 &
   PIDS+=($!)
   for _ in $(seq 1 30); do
     curl -fsS --noproxy '*' "http://${HOST_GW}:${FRONT_PORT}/u8co/v1/health" >/dev/null 2>&1 && return 0
@@ -165,38 +132,47 @@ test_error_paths() {
   local rc=0
   PATH="$WORK/nodocker-bin" sh "$ROOT/api/linux/install.sh" --json \
     --dir "$WORK/no-docker" --image-prefix "$PREFIX" --version "$VER" \
-    --pair "192.0.2.10:18089" --pair-code "$PAIR_CODE" >"$WORK/e3.json" 2>/dev/null || rc=$?
+    --auth-code "$AUTH_CODE" >"$WORK/e3.json" 2>/dev/null || rc=$?
   assert_json_fail "$rc" 3 "$WORK/e3.json"
 
-  for bad_args in "--no-such-option" "--allow-simulated" "--connect a --connect b"; do
+  for bad_args in "--auth-code=" "--no-such-option" "--allow-simulated" "--connect a --connect b"; do
     rc=0
     sh "$ROOT/api/linux/install.sh" --json --dir "$WORK/bad" --image-prefix "$PREFIX" --version "$VER" $bad_args >"$WORK/e2.json" 2>/dev/null || rc=$?
     assert_json_fail "$rc" 2 "$WORK/e2.json"
   done
 
-  # 错误配对码返回 1 且输出 JSON。
+  # 校验不符的授权码返回 1 且输出 JSON。
   rc=0
   sh "$ROOT/api/linux/install.sh" --json --dir "$WORK/bad-code" --image-prefix "$PREFIX" --version "$VER" \
-    --pair "${HOST_GW}:${FRONT_PORT}" --pair-code "AAAA-BBBB-CCCC-DDDD" --listen "127.0.0.1:${ALT_PORT}" >"$WORK/e1.json" 2>/dev/null || rc=$?
+    --auth-code "$(bad_auth_code)" --listen "127.0.0.1:${ALT_PORT}" >"$WORK/e1.json" 2>/dev/null || rc=$?
   assert_json_fail "$rc" 1 "$WORK/e1.json"
+  grep -q '授权码有误' "$WORK/e1.json" || fail "校验不符的授权码未被识别：$(cat "$WORK/e1.json")"
+
+  # 新目录缺少授权码且没有终端：用法错误（退出码 2），不做任何改动。
+  rc=0
+  sh "$ROOT/api/linux/install.sh" --json --dir "$WORK/no-code" --image-prefix "$PREFIX" --version "$VER" >"$WORK/e4.json" 2>/dev/null || rc=$?
+  assert_json_fail "$rc" 2 "$WORK/e4.json"
+  rc=0
+  sh "$ROOT/api/linux/install.sh" --dir "$WORK/no-code" --image-prefix "$PREFIX" --version "$VER" </dev/null >/dev/null 2>&1 || rc=$?
+  [[ "$rc" -eq 2 && ! -e "$WORK/no-code" ]] || fail "无终端缺少授权码时期望退出码 2 且不建目录，实际 $rc"
 
   # 端口冲突：同地址拒绝，不同地址（127.0.0.2）不误报。
   python3 -c "import socket,time; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(('127.0.0.1',$BUSY_PORT)); s.listen(1); time.sleep(60)" &
   local bpid=$!; PIDS+=($!); sleep 0.3
   rc=0
   sh "$ROOT/api/linux/install.sh" --json --dir "$WORK/busy" --image-prefix "$PREFIX" --version "$VER" \
-    --pair "${HOST_GW}:${FRONT_PORT}" --pair-code "$PAIR_CODE" --listen "127.0.0.1:${BUSY_PORT}" >"$WORK/busy.json" 2>/dev/null || rc=$?
+    --auth-code "$AUTH_CODE" --listen "127.0.0.1:${BUSY_PORT}" >"$WORK/busy.json" 2>/dev/null || rc=$?
   assert_json_fail "$rc" 1 "$WORK/busy.json"
   kill "$bpid" 2>/dev/null || true
 }
 
 test_pair_and_connect_install() {
-  step "验证配对安装、app.key 权限与 --connect 不删原文件"
+  step "验证授权码安装、app.key 权限与 --connect 不删原文件"
   # 在 127.0.0.2:$API_PORT 启动占位监听，验证 127.0.0.1:$API_PORT 不被误报占用。
   python3 -c "import socket,time; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(('127.0.0.2',$API_PORT)); s.listen(1); time.sleep(60)" &
   local opid=$!; PIDS+=($!); sleep 0.2
   sh "$ROOT/api/linux/install.sh" --dir "$DIR" --image-prefix "$PREFIX" --version "$VER" \
-    --pair "${HOST_GW}:${FRONT_PORT}" --pair-code "$PAIR_CODE" --listen "127.0.0.1:${API_PORT}" >"$WORK/install.log" 2>&1
+    --auth-code "$AUTH_CODE" --listen "127.0.0.1:${API_PORT}" >"$WORK/install.log" 2>&1
   kill "$opid" 2>/dev/null || true
   [[ -x "$DIR/u8co" && -f "$DIR/app.key" ]] || fail "未生成 u8co 或 app.key"
   [[ "$(stat -c '%a' "$DIR/app.key")" == "600" ]] || fail "app.key 权限非 600"
@@ -217,6 +193,25 @@ PY
   [[ -f "$WORK/site.u8co-connect" ]] || fail "--connect 删除了调用方原文件"
   python3 -c 'import json,sys; d=json.loads(sys.stdin.read().splitlines()[-1]); assert d["ok"] is True' < "$WORK/conn.json"
   (cd "$WORK/conn-dir" && COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME}-conn" docker compose down -v --remove-orphans >/dev/null 2>&1) || true
+}
+
+# 授权码的最后一个字符改掉：校验不符。
+bad_auth_code() {
+  python3 -c 'import sys; c=sys.argv[1]; print(c[:-1] + ("1" if c[-1] != "1" else "2"))' "$AUTH_CODE"
+}
+
+test_tty_install() {
+  step "验证终端安装：先输入错误的授权码，重新询问后输入正确的授权码"
+  start_pair_peer "$PAIR_CODE3"
+  local rc=0
+  COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME}-tty" python3 "$ROOT/scripts/ci/tty_answers.py" "$(bad_auth_code)" "$AUTH_CODE" "$WORK/tty.log" \
+    sh "$ROOT/api/linux/install.sh" --dir "$WORK/tty-dir" --image-prefix "$PREFIX" --version "$VER" \
+    --listen "127.0.0.1:${ALT_PORT}" || rc=$?
+  [[ "$rc" -eq 0 ]] || { cat "$WORK/tty.log" >&2; fail "终端安装失败，退出码 $rc"; }
+  grep -q '授权码有误' "$WORK/tty.log" || fail "错误的授权码未提示重新输入"
+  curl -fsS --noproxy '*' "http://127.0.0.1:${ALT_PORT}/healthz" \
+    | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["configured"]'
+  (cd "$WORK/tty-dir" && COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME}-tty" docker compose down -v --remove-orphans >/dev/null 2>&1) || true
 }
 
 test_u8co_commands() {
@@ -283,7 +278,7 @@ HTTPServer(('127.0.0.1', $API_PORT), H).serve_forever()
 }
 
 test_upgrade_repair_and_uninstall() {
-  step "验证升级保持设置与前缀、失败回退、已有目录重新配对与 uninstall"
+  step "验证升级保持设置与前缀、失败回退、u8co connect 重新连接与 uninstall"
   printf 'U8CO_EXTRA_KEEP=ok-123\n' >> "$DIR/.env"
   printf 'services:\n  u8co-api:\n    mem_limit: 256m\n' > "$DIR/compose.override.yml"
   cp "$DIR/.env" "$WORK/env.before"
@@ -306,15 +301,14 @@ test_upgrade_repair_and_uninstall() {
   sh "$ROOT/api/linux/install.sh" --dir "$DIR" --version "$VER" --listen "127.0.0.1:${API_PORT2}" >/dev/null
   curl -fsS --noproxy '*' "http://127.0.0.1:${API_PORT2}/healthz" >/dev/null || fail "--listen 未生效"
 
-  # 更换连接密钥并在已有目录上重新配对：其余设置不变，容器重建后检查通过。
+  # 更换连接密钥后用 u8co connect 重新连接：其余设置不变，容器重建后检查通过。
   python3 -c 'import secrets; print(secrets.token_hex(32))' > "$WORK/bridge.secret"
   local new_sec; new_sec=$(tr -d '[:space:]' < "$WORK/bridge.secret")
   start_pair_peer "$PAIR_CODE2"
-  sh "$ROOT/api/linux/install.sh" --dir "$DIR" --version "$VER" \
-    --pair "${HOST_GW}:${FRONT_PORT}" --pair-code "$PAIR_CODE2" >/dev/null
-  grep -q '^U8CO_EXTRA_KEEP=ok-123$' "$DIR/.env" || fail "重新配对丢失了自定义环境变量"
-  grep -q 'mem_limit: 256m' "$DIR/compose.override.yml" || fail "重新配对修改了 compose.override.yml"
-  [[ "$(cd "$DIR" && docker compose exec -T u8co-api cat /run/secrets/u8co_bridge_secret | tr -d '[:space:]')" == "$new_sec" ]] || fail "重新配对未更新连接密钥"
+  "$DIR/u8co" connect "$AUTH_CODE" >/dev/null
+  grep -q '^U8CO_EXTRA_KEEP=ok-123$' "$DIR/.env" || fail "重新连接丢失了自定义环境变量"
+  grep -q 'mem_limit: 256m' "$DIR/compose.override.yml" || fail "重新连接修改了 compose.override.yml"
+  [[ "$(cd "$DIR" && docker compose exec -T u8co-api cat /run/secrets/u8co_bridge_secret | tr -d '[:space:]')" == "$new_sec" ]] || fail "重新连接未更新连接密钥"
   "$DIR/u8co" check >/dev/null
 
   "$DIR/u8co" uninstall >/dev/null
@@ -329,6 +323,7 @@ main() {
   start_peers
   test_error_paths
   test_pair_and_connect_install
+  test_tty_install
   test_u8co_commands
   test_upgrade_repair_and_uninstall
   printf '端到端测试全部通过。\n'

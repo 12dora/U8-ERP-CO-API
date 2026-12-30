@@ -4,7 +4,7 @@
 set -eu
 
 VERSION="@VERSION@" IMAGE_PREFIX="@IMAGE_PREFIX@" DIR="/opt/u8co"
-IMAGES_FILE="" PAIR_ADDR="" PAIR_CODE="" CONNECT_SRC="" LISTEN_ARG=""
+IMAGES_FILE="" AUTH_ARG="" CONNECT_SRC="" LISTEN_ARG=""
 ARCH="" API_IMAGE="" TMP_DIR="" SETUP_JSON=""
 JSON_OUT=0 PREFIX_GIVEN=0 EXISTING=0 AUTO_KEY_FILE=0
 
@@ -15,8 +15,7 @@ usage() {
   --image-prefix P     镜像仓库前缀（发布脚本已内置）
   --version V          镜像版本（发布脚本已内置）
   --images FILE        离线镜像包（未指定时自动查找当前目录）
-  --pair HOST[:PORT]   U8 连接服务地址（缺省端口 18089）
-  --pair-code CODE     配对码（XXXX-XXXX-XXXX-XXXX）
+  --auth-code CODE     U8 应用服务器上生成的授权码（未指定时在终端中询问）
   --connect FILE       连接文件（*.u8co-connect，不删除原文件）
   --listen IP[:PORT]   API 服务监听地址（缺省 127.0.0.1:8080）
   --json | --help      JSON 输出最终结果 / 显示本说明
@@ -32,7 +31,7 @@ info() { if [ "$JSON_OUT" -eq 1 ]; then printf '%s\n' "$*" >&2; else printf '%s\
 die() { printf '错误：%s\n' "$*" >&2; emit_err_json "$*"; exit 1; }
 die_usage() { printf '错误：%s\n' "$*" >&2; emit_err_json "$*"; exit 2; }
 cleanup() { _r=$?; [ -n "$TMP_DIR" ] && rm -rf "$TMP_DIR" 2>/dev/null || true; return "$_r"; }
-on_signal() { printf '已中断：重新执行安装命令即可继续；提示配对已结束时，请重新生成安装命令。\n' >&2; emit_err_json "操作已中断，请重新执行安装命令"; exit 130; }
+on_signal() { printf '已中断：重新执行本命令即可继续；授权码已使用或已过期时，请在 U8 应用服务器上生成新的授权码。\n' >&2; emit_err_json "操作已中断，请重新执行本命令"; exit 130; }
 
 ensure_tmp() {
   [ -n "$TMP_DIR" ] && return 0
@@ -110,7 +109,7 @@ ensure_api_image() {
   fi
   if ! docker image inspect "$API_IMAGE" >/dev/null 2>&1; then
     info "正在拉取镜像：$API_IMAGE"
-    docker pull "$API_IMAGE" >&2 || die "镜像拉取失败：$API_IMAGE"
+    docker pull "$API_IMAGE" >&2 || die "镜像拉取失败：$API_IMAGE。离线安装时，请将离线镜像包 u8-erp-co-images-${VERSION}-linux-${ARCH}.tar.gz 与 install.sh 放在同一目录，并在该目录中重新执行安装命令"
   fi
   ensure_tmp
   docker run --rm "$API_IMAGE" cat /app/linux/u8co > "$TMP_DIR/new.u8co" || die "未能从镜像提取 u8co 命令：$API_IMAGE"
@@ -165,9 +164,9 @@ run_setup() {
   _rc=0; set +e
   if [ "$JSON_OUT" -eq 1 ]; then
     SETUP_JSON="$TMP_DIR/setup.json"
-    docker run --rm --user 0 -e "U8CO_SETUP_HOST_DIR=$DIR" -v "$DIR:/setup" "$API_IMAGE" setup --json "$@" > "$SETUP_JSON"
+    docker run --rm --log-driver none --user 0 -e "U8CO_SETUP_HOST_DIR=$DIR" -v "$DIR:/setup" "$API_IMAGE" setup --json "$@" > "$SETUP_JSON"
   else
-    docker run --rm $_mode --user 0 -e "U8CO_SETUP_HOST_DIR=$DIR" -v "$DIR:/setup" "$API_IMAGE" setup "$@"
+    docker run --rm $_mode --log-driver none --user 0 -e "U8CO_SETUP_HOST_DIR=$DIR" -v "$DIR:/setup" "$API_IMAGE" setup "$@"
   fi
   _rc=$?; set -e; return "$_rc"
 }
@@ -175,8 +174,8 @@ run_setup() {
 run_source_setup() {
   _cname=""
   set -- --image-prefix "$IMAGE_PREFIX" --image-version "$VERSION"
-  if [ -n "$PAIR_ADDR" ]; then
-    set -- "$@" --pair "$PAIR_ADDR" --pair-code "$PAIR_CODE"
+  if [ -n "$AUTH_ARG" ]; then
+    set -- "$@" "$AUTH_ARG"
   elif [ -n "$CONNECT_SRC" ]; then
     [ -f "$CONNECT_SRC" ] || die "未找到连接文件：$CONNECT_SRC"
     _cname=".u8co-connect-$$.tmp"
@@ -194,24 +193,12 @@ run_source_setup() {
   return "$_rc"
 }
 
-prompt_missing_source() {
-  _tty=0
-  [ -t 1 ] && [ "$JSON_OUT" -eq 0 ] && ( : </dev/tty >/dev/null ) 2>/dev/null && _tty=1
-  if [ -n "$PAIR_ADDR" ] && [ -z "$PAIR_CODE" ]; then
-    [ "$_tty" -eq 1 ] || die_usage "缺少 --pair-code 参数"
-    printf '配对码（XXXX-XXXX-XXXX-XXXX）：' >/dev/tty
-    IFS= read -r PAIR_CODE </dev/tty || die_usage "输入已结束"
-    [ -n "$PAIR_CODE" ] || die_usage "配对码不能为空"
-    return 0
-  fi
-  [ "$EXISTING" -eq 0 ] && [ -z "$PAIR_ADDR" ] && [ -z "$CONNECT_SRC" ] || return 0
+# 新目录没有连接来源时，由 setup 在终端里询问授权码；没有终端时报用法错误。
+ask_auth_code() {
+  [ "$EXISTING" -eq 0 ] && [ -z "$AUTH_ARG" ] && [ -z "$CONNECT_SRC" ] || return 0
   for _cf in "$DIR"/*.u8co-connect; do [ -f "$_cf" ] && return 0; done
-  [ "$_tty" -eq 1 ] || die_usage "缺少连接参数：请提供 --pair <地址> --pair-code <配对码> 或 --connect <连接文件>"
-  printf 'U8 连接服务地址（如 192.0.2.10:18089）：' >/dev/tty
-  IFS= read -r PAIR_ADDR </dev/tty || die_usage "输入已结束"
-  printf '配对码（XXXX-XXXX-XXXX-XXXX）：' >/dev/tty
-  IFS= read -r PAIR_CODE </dev/tty || die_usage "输入已结束"
-  [ -n "$PAIR_ADDR" ] && [ -n "$PAIR_CODE" ] || die_usage "U8 连接服务地址与配对码均不能为空"
+  [ "$JSON_OUT" -eq 0 ] && [ -t 0 ] && [ -t 1 ] || die_usage "缺少连接参数：请在终端中运行，或提供 --auth-code <授权码> 或 --connect <连接文件>"
+  AUTH_ARG="--auth-code"
 }
 
 rollback_upgrade() {
@@ -244,7 +231,7 @@ setup_failed() {
   exit "$1"
 }
 
-# 新部署，或在已有部署上重新配对。连接设置已更换，失败时不恢复旧设置。
+# 新部署，或在已有部署上重新连接。连接设置已更换，失败时不恢复旧设置。
 install_with_source() {
   _rc=0; run_source_setup || _rc=$?
   [ "$_rc" -eq 0 ] || setup_failed "$_rc"
@@ -257,9 +244,9 @@ install_with_source() {
 parse_args() {
   while [ $# -gt 0 ]; do
     case "$1" in
-      --dir|--image-prefix|--version|--images|--pair|--pair-code|--connect|--listen)
+      --dir|--image-prefix|--version|--images|--auth-code|--connect|--listen)
         [ $# -ge 2 ] || die_usage "缺少 $1 参数值"; _opt=$1; _val=$2; shift 2 ;;
-      --dir=*|--image-prefix=*|--version=*|--images=*|--pair=*|--pair-code=*|--connect=*|--listen=*)
+      --dir=*|--image-prefix=*|--version=*|--images=*|--auth-code=*|--connect=*|--listen=*)
         _opt=${1%%=*}; _val=${1#*=}; shift ;;
       --json) JSON_OUT=1; shift; continue ;;
       -h|--help) usage; exit 0 ;;
@@ -268,7 +255,7 @@ parse_args() {
     case "$_opt" in
       --dir) DIR=$_val ;; --image-prefix) IMAGE_PREFIX=$_val; PREFIX_GIVEN=1 ;;
       --version) VERSION=$_val ;; --images) IMAGES_FILE=$_val ;;
-      --pair) PAIR_ADDR=$_val ;; --pair-code) PAIR_CODE=$_val ;;
+      --auth-code) case "$_val" in ""|--*) die_usage "缺少 --auth-code 参数值" ;; esac; AUTH_ARG="--auth-code=$_val" ;;
       --connect) [ -z "$CONNECT_SRC" ] || die_usage "不能重复指定 --connect"; CONNECT_SRC=$_val ;;
       --listen) LISTEN_ARG=$_val ;;
     esac
@@ -279,10 +266,10 @@ main() {
   trap cleanup EXIT; trap on_signal INT TERM
   for _x in "$@"; do if [ "$_x" = "--json" ]; then JSON_OUT=1; fi; done
   parse_args "$@"
-  [ -n "$PAIR_ADDR" ] && [ -n "$CONNECT_SRC" ] && die_usage "--pair 与 --connect 不能同时使用"
-  [ -n "$PAIR_CODE" ] && [ -z "$PAIR_ADDR" ] && die_usage "--pair-code 须与 --pair 配合使用"
+  [ -n "$AUTH_ARG" ] && [ -n "$CONNECT_SRC" ] && die_usage "--auth-code 与 --connect 不能同时使用"
   case "$VERSION" in ""|@*@) die_usage "未指定版本：请使用 --version 指定镜像版本" ;; esac
   [ -f "$DIR/.env" ] && EXISTING=1
+  ask_auth_code
   check_env
   if [ "$EXISTING" -eq 1 ] && [ "$PREFIX_GIVEN" -eq 0 ]; then
     _cur=$(cd "$DIR" && docker compose config --images 2>/dev/null | grep -E '(^|/)u8-erp-co-api:' | head -n 1 || true)
@@ -293,10 +280,9 @@ main() {
   fi
   case "$IMAGE_PREFIX" in ""|@*@) die_usage "未指定镜像仓库前缀：请使用 --image-prefix 指定" ;; esac
   IMAGE_PREFIX=${IMAGE_PREFIX%/}; API_IMAGE="${IMAGE_PREFIX}/u8-erp-co-api:${VERSION}"
-  prompt_missing_source
   [ "$EXISTING" -eq 0 ] && check_port_free
   prepare_dir; ensure_api_image
-  if [ "$EXISTING" -eq 1 ] && [ -z "$PAIR_ADDR" ] && [ -z "$CONNECT_SRC" ]; then upgrade_existing; else install_with_source; fi
+  if [ "$EXISTING" -eq 1 ] && [ -z "$AUTH_ARG" ] && [ -z "$CONNECT_SRC" ]; then upgrade_existing; else install_with_source; fi
   rm -f "$DIR/.env.previous"
   if [ "$JSON_OUT" -eq 1 ]; then emit_setup_json || die "未能读取安装结果"; return 0; fi
   info "部署完成。"
