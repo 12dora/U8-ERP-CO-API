@@ -18,6 +18,16 @@ function Get-HmacSha256([byte[]]$Key, [string]$Text) {
     try { return , $hmac.ComputeHash([System.Text.Encoding]::ASCII.GetBytes($Text)) } finally { $hmac.Dispose() }
 }
 
+# 固定时间比较字节数组，避免提前返回泄露匹配长度。
+function Test-FixedTimeEqual([byte[]]$Left, [byte[]]$Right) {
+    if ($null -eq $Left -or $null -eq $Right -or $Left.Length -ne $Right.Length) { return $false }
+    $diff = 0
+    for ($i = 0; $i -lt $Left.Length; $i++) {
+        $diff = $diff -bor ($Left[$i] -bxor $Right[$i])
+    }
+    return ($diff -eq 0)
+}
+
 # Windows 自带的 PBKDF2（bcrypt.dll，Windows 7、Server 2008 R2 起）。
 # .NET Framework 4.7.2 起 Rfc2898DeriveBytes 才能指定 SHA-256，只装 API 服务的计算机可能更旧。
 $script:BcryptSource = @"
@@ -154,4 +164,50 @@ function ConvertTo-ConnectionContent($Connection, [string]$Password) {
     if ([string]::IsNullOrEmpty($Password)) { return $text }
     $envelope = Protect-ConnectionText $text $Password (New-RandomBytes 16) (New-RandomBytes 16)
     return (ConvertTo-Json -InputObject $envelope -Compress -Depth 4) + "`n"
+}
+
+# ---- 在线配对码与校验（共用 connection_vectors.json 的 pair 向量）----
+
+$script:PairAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+$script:PairSalt = "u8co-pair/v1"
+$script:PairClaimLabel = "u8co-pair/claim"
+$script:PairIterations = 600000
+
+# 16 位 Crockford Base32（80 位随机熵）；256 为 32 的整数倍，按位与 31 无偏差。
+function New-PairCode {
+    $bytes = New-RandomBytes 16
+    $chars = New-Object char[] 16
+    for ($i = 0; $i -lt 16; $i++) {
+        $chars[$i] = $script:PairAlphabet[$bytes[$i] -band 31]
+    }
+    return (New-Object string (, $chars))
+}
+
+function ConvertTo-PairCode([string]$Raw) {
+    if ([string]::IsNullOrWhiteSpace($Raw)) { throw "配对码不能为空" }
+    $clean = ($Raw.ToUpperInvariant() -replace '[-\s]+', '')
+    $clean = $clean.Replace('O', '0').Replace('I', '1').Replace('L', '1')
+    if ($clean -cnotmatch '^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{16}\z') {
+        throw "配对码格式无效，须为 16 位 Crockford Base32 字符"
+    }
+    return $clean
+}
+
+function Format-PairCode([string]$Code) {
+    $norm = ConvertTo-PairCode $Code
+    return ($norm.Substring(0, 4) + "-" + $norm.Substring(4, 4) + "-" + $norm.Substring(8, 4) + "-" + $norm.Substring(12, 4))
+}
+
+function Get-PairProof([string]$Code, [int]$Iterations = $script:PairIterations) {
+    $norm = ConvertTo-PairCode $Code
+    $key = Get-Pbkdf2Key ([System.Text.Encoding]::ASCII.GetBytes($norm)) ([System.Text.Encoding]::ASCII.GetBytes($script:PairSalt)) $Iterations 32
+    $mac = Get-HmacSha256 $key $script:PairClaimLabel
+    return [System.BitConverter]::ToString($mac).Replace("-", "").ToLowerInvariant()
+}
+
+function Test-PairProof([string]$Submitted, [string]$Expected) {
+    if ([string]::IsNullOrEmpty($Submitted) -or $Submitted -cnotmatch '^[0-9a-f]{64}\z') { return $false }
+    $left = [System.Text.Encoding]::ASCII.GetBytes($Submitted)
+    $right = [System.Text.Encoding]::ASCII.GetBytes($Expected)
+    return (Test-FixedTimeEqual $left $right)
 }
