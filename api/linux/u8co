@@ -1,0 +1,308 @@
+#!/bin/sh
+# U8 CO API Linux 管理命令（POSIX sh，按自身真实路径定位部署目录）。
+set -eu
+
+DIR="" TMP_DIR="" STAGED_PATH="" PW_MODE="" PW_PATH=""
+NEED_STDIN=0 STAGE_SEQ=0 JSON_OUT=0
+RELEASE_BASE="${U8CO_RELEASE_BASE:-https://github.com/12dora/U8-ERP-CO-API/releases}"
+
+usage() {
+  cat <<'EOF'
+用法：u8co <命令> [参数]
+  status [--json]                   查看服务状态、版本与健康检查
+  check|test [--json] [选项]        检查配置与 U8 连接服务连通性
+  start | stop | restart | logs     启停服务或查看容器日志
+  setup [选项...]                   更改设置并重新启动服务
+  open (--cert F --key F | --pfx F | --self-signed [名称]) [--port N]
+  close [--port N]                  对外开放 HTTPS / 恢复仅本机 HTTP
+  keys|policy|oidc|stats|accounts   在 API 服务容器内执行管理子命令
+  events ...                        在事件推送服务容器内执行 u8co-events
+  backup|restore FILE [--password-file F]
+  upgrade [VERSION] | uninstall     升级部署目录 / 移除容器并保留数据
+  help                              显示本说明
+EOF
+}
+
+# 命令带 --json 时，失败也在标准输出给出一个 JSON 对象。
+fail() {
+  printf '错误：%s\n' "$2" >&2
+  if [ "$JSON_OUT" -eq 1 ]; then
+    printf '{"ok":false,"error":{"message":"%s"}}\n' "$(printf '%s' "$2" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\n' ' ')" >&3
+  fi
+  exit "$1"
+}
+die() { fail 1 "$*"; }
+die_usage() { fail 2 "$*"; }
+cleanup() { _r=$?; [ -n "$TMP_DIR" ] && rm -rf "$TMP_DIR" 2>/dev/null || true; return "$_r"; }
+on_signal() { exit 130; }
+require_dir() { [ -f "$DIR/.env" ] || die "部署目录未初始化（缺少 .env）：$DIR"; }
+compose() { (cd "$DIR" && docker compose "$@"); }
+compose_quiet() { (cd "$DIR" && docker compose --progress quiet "$@"); }
+compose_exec() { if [ -t 0 ] && [ -t 1 ]; then compose exec "$@"; else compose exec -T "$@"; fi; }
+has_help() { for _x in "$@"; do case "$_x" in -h|--help) return 0 ;; esac; done; return 1; }
+no_args() { _n=$1; shift; if has_help "$@"; then printf '用法：u8co %s\n' "$_n"; exit 0; fi; [ $# -eq 0 ] || die_usage "$_n 不接受参数：$1"; }
+
+ensure_tmp() {
+  [ -n "$TMP_DIR" ] && return 0
+  TMP_DIR=$(mktemp -d) || die "无法创建临时目录"
+  chmod 0700 "$TMP_DIR" && mkdir -p "$TMP_DIR/in" && chmod 0700 "$TMP_DIR/in" || die "无法初始化临时目录"
+}
+
+resolve_dir() {
+  _p=$0
+  case "$_p" in */*) ;; *) _p=$(command -v "$_p" 2>/dev/null || printf '%s' "$_p") ;; esac
+  command -v readlink >/dev/null 2>&1 && { _r=$(readlink -f "$_p" 2>/dev/null || true); [ -n "$_r" ] && _p=$_r; }
+  while [ -L "$_p" ]; do
+    _t=$(readlink "$_p" 2>/dev/null || break)
+    case "$_t" in /*) _p=$_t ;; *) _p="$(dirname "$_p")/$_t" ;; esac
+  done
+  (cd "$(dirname "$_p")" && pwd -P)
+}
+
+api_image() {
+  _img=$(compose config --images 2>/dev/null | grep -E '(^|/)u8-erp-co-api:' | head -n 1 || true)
+  [ -n "$_img" ] || die "未能从部署配置读取 API 服务镜像名称"
+  printf '%s\n' "$_img"
+}
+
+stage_file() {
+  if [ "$1" = "-" ]; then NEED_STDIN=1; STAGED_PATH="-"; return 0; fi
+  [ -f "$1" ] || die "未找到文件：$1"
+  ensure_tmp; STAGE_SEQ=$((STAGE_SEQ + 1)); _name="f${STAGE_SEQ}-$(basename "$1")"
+  cp "$1" "$TMP_DIR/in/$_name" || die "无法暂存文件：$1"
+  chmod 0600 "$TMP_DIR/in/$_name" || die "无法设置暂存文件权限"
+  STAGED_PATH="/u8co-in/$_name"
+}
+
+is_file_opt() {
+  case "$1" in
+    --connect|--connect-password-file|--pair-code-file|--bridge-secret-file|\
+    --tls-cert|--tls-key|--tls-pfx|--tls-pfx-password-file|--events-password-file|--password-file) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+run_setup() {
+  require_dir; _img=$(api_image) || exit 1; NEED_STDIN=0; _n=$#; _i=0
+  while [ "$_i" -lt "$_n" ]; do
+    _a=$1; shift; _i=$((_i + 1)); _opt=${_a%%=*}
+    case "$_opt" in
+      --dir|--runtime|--owner|--image-prefix|--image-version) die_usage "不支持 $_opt：u8co 仅管理其所在的部署目录，升级请使用 u8co upgrade" ;;
+      --key-file)
+        if [ "$_a" != "$_opt" ]; then _v=${_a#*=}
+        elif [ "$_i" -lt "$_n" ]; then _v=$1; shift; _i=$((_i + 1))
+        else die_usage "缺少 --key-file 参数值"; fi
+        case "$_v" in ""|"."|".."|*/*) die_usage "--key-file 仅支持部署目录内的纯文件名：$_v" ;; esac
+        set -- "$@" "--key-file" "/setup/$_v" ;;
+      *)
+        if is_file_opt "$_opt"; then
+          if [ "$_a" != "$_opt" ]; then stage_file "${_a#*=}"; set -- "$@" "${_opt}=${STAGED_PATH}"
+          elif [ "$_i" -lt "$_n" ]; then stage_file "$1"; set -- "$@" "$_opt" "$STAGED_PATH"; shift; _i=$((_i + 1))
+          else set -- "$@" "$_a"; fi
+        else set -- "$@" "$_a"; fi ;;
+    esac
+  done
+  ensure_tmp; _mode=""
+  if [ "$NEED_STDIN" -eq 1 ]; then _mode="-i"
+  elif [ "$JSON_OUT" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then _mode="-it"; fi
+  docker run --rm $_mode --user 0 -e "U8CO_SETUP_HOST_DIR=$DIR" -v "$DIR:/setup" -v "$TMP_DIR/in:/u8co-in:ro" "$_img" setup "$@"
+}
+
+# 更改设置后重建容器：连接密钥、证书和事件配置的变化不会使 Compose 自动重建。
+apply_setup() {
+  _rc=0
+  if [ "$JSON_OUT" -eq 1 ]; then ensure_tmp; run_setup "$@" > "$TMP_DIR/result.json" || _rc=$?; else run_setup "$@" || _rc=$?; fi
+  if [ "$_rc" -eq 0 ]; then compose_quiet up -d --wait --force-recreate >&2 || die "设置已保存，但服务启动失败，请执行 u8co logs 查看日志"; fi
+  if [ "$JSON_OUT" -eq 1 ]; then cat "$TMP_DIR/result.json"; fi
+  [ "$_rc" -eq 0 ] || { printf '设置未完成或检查未通过，服务未重新启动。请按提示处理后重新执行。\n' >&2; exit "$_rc"; }
+}
+
+cmd_status() {
+  if has_help "$@"; then printf '用法：u8co status [--json]\n'; return 0; fi
+  for _x in "$@"; do [ "$_x" = "--json" ] || die_usage "status 不支持选项：$_x"; done
+  require_dir
+  _cid=$(compose ps -q --status running u8co-api) || die "无法读取容器状态，请确认 Docker 正在运行且当前账户具备访问权限"
+  if [ -z "$_cid" ]; then
+    if [ "$JSON_OUT" -eq 1 ]; then printf '{"ok":false,"error":{"code":"not_running","message":"API 服务未运行"}}\n'
+    else printf '部署目录：%s\n服务状态：未运行\n' "$DIR" >&2; fi
+    return 1
+  fi
+  if [ "$JSON_OUT" -eq 1 ]; then compose exec -T u8co-api u8co-api status --json; return $?; fi
+  printf '部署目录：%s\n' "$DIR"
+  compose exec -T u8co-api u8co-api status
+}
+
+read_pw_tty() {
+  printf '%s' "$1" >/dev/tty; stty -echo </dev/tty 2>/dev/null || true
+  if ! IFS= read -r _pw </dev/tty; then stty echo </dev/tty 2>/dev/null || true; die "输入已结束"; fi
+  stty echo </dev/tty 2>/dev/null || true; printf '\n' >/dev/tty; printf '%s' "$_pw"
+}
+
+default_san() {
+  _ip=""
+  command -v ip >/dev/null 2>&1 && _ip=$(ip route get 192.0.2.1 2>/dev/null | sed -n 's/.*src \([0-9.]*\).*/\1/p' | head -n 1 || true)
+  [ -z "$_ip" ] && command -v hostname >/dev/null 2>&1 && _ip=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
+  if [ -n "$_ip" ]; then printf '%s,127.0.0.1' "$_ip"; else printf '127.0.0.1'; fi
+}
+
+cmd_open() {
+  if has_help "$@"; then printf '用法：u8co open (--cert F --key F | --pfx F [--pfx-password-file F] | --self-signed [名称]) [--port N]\n'; return 0; fi
+  _port="" _cert="" _key="" _pfx="" _pfx_pw="" _self="" _sim="" _use_self=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --cert|--key|--pfx|--password-file|--pfx-password-file|--port)
+        [ $# -ge 2 ] || die_usage "缺少 $1 参数值"; _o=$1; _v=$2; shift 2 ;;
+      --cert=*|--key=*|--pfx=*|--password-file=*|--pfx-password-file=*|--port=*)
+        _o=${1%%=*}; _v=${1#*=}; shift ;;
+      --self-signed) _use_self=1; shift; if [ $# -ge 1 ]; then case "$1" in -*) ;; *) _self=$1; shift ;; esac; fi; continue ;;
+      --self-signed=*) _use_self=1; _self=${1#*=}; shift; continue ;;
+      --allow-simulated) _sim="--allow-simulated"; shift; continue ;;
+      *) die_usage "open 不支持选项：$1" ;;
+    esac
+    case "$_o" in --cert) _cert=$_v ;; --key) _key=$_v ;; --pfx) _pfx=$_v ;; --port) _port=$_v ;; *) _pfx_pw=$_v ;; esac
+  done
+  _modes=0
+  if [ -n "$_cert" ] || [ -n "$_key" ]; then _modes=$((_modes + 1)); fi
+  [ -n "$_pfx" ] && _modes=$((_modes + 1))
+  [ "$_use_self" -eq 1 ] && _modes=$((_modes + 1))
+  [ "$_modes" -eq 1 ] || die_usage "对外开放须且仅须指定一种证书来源：--cert 与 --key、--pfx 或 --self-signed"
+  [ -n "$_pfx_pw" ] && [ -z "$_pfx" ] && die_usage "--pfx-password-file 须与 --pfx 配合使用"
+  require_dir; _listen="0.0.0.0"; [ -n "$_port" ] && _listen="0.0.0.0:$_port"
+  set -- --non-interactive --listen "$_listen"
+  [ -n "$_sim" ] && set -- "$@" "$_sim"
+  if [ -n "$_cert" ] || [ -n "$_key" ]; then
+    [ -n "$_cert" ] && [ -n "$_key" ] || die_usage "--cert 与 --key 须同时指定"
+    set -- "$@" --tls-cert "$_cert" --tls-key "$_key"
+  elif [ -n "$_pfx" ]; then
+    set -- "$@" --tls-pfx "$_pfx"
+    if [ -z "$_pfx_pw" ] && ( : </dev/tty >/dev/null ) 2>/dev/null; then
+      ensure_tmp; _p1=$(read_pw_tty "PFX 口令（无口令时直接回车）：")
+      _pfx_pw="$TMP_DIR/pfx.pw"; (umask 077; printf '%s\n' "$_p1" > "$_pfx_pw") || die "无法写入临时口令文件"
+    fi
+    [ -n "$_pfx_pw" ] && set -- "$@" --tls-pfx-password-file "$_pfx_pw"
+  else
+    [ -n "$_self" ] || _self=$(default_san)
+    set -- "$@" --tls-self-signed "$_self"
+  fi
+  apply_setup "$@"
+  printf '已对外开放 HTTPS 访问。\n'
+  if [ "$_use_self" -eq 1 ]; then printf '自签证书：%s/config/server.crt，请在各调用方计算机上设为信任。\n' "$DIR"; fi
+}
+
+cmd_close() {
+  if has_help "$@"; then printf '用法：u8co close [--port N]\n'; return 0; fi
+  _port="" _sim=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --port) [ $# -ge 2 ] || die_usage "缺少 --port 参数值"; _port=$2; shift ;;
+      --port=*) _port=${1#*=} ;;
+      --allow-simulated) _sim="--allow-simulated" ;;
+      *) die_usage "close 不支持选项：$1" ;;
+    esac; shift
+  done
+  require_dir; _listen="127.0.0.1"; [ -n "$_port" ] && _listen="127.0.0.1:$_port"
+  set -- --non-interactive --listen "$_listen" --no-tls
+  [ -n "$_sim" ] && set -- "$@" "$_sim"
+  apply_setup "$@"
+  printf '已恢复为仅本机 HTTP 访问。\n'
+}
+
+prepare_backup_pw() {
+  _mode=$1; _src=$2; ensure_tmp; PW_MODE=""; PW_PATH=""
+  if [ "$_src" = "-" ]; then PW_MODE="-i"; PW_PATH="-"
+  elif [ -n "$_src" ]; then stage_file "$_src"; PW_PATH=$STAGED_PATH
+  elif ( : </dev/tty >/dev/null ) 2>/dev/null; then
+    _p1=$(read_pw_tty "备份口令（至少 10 个字符）：")
+    if [ "$_mode" = "backup" ]; then _p2=$(read_pw_tty "再次输入备份口令："); [ "$_p1" = "$_p2" ] || die "两次输入的备份口令不一致"; fi
+    (umask 077; printf '%s\n' "$_p1" > "$TMP_DIR/in/backup.pw") || die "无法写入临时口令文件"
+    PW_PATH="/u8co-in/backup.pw"
+  else die_usage "非交互模式须提供 --password-file FILE（可用 - 从标准输入读取）"; fi
+}
+
+cmd_backup_restore() {
+  _mode=$1; shift
+  if has_help "$@"; then printf '用法：u8co %s FILE [--password-file FILE]\n' "$_mode"; return 0; fi
+  require_dir; [ $# -ge 1 ] || die_usage "用法：u8co $_mode FILE [--password-file FILE]"
+  _fdir=$(dirname "$1"); _fbase=$(basename "$1"); shift
+  [ -d "$_fdir" ] || [ "$_mode" != "backup" ] || mkdir -p "$_fdir" || die "无法创建目录：$_fdir"
+  [ -d "$_fdir" ] || die "未找到目录：$_fdir"
+  _fdir=$(cd "$_fdir" && pwd -P) || die "无法访问目录：$_fdir"
+  _pw_src="" _inspect=0 _n=$# _i=0
+  while [ "$_i" -lt "$_n" ]; do
+    _a=$1; shift; _i=$((_i + 1))
+    case "$_a" in
+      --password-file) [ "$_i" -lt "$_n" ] || die_usage "缺少 --password-file 参数值"; _pw_src=$1; shift; _i=$((_i + 1)) ;;
+      --password-file=*) _pw_src=${_a#*=} ;;
+      --inspect) _inspect=1; set -- "$@" "$_a" ;;
+      *) set -- "$@" "$_a" ;;
+    esac
+  done
+  prepare_backup_pw "$_mode" "$_pw_src"; _img=$(api_image)
+  if [ "$_mode" = "backup" ]; then
+    docker run --rm $PW_MODE --user 0 -v "$DIR:/setup" -v "$_fdir:/backup-io" -v "$TMP_DIR/in:/u8co-in:ro" \
+      -e "U8CO_OUT_UID=$(id -u)" -e "U8CO_OUT_GID=$(id -g)" -e "U8CO_OUT_FILE=/backup-io/$_fbase" \
+      "$_img" sh -c 'u8co-api backup "$@" && chown "$U8CO_OUT_UID:$U8CO_OUT_GID" "$U8CO_OUT_FILE"' _ \
+      --out "/backup-io/$_fbase" --password-file "$PW_PATH" "$@"
+    return $?
+  fi
+  [ -f "$_fdir/$_fbase" ] || die "未找到备份文件：$_fdir/$_fbase"
+  _rc=0; set +e
+  docker run --rm $PW_MODE --user 0 -v "$DIR:/setup" -v "$_fdir:/backup-io:ro" -v "$TMP_DIR/in:/u8co-in:ro" \
+    "$_img" restore --in "/backup-io/$_fbase" --password-file "$PW_PATH" "$@"
+  _rc=$?; set -e; [ "$_rc" -eq 0 ] || return "$_rc"
+  [ "$_inspect" -eq 1 ] || compose_quiet up -d --wait --force-recreate || die "配置已恢复，但服务启动失败，请执行 u8co logs 查看日志"
+}
+
+cmd_upgrade() {
+  if has_help "$@"; then printf '用法：u8co upgrade [VERSION] [install.sh 选项]\n'; return 0; fi
+  require_dir; _ver=""
+  if [ $# -ge 1 ]; then case "$1" in -*) ;; *) _ver=${1#v}; shift ;; esac; fi
+  if [ -n "$_ver" ]; then _url="${RELEASE_BASE%/}/download/v${_ver}/install.sh"; else _url="${RELEASE_BASE%/}/latest/download/install.sh"; fi
+  ensure_tmp; _script="$TMP_DIR/install.sh"
+  printf '正在下载安装脚本：%s\n' "$_url"
+  if command -v curl >/dev/null 2>&1; then curl -fsSL "$_url" -o "$_script" || die "下载安装脚本失败：$_url"
+  elif command -v wget >/dev/null 2>&1; then wget -qO "$_script" "$_url" || die "下载安装脚本失败：$_url"
+  else die "未找到 curl 或 wget，无法下载升级脚本"; fi
+  [ "$(tail -n 1 "$_script" || true)" = 'main "$@"' ] || die "下载的 install.sh 内容不完整，已中止升级"
+  sh "$_script" --dir "$DIR" "$@"
+}
+
+cmd_uninstall() {
+  no_args uninstall "$@"; require_dir; compose_quiet down --remove-orphans
+  if [ -L /usr/local/bin/u8co ] && [ -w /usr/local/bin ] && [ "$(readlink -f /usr/local/bin/u8co 2>/dev/null || true)" = "$DIR/u8co" ]; then
+    rm -f /usr/local/bin/u8co
+  fi
+  printf '容器已移除，配置文件与数据已保留于：%s\n如需彻底删除部署目录，请执行：rm -rf %s\n' "$DIR" "$DIR"
+}
+
+main() {
+  # 3 号描述符是命令的标准输出：函数的输出被重定向或取值时，错误结果仍能送出。
+  exec 3>&1
+  trap cleanup EXIT; trap on_signal INT TERM
+  DIR=$(resolve_dir); [ $# -gt 0 ] || { usage; exit 0; }
+  _cmd=$1; shift
+  case "$_cmd" in status|check|test|setup) for _x in "$@"; do if [ "$_x" = "--json" ]; then JSON_OUT=1; fi; done ;; esac
+  case "$_cmd" in
+    status) cmd_status "$@" ;;
+    check|test) if has_help "$@"; then printf '用法：u8co check [--json] [--login-test 801:op001] [--password-file FILE]\n'; exit 0; fi; run_setup --check "$@" ;;
+    start) no_args start "$@"; require_dir; compose_quiet up -d --wait ;;
+    stop) no_args stop "$@"; require_dir; compose_quiet stop ;;
+    restart) no_args restart "$@"; require_dir; compose_quiet restart ;;
+    logs) if has_help "$@"; then printf '用法：u8co logs [docker compose logs 参数]\n'; exit 0; fi; require_dir; [ $# -gt 0 ] || set -- --tail 200; compose logs "$@" ;;
+    setup)
+      if has_help "$@"; then require_dir; docker run --rm "$(api_image)" setup --help; exit 0; fi
+      for _x in "$@"; do [ "$_x" = "--check" ] && { run_setup "$@"; exit $?; }; done; apply_setup "$@" ;;
+    open) cmd_open "$@" ;;
+    close) cmd_close "$@" ;;
+    keys|policy|oidc|stats|accounts) require_dir; compose_exec u8co-api u8co-api "$_cmd" "$@" ;;
+    events) require_dir; compose_exec u8co-events u8co-events "$@" ;;
+    backup) cmd_backup_restore backup "$@" ;;
+    restore) cmd_backup_restore restore "$@" ;;
+    upgrade) cmd_upgrade "$@" ;;
+    uninstall) cmd_uninstall "$@" ;;
+    help|-h|--help) no_args help "$@"; usage ;;
+    *) die_usage "未知命令：$_cmd（请运行 u8co help 查看可用命令）" ;;
+  esac
+}
+
+main "$@"

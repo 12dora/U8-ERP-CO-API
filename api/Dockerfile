@@ -30,6 +30,9 @@ RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin u8co
 COPY --from=build /app/.venv /app/.venv
 # 本项目和第三方组件的许可证。
 COPY THIRD-PARTY-NOTICES.txt /app/
+# Linux 部署管理命令（install.sh 从镜像中提取至部署目录）。
+COPY linux/u8co /app/linux/u8co
+RUN chmod 0755 /app/linux/u8co
 
 # 版本、提交和仓库地址由发布流水线传入。
 ARG VERSION=dev
@@ -50,10 +53,10 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD ["python", "-m", "u8co_api.healthcheck"]
 
 # 监听地址和端口见 U8CO_API_HOST / U8CO_API_PORT；停机宽限 100 秒，给在途的桥调用留时间。
-# docker run <镜像> setup|keys|oidc|policy|stats|backup|restore|tls … 直接作为 u8co-api 的子命令；其他命令（含缺省的 u8co-api）原样执行。
+# docker run <镜像> setup|status|keys|oidc|policy|stats|backup|restore|tls … 直接作为 u8co-api 的子命令；其他命令（含缺省的 u8co-api）原样执行。
 # 发布流水线传入本镜像的仓库前缀（ghcr.io/所有者），u8co-api setup 写进部署目录。
 ARG IMAGE_PREFIX=
 ENV U8CO_IMAGE_PREFIX="${IMAGE_PREFIX}"
 
-ENTRYPOINT ["/bin/sh", "-c", "case \"$1\" in setup|keys|oidc|policy|stats|backup|restore|tls) exec u8co-api \"$@\";; *) exec \"$@\";; esac", "entrypoint"]
+ENTRYPOINT ["/bin/sh", "-c", "case \"$1\" in setup|status|keys|oidc|policy|stats|backup|restore|tls) exec u8co-api \"$@\";; *) exec \"$@\";; esac", "entrypoint"]
 CMD ["u8co-api"]

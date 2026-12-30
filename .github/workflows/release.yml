@@ -178,10 +178,18 @@ jobs:
             scripts/ci/offline-images.sh "$VERSION" "$arch" dist/offline \
               "$prefix/u8-erp-co-api:$VERSION" "$prefix/u8-erp-co-events:$VERSION"
           done
+      - name: Linux 安装脚本
+        run: |
+          prefix="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          mkdir -p dist/linux
+          sed -e "s|@VERSION@|$VERSION|g" -e "s|@IMAGE_PREFIX@|$prefix|g" api/linux/install.sh > dist/linux/install.sh
+          chmod 0755 dist/linux/install.sh
+          sh -n dist/linux/install.sh
+          ! grep -E '@(VERSION|IMAGE_PREFIX)@' dist/linux/install.sh
       - name: SHA256SUMS
         run: |
           mkdir -p dist/files
-          cp dist/windows/release/* dist/images/*.spdx.json dist/offline/* "u8co-windows-$VERSION.spdx.json" dist/files/
+          cp dist/windows/release/* dist/images/*.spdx.json dist/offline/* dist/linux/install.sh "u8co-windows-$VERSION.spdx.json" dist/files/
           cd dist/files
           sha256sum -- * > ../SHA256SUMS
           mv ../SHA256SUMS .

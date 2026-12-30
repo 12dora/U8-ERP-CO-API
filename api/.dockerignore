@@ -10,3 +10,6 @@ keys
 *.pfx
 *.p12
 data
+windows
+linux/*
+!linux/u8co

@@ -259,10 +259,20 @@ jobs:
       - name: 编译 C# 示例
         run: dotnet build skills/u8co-api/references/csharp/U8CoExample.csproj -c Release -warnaserror
 
+  docker-install:
+    name: Linux Docker 安装端到端测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - name: scripts/ci/test-docker-install.sh
+        run: bash scripts/ci/test-docker-install.sh
+
   # 分支规则只要求这一项（名称见发布步骤）。新增任务时加进 needs。
   ci-ok:
     name: ci-ok
-    needs: [quality, api-tests, co-tests, co-e2e-probe, mcp-tests, events-tests, windows-python, leak-public, windows-build, api-windows-service, windows-installer, probe-build, skill]
+    needs: [quality, api-tests, co-tests, co-e2e-probe, mcp-tests, events-tests, windows-python, leak-public, windows-build, api-windows-service, windows-installer, probe-build, skill, docker-install]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

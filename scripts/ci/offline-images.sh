@@ -30,19 +30,23 @@ mkdir -p "$out"
 name="u8-erp-co-images-$version-linux-$arch"
 docker save "$api" "$events" | gzip -n > "$out/$name.tar.gz"
 cat > "$out/$name.txt" <<TEXT
-离线安装（Linux $arch，需要 Docker 和 Docker Compose）
+离线安装（Linux $arch，须已安装 Docker 与 Docker Compose 2.20.2 及以上版本）
 
-1. 导入镜像:
-   docker load -i $name.tar.gz
-2. 生成部署目录（连接文件先放进 ./u8co）:
-   docker run --rm -it --user 0 -v "\$PWD/u8co:/setup" $api setup --image-prefix ${api%/*} --image-version $version
-3. 启动:
-   cd u8co && docker compose up -d
+1. 将发布附件中的 install.sh 与本压缩包（$name.tar.gz）置于同一目录。
+2. 在该目录执行安装命令（脚本自动识别并导入同目录离线镜像包）：
+   - 配对安装：
+     sudo sh ./install.sh --pair <U8 连接服务地址:18089> --pair-code <配对码>
+   - 连接文件安装：
+     sudo sh ./install.sh --connect <连接文件.u8co-connect>
+   - 升级已有部署目录（缺省 /opt/u8co）：
+     sudo sh ./install.sh --dir /opt/u8co
 
-单据事件服务另需 redis:7-alpine：在能联网的计算机上执行
+安装完成后可使用 u8co status、u8co check 管理服务。
+
+事件推送服务使用 Redis 时另需 redis:7-alpine：在可联网计算机执行
 docker pull --platform linux/$arch redis:7-alpine && docker save redis:7-alpine | gzip > redis.tar.gz
-传过来后 docker load -i redis.tar.gz。
+传至目标计算机后执行 docker load -i redis.tar.gz。
 
-全部说明见项目文档 docs/linux.md。
+完整说明见项目文档 docs/linux.md。
 TEXT
 echo "$out/$name.tar.gz"
