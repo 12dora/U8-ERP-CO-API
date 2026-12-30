@@ -56,19 +56,25 @@ def _same_file(first: str, second: str) -> bool:
     return os.path.normcase(os.path.realpath(first)) == os.path.normcase(os.path.realpath(second))
 
 
-def _import(args: argparse.Namespace) -> str:
-    key, leaf, chain = _load(args.pfx, _password(args.password_file))
+def extract_pfx(pfx_path: str, password: str) -> tuple[bytes, bytes, str]:
+    """从 PFX 提取 PEM 证书链与未加密 PKCS8 PEM 私钥，返回 (cert_pem, key_pem, 到期时间文本)。"""
+    key, leaf, chain = _load(pfx_path, password)
     refuse_expired(leaf, "PFX")
     pem = serialization.Encoding.PEM
     key_pem = key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
     cert_pem = b"".join(item.public_bytes(pem) for item in (leaf, *chain))
+    return cert_pem, key_pem, utc_text(leaf.not_valid_after_utc)
+
+
+def _import(args: argparse.Namespace) -> str:
+    cert_pem, key_pem, expires = extract_pfx(args.pfx, _password(args.password_file))
     # 证书和私钥一起换：只换成一个时服务会因为不匹配起不来。
     access = secure_files.Access(read_accounts=tuple(args.read_account))
     with secure_files.replacing(((args.key, key_pem, access), (args.cert, cert_pem, access))) as left:
         pass
     for path in left:
         print(f"旧文件没能删除，请手工删除: {path}", file=sys.stderr)
-    return utc_text(leaf.not_valid_after_utc)
+    return expires
 
 
 def _load(path: str, password: str):

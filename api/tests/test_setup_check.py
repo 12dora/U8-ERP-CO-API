@@ -40,8 +40,8 @@ def test_check_reads_only_and_reports(tmp_path, bridge, capsys):
 @pytest.mark.parametrize(
     ("change", "wanted"),
     [
-        ({"secret": "cd" * 32}, "allowedClients"),
-        ({"accounts": ("801",)}, "账套 802 不在桥的 allowedAccounts"),
+        ({"secret": "cd" * 32}, "允许名单"),
+        ({"accounts": ("801",)}, "账套 802 未在 U8 连接服务中开放"),
         ({"skew": 600}, "超过 120 秒"),
     ],
 )
@@ -125,10 +125,10 @@ def test_check_signs_a_request_to_a_default_bridge_without_accounts(tmp_path, br
         routes.write_text(routes.read_text(encoding="utf-8").replace('["802"]', '["801", "802"]'), encoding="utf-8")
         capsys.readouterr()
         code, out = _checked(tmp_path, capsys)
-        assert code == 0 and out.count("桥接受本机的签名请求") == 2
+        assert code == 0 and out.count("U8 连接服务接受本机的请求") == 2
         bridge.secret = "cd" * 32
         code, out = _checked(tmp_path, capsys)
-        assert code == 1 and "桥拒绝了请求" in out
+        assert code == 1 and "U8 连接服务拒绝了请求" in out
     finally:
         other.close()
 
@@ -168,4 +168,4 @@ def test_check_unreachable_bridge(tmp_path, capsys):
     _connect(tmp_path, server.url)
     server.close()
     assert _setup(tmp_path) == 1
-    assert "无法连接桥" in capsys.readouterr().out
+    assert "无法连接 U8 连接服务" in capsys.readouterr().out

@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 
 from u8co_api.secure_folder import DIRECTORY, POSIX, Folder, UnsafePath, open_parent, opened
@@ -278,6 +278,37 @@ def write(
         return ""
     finally:
         staged.close()
+
+
+@contextmanager
+def create_exclusive(path: str, access: Access | None = None, root: str = "") -> Iterator[Callable[[bytes], None]]:
+    """原子独占创建新文件（O_EXCL），设好属主和权限；块内未写入或抛异常时删除空文件。"""
+    wanted = access or Access()
+    with opened(path, root) as (folder, name):
+        fd, committed = folder.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), False
+        try:
+            if wanted.private and sys.platform == "win32":
+                _win_restrict(folder.path_of(name), wanted.read_accounts)
+            _set_access(fd, wanted, None, folder)
+
+            def commit(data: bytes) -> None:
+                nonlocal fd, committed
+                handle, fd = fd, -1
+                with os.fdopen(handle, "wb") as out:
+                    out.write(data)
+                    out.flush()
+                    os.fsync(out.fileno())
+                committed = True
+
+            yield commit
+        finally:
+            if fd >= 0:
+                os.close(fd)
+            if not committed:
+                with suppress(OSError):
+                    folder.unlink(name)
+        with suppress(OSError):
+            _sync(folder)
 
 
 def _restore(staged: Sequence[_Staged]) -> None:

@@ -168,7 +168,7 @@ def test_address_and_secret_without_connect_file(tmp_path, bridge, capsys):
     [
         ((), "--bridge-url"),
         (("--bridge-url", "http://192.0.2.10:18089/u8co"), "--bridge-secret-file"),
-        (("--bridge-url", "http://192.0.2.10:18089/"), "桥地址无效"),
+        (("--bridge-url", "http://192.0.2.10:18089/"), "U8 连接服务地址无效"),
     ],
 )
 def test_missing_values_name_the_option(tmp_path, capsys, options, wanted):
@@ -355,7 +355,7 @@ def test_check_reads_the_files_the_service_uses(tmp_path, bridge, capsys):
         handle.write(f"U8CO_BRIDGE_SECRET_FILE={moved}\n")
     capsys.readouterr()
     code, out = _checked(tmp_path, capsys)
-    assert code == 1 and "桥拒绝了请求" in out
+    assert code == 1 and "U8 连接服务拒绝了请求" in out
 
 
 @pytest.mark.parametrize(
@@ -419,7 +419,7 @@ def test_a_bad_bridge_address_is_refused_before_writing(tmp_path, capsys, url):
     secret.write_text(SECRET, encoding="ascii")
     options = ("--bridge-url", url, "--bridge-secret-file", str(secret), "--accounts", "801")
     assert _setup(tmp_path, *options) == 1
-    assert "桥地址无效" in capsys.readouterr().err and not (tmp_path / ".env").exists()
+    assert "U8 连接服务地址无效" in capsys.readouterr().err and not (tmp_path / ".env").exists()
 
 
 def test_a_missing_key_file_fails_the_check(tmp_path, bridge, capsys):
@@ -449,11 +449,11 @@ def test_check_covers_routed_bridges(tmp_path, bridge, capsys):
         _route(tmp_path, other, "cd" * 32)
         capsys.readouterr()
         code, out = _checked(tmp_path, capsys)
-        assert code == 0 and "账套 801 可用" in out and "账套 802 可用" in out and out.count("桥可达") == 2
+        assert code == 0 and "账套 801 可用" in out and "账套 802 可用" in out and out.count("U8 连接服务可达") == 2
         (tmp_path / "secrets/route.secret").chmod(0o600)
         (tmp_path / "secrets/route.secret").write_text("ef" * 32, encoding="ascii")
         code, out = _checked(tmp_path, capsys)
-        assert code == 1 and "桥拒绝了请求" in out
+        assert code == 1 and "U8 连接服务拒绝了请求" in out
         other.health = {"ok": True, "version": "1", "simulated": True}
         assert _setup(tmp_path) == 1
         assert "分流桥 routes[0] 指向模拟桥" in capsys.readouterr().err

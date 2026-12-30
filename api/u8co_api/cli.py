@@ -8,6 +8,7 @@ from importlib import import_module
 # 子命令 -> （模块:函数，说明）。按此顺序显示。
 COMMANDS = {
     "setup": ("setup_cli:main", "生成和检查部署目录"),
+    "status": ("status_cli:main", "查看服务运行状态"),
     "keys": ("keys_cli:main", "管理调用方密钥"),
     "oidc": ("oidc_cli:main", "管理 OIDC 信任项"),
     "tls": ("tls_import:main", "导入 HTTPS 证书"),

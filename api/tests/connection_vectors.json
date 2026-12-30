@@ -141,6 +141,11 @@
       ]
     }
   },
+  "pair": {
+    "code_shown": "7K3M-Q9TX-2B4F-VWHJ",
+    "code": "7K3MQ9TX2B4FVWHJ",
+    "proof": "cfc59ab843efe1b1a73822929496b39af27f306c67f7c01f2f691084a6a0f6f2"
+  },
   "widening": [
     {
       "name": "去掉账套声明",

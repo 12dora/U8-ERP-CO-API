@@ -172,6 +172,18 @@ def test_widening_of_accounts_and_settings() -> None:
     assert backup_widening.widening(new, {**old, "compose": "b"}) == ["账套 802 加入可访问名单（只读）"]
 
 
+def test_widening_of_compose_override() -> None:
+    same = _state(compose_override="services: {}\n")
+    other = _state(compose_override="services:\n  u8co-api:\n    user: '0'\n")
+    empty = _state(compose_override="")
+    assert backup_widening.widening(same, same) == []
+    assert backup_widening.widening(same, _state()) == []
+    assert backup_widening.widening(empty, empty) == []
+    assert backup_widening.widening(same, empty)[0].startswith("compose.override.yml 与当前配置不同")
+    assert backup_widening.widening(same, other)[0].startswith("compose.override.yml 与当前配置不同")
+    assert backup_widening.widening(_state(), other)[0].startswith("compose.override.yml 与当前配置不同")
+
+
 def test_widening_of_keys_and_trust() -> None:
     def keys(**row: object) -> str:
         return json.dumps({"version": 1, "keys": [key_row(**row)]})
@@ -292,6 +304,7 @@ def test_owner_and_mode_follow_the_use_of_a_file() -> None:
     private = ("config/write-policy.json.key", "config/unknown", "config/a.crt.prev")
     assert {access(rel) for rel in private} == {(service, 0o400)}
     assert access(".env") == access("compose.yml") == (user, 0o644)
+    assert access("compose.override.yml") == (user, 0o600)
     assert access("config/a.crt") == access("events/config.json") == (None, 0o644)
 
 

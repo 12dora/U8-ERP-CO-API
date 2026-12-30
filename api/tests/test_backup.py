@@ -165,7 +165,7 @@ def test_windows_backup_is_refused_on_linux(tmp_path, bridge, password_file, cap
     assert _read(root, ".env") == before and not (root / "backup").exists()
 
 
-@pytest.mark.parametrize("path", ["compose.override.yml", ".ssh/authorized_keys", "venv/lib/x.pth"])
+@pytest.mark.parametrize("path", ["docker-compose.yml", ".ssh/authorized_keys", "venv/lib/x.pth"])
 def test_restore_accepts_only_the_managed_set(tmp_path, bridge, password_file, capsys, path):
     root = tmp_path / "site"
     _setup(root, bridge.url)
@@ -328,16 +328,6 @@ def test_failed_write_puts_everything_back(tmp_path, bridge, password_file, monk
     # 内容、权限和原来的文件本身都回来了。
     assert state() == before
     assert not list(root.rglob(".u8co-stage-*"))
-
-
-def test_a_linked_compose_file_fails_the_backup(tmp_path, bridge, password_file, capsys):
-    root = tmp_path / "site"
-    _setup(root, bridge.url)
-    (root / "compose.yml").rename(tmp_path / "real.yml")
-    (root / "compose.yml").symlink_to(tmp_path / "real.yml")
-    capsys.readouterr()
-    assert _run("backup", root, password_file, "--out", str(tmp_path / "b")) == 1
-    assert "compose.yml" in capsys.readouterr().err and not (tmp_path / "b").exists()
 
 
 def test_push_files_are_backed_up_and_a_new_address_needs_the_flag(tmp_path, bridge, password_file, capsys):

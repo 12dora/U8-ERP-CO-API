@@ -83,9 +83,9 @@ def test_state_of_maps_the_bridge_answer_to_the_signature(status: int, auth: boo
 
 
 def test_describe_says_what_to_do() -> None:
-    assert describe(HealthReply(200, True, 60.0)) == "桥连接正常"
-    assert describe(HealthReply(200, True, -61.0)) == "桥连接正常；与桥所在计算机的时钟偏差 61 秒，请校准双方计算机的系统时间"
-    assert "allowedClients" in describe(HealthReply(200, False, 5.0))
+    assert describe(HealthReply(200, True, 60.0)) == "与 U8 连接服务的连接正常"
+    assert describe(HealthReply(200, True, -61.0)) == "与 U8 连接服务的连接正常；与 U8 连接服务所在计算机的时间偏差 61 秒，请校准双方计算机的系统时间"
+    assert "允许名单" in describe(HealthReply(200, False, 5.0))
     clock = describe(HealthReply(200, False, 300.0))
     assert "偏差 300 秒" in clock and "allowedClients" not in clock
     assert "ConnectionRefusedError" in describe(HealthReply(None, error="ConnectionRefusedError"))
@@ -100,7 +100,7 @@ def test_one_log_line_per_change_of_state(caplog: pytest.LogCaptureFixture) -> N
         watch.refresh()
     assert [record.levelname for record in caplog.records] == ["INFO", "WARNING", "WARNING", "WARNING"]
     lines = [record.getMessage() for record in caplog.records]
-    assert lines[1].startswith("桥拒绝了请求") and lines[2].startswith("无法连接桥") and lines[3] == "桥连接正常"
+    assert lines[1].startswith("U8 连接服务拒绝了请求") and lines[2].startswith("无法连接 U8 连接服务") and lines[3] == "与 U8 连接服务的连接正常"
 
 
 def test_refresh_records_state_and_utc_time() -> None:

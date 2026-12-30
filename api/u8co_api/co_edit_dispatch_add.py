@@ -15,7 +15,7 @@ _PRICE_KEYS = frozenset({"itaxunitprice", "iunitprice", "isum", "itaxrate", "kl"
 _BASE_KEYS = frozenset({"op", "source_line_id", "iquantity", "cmemo"}) | _PRICE_KEYS
 # 类型 → (允许字段集合, 允许编号族, 是否必填仓库)
 _ADD_SPECS: dict[str, tuple[frozenset[str], dict[str, tuple[int, int]], bool]] = {
-    "dispatch": (_BASE_KEYS | frozenset({"cwhcode", "cbatch"}), {"cfree": (1, 10), "cdefine": (22, 37)}, True),
+    "dispatch": (_BASE_KEYS | frozenset({"cwhcode", "cbatch", "cunitid"}), {"cfree": (1, 10), "cdefine": (22, 37)}, True),
     "sale_return": (_BASE_KEYS | frozenset({"cwhcode"}), {"cdefine": (22, 37)}, False),
     "sale_invoice": (_BASE_KEYS, {"cdefine": (22, 37)}, False),
 }

@@ -9,28 +9,38 @@ import os
 import ssl
 import sys
 import urllib.request
+from collections.abc import Mapping
 
 _BODY_LIMIT = 65536
 
 
 def main() -> int:
-    port = os.environ.get("U8CO_API_PORT", "").strip() or "8080"
-    scheme, handlers = "http", [urllib.request.ProxyHandler({})]
-    if os.environ.get("U8CO_TLS_CERT_FILE", "").strip():
-        scheme = "https"
-        handlers.append(urllib.request.HTTPSHandler(context=_loopback_context()))
-    opener = urllib.request.build_opener(*handlers)
     try:
-        with opener.open(f"{scheme}://{_probe_host()}:{port}/healthz", timeout=4) as response:
-            print(response.read(_BODY_LIMIT).decode("ascii", "backslashreplace"))
-            return 0 if response.status == 200 else 1
+        status, body = fetch(os.environ)
     except Exception:
         return 1
+    print(body.decode("ascii", "backslashreplace"))
+    return 0 if status == 200 else 1
 
 
-def _probe_host() -> str:
+def scheme(env: Mapping[str, str]) -> str:
+    return "https" if env.get("U8CO_TLS_CERT_FILE", "").strip() else "http"
+
+
+def fetch(env: Mapping[str, str]) -> tuple[int, bytes]:
+    """按服务的监听设置请求 /healthz，返回状态码和应答；连接失败或非 2xx 时抛出 urllib 的异常。"""
+    port = env.get("U8CO_API_PORT", "").strip() or "8080"
+    handlers: list[urllib.request.BaseHandler] = [urllib.request.ProxyHandler({})]
+    if scheme(env) == "https":
+        handlers.append(urllib.request.HTTPSHandler(context=_loopback_context()))
+    url = f"{scheme(env)}://{_probe_host(env)}:{port}/healthz"
+    with urllib.request.build_opener(*handlers).open(url, timeout=4) as response:
+        return response.status, response.read(_BODY_LIMIT)
+
+
+def _probe_host(env: Mapping[str, str]) -> str:
     # 监听全部地址时连回环；只监听某一个地址时回环上没有服务，连那个地址。
-    host = os.environ.get("U8CO_API_HOST", "").strip()
+    host = env.get("U8CO_API_HOST", "").strip()
     if host in ("", "0.0.0.0"):
         return "127.0.0.1"
     if host == "::":

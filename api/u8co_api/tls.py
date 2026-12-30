@@ -70,6 +70,27 @@ def refuse_expired(leaf: x509.Certificate, what: str) -> None:
         raise SystemExit(f"{what} 的证书已过期（到期时间 {utc_text(leaf.not_valid_after_utc)}）")
 
 
+def verify_pem_pair(cert_pem: bytes, key_pem: bytes, what: str = "HTTPS 证书") -> datetime:
+    """校验 PEM 证书和未加密 PEM 私钥是否有效、匹配且未过期，返回到期时间。"""
+    try:
+        certs = x509.load_pem_x509_certificates(cert_pem)
+    except ValueError:
+        raise SystemExit(f"无法解析 {what}（非有效 PEM 证书）") from None
+    if not certs:
+        raise SystemExit(f"{what} 内容为空")
+    leaf = certs[0]
+    try:
+        key = serialization.load_pem_private_key(key_pem, None)
+    except TypeError:
+        raise SystemExit("私钥受口令保护：请先解密，或改用 --tls-pfx 与 --tls-pfx-password-file") from None
+    except ValueError:
+        raise SystemExit("无法解析私钥（非有效 PEM 私钥）") from None
+    if _public_der(leaf.public_key()) != _public_der(key.public_key()):
+        raise SystemExit("私钥与证书不匹配")
+    refuse_expired(leaf, what)
+    return leaf.not_valid_after_utc
+
+
 def _password(path: str) -> str:
     if not path:
         return ""

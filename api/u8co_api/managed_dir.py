@@ -1,6 +1,6 @@
 """部署目录里归 u8co-api setup 管的部分。setup、备份和还原只认这一部分。
 
-配置文件是 .env、compose.yml 和 secrets/、keys/、config/、events/ 下的文件；data/ 是运行数据，backup/ 是还原前备份。
+配置文件是 .env、compose.yml、compose.override.yml（可选）和 secrets/、keys/、config/、events/ 下的文件；data/ 是运行数据，backup/ 是还原前备份。
 桥共享密钥和调用方密钥固定在标准位置；其他引用文件的设置、分流桥和事件服务引用的文件要在上述四个目录里。
 """
 
@@ -19,7 +19,8 @@ from u8co_api.trust import DEFAULT_TRUST_FILE
 from u8co_api.write_policy_manage import PREVIOUS
 
 BRIDGE_SECRET_MOUNT = "/run/secrets/u8co_bridge_secret"
-ROOT_FILES = (".env", "compose.yml")
+COMPOSE_OVERRIDE = "compose.override.yml"
+ROOT_FILES = (".env", "compose.yml", COMPOSE_OVERRIDE)
 CONFIG_DIRS = ("secrets", "keys", "config", "events")
 FIXED = {"U8CO_BRIDGE_SECRET_FILE": "secrets/bridge.secret", "U8CO_KEYS_FILE": "keys/u8co-keys.json"}
 EVENTS_CONFIG = "events/config.json"
@@ -31,9 +32,16 @@ EMPTY_KEYS = b'{\n  "version": 1,\n  "keys": []\n}\n'
 OPEN_POLICY = b'{\n  "version": 1,\n  "unlisted": "allow"\n}\n'
 EMPTY_TRUST = b"[]\n"
 ROUTES = "U8CO_BRIDGE_ROUTES_FILE"
+TLS_CERT = "config/server.crt"
+TLS_KEY = "config/server.key"
+TLS_CERT_SETTING = "U8CO_TLS_CERT_FILE"
+TLS_KEY_SETTING = "U8CO_TLS_KEY_FILE"
+TLS_KEY_PASSWORD_SETTING = "U8CO_TLS_KEY_PASSWORD_FILE"
 _SKIP = (".lock", ".tmp")
 # 文件的用途，决定属主和权限（access）。使用者的：docker compose 和使用者读写。
 _USER = "user"
+# 仅归使用者读写（如 compose.override.yml，可能含本机凭据）。
+_USER_PRIVATE = "user_private"
 # 服务只读、内容不怕看：沿用原来的属主，服务原来读得到的还原后仍读得到。
 _SHARED = "shared"
 # 服务读，policy 和 oidc 命令以服务账户修改。
@@ -53,6 +61,7 @@ _BY_SETTING = {
 _BY_PLACE = {
     ".env": _USER,
     "compose.yml": _USER,
+    COMPOSE_OVERRIDE: _USER_PRIVATE,
     EVENTS_CONFIG: _SHARED,
     "config/write-policy.json": _EDITED,
     "config/write-policy.json" + PREVIOUS: _EDITED,
@@ -290,6 +299,8 @@ def access(found: Layout, rel: str, settings: Mapping[str, str]) -> secure_files
     role = _BY_SETTING.get(setting, _PRIVATE) if named else _BY_PLACE.get(rel, _PRIVATE)
     if role == _PRIVATE:
         return secure_files.Access(0o400, found.service)
+    if role == _USER_PRIVATE:
+        return secure_files.Access(0o600, found.user)
     return secure_files.Access(0o644, {_USER: found.user, _EDITED: found.service}.get(role))
 
 

@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 
 from u8co_api.co_doctext import section
-from u8co_api.co_sale_pins import check_extra_value, check_sale_order_pins, is_extra_define
+from u8co_api.co_sale_pins import check_extra_value, check_optional_unit, check_sale_order_pins, is_extra_define
 from u8co_api.errors import FieldValueError
 
 DISPATCH_EDIT_PINS_HELP = section(
@@ -71,12 +71,22 @@ def check_line_extra_pins(row: dict | None, index: int) -> None:
             check_extra_value(path, value)
 
 
+def has_update_fields(kind: str, row: dict, fields: list[str]) -> bool:
+    """发货单修改行中空白 cunitid 等同未传；判断是否还剩其它可改字段。"""
+    if kind != "dispatch":
+        return bool(fields)
+    return any(not (key.lower() == "cunitid" and isinstance(row.get(key), str) and not row[key].strip()) for key in fields)
+
+
 def check_update_pins(kind: str, head: dict | None, lines: list[dict] | None) -> None:
     """vouchers/update 的落库核对字段：销售订单表头与 op 行，发货单表头 chdefineN，销售出库单表头 chdefineN 与表体 cbdefineN。"""
     if kind == "sale_order":
         check_sale_order_pins(head, lines, edit=True)
     elif kind == "dispatch":
         check_dispatch_head_pins(head)
+        for index, row in enumerate(lines or ()):
+            if isinstance(row, dict) and str(row.get("op", "")).lower() != "delete":
+                check_optional_unit(row, f"lines.{index}")
     elif kind == "sale_out":
         check_dispatch_head_pins(head)
         for index, row in enumerate(lines or ()):

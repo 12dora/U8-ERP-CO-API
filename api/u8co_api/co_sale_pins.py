@@ -121,11 +121,24 @@ def check_sale_order_pins(head: dict | None, lines: list[dict] | None, edit: boo
 
 
 def check_dispatch_gen_pins(head: dict | None, lines: list | None = None) -> None:
-    """发货单参照销售订单生单的表头约定字段和表体扩展自定义项 cbdefineN（DispatchLists_extradefine）。"""
+    """发货单参照销售订单生单的表头约定字段、表体扩展自定义项 cbdefineN（DispatchLists_extradefine）与可选销售单位 cunitid。"""
     _row("head", head, frozenset({"caddcode"}), "h", False)
     for index, line in enumerate(lines or []):
         if isinstance(line, dict):
-            check_line_extra_pins(line, f"lines.{index}")
+            check_dispatch_line_pins(line, f"lines.{index}")
+
+
+def check_optional_unit(row: dict, at: str) -> None:
+    """发货单表体可选销售单位 cunitid：字符串编码，空串等同省略，最长 60。"""
+    for key, value in row.items():
+        if value is not None and key.lower() == "cunitid":
+            _code(f"{at}.cunitid", value, True)
+
+
+def check_dispatch_line_pins(row: dict, at: str) -> None:
+    """发货单参照销售订单生单表体：扩展自定义项 cbdefineN 与可选销售单位 cunitid。"""
+    check_line_extra_pins(row, at)
+    check_optional_unit(row, at)
 
 
 def check_invoice_line_pins(row: dict, at: str) -> None:

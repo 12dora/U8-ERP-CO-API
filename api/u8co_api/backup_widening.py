@@ -1,8 +1,8 @@
-"""还原前核对：换成备份里的配置后哪些限制变宽了（密钥、信任项、账套、写入策略、监听地址、接口开关、HTTPS、事件推送地址、compose.yml）。
+"""还原前核对：换成备份里的配置后哪些限制变宽了（密钥、信任项、账套、写入策略、监听地址、接口开关、HTTPS、事件推送地址、compose.yml、compose.override.yml）。
 
 Linux 的还原直接调用 for_linux；Windows 的 restore-config.ps1 经 `u8co-api restore-review` 从标准输入传两份配置。
 一份配置是 {"env": {环境变量}, "keys": 文本|null, "trust": 文本|null, "policy": 文本|null, "compose": 文本|null,
-"events": events/config.json 的文本|null}。
+"compose_override": 文本|null, "events": events/config.json 的文本|null}。
 """
 
 from __future__ import annotations
@@ -51,6 +51,8 @@ def widening(old: Mapping, new: Mapping) -> list[str]:
     found += _policy(old, new) + _push(old.get("events"), new.get("events"))
     if new.get("compose") and old.get("compose") and new["compose"] != old["compose"]:
         found.append("compose.yml 与当前配置不同，还原后以备份为准（可能变更端口、挂载和运行账户）")
+    if new.get("compose_override") is not None and new["compose_override"] != old.get("compose_override"):
+        found.append("compose.override.yml 与当前配置不同，还原后以备份为准（可能变更端口、挂载和运行账户）")
     return found
 
 
@@ -241,6 +243,7 @@ def _state(found: Layout, env: Mapping[str, str], read: managed_dir.Read) -> dic
     state: dict = {
         "env": dict(env),
         "compose": _text(read, "compose.yml"),
+        "compose_override": _text(read, managed_dir.COMPOSE_OVERRIDE),
         "events": _text(read, managed_dir.EVENTS_CONFIG),
     }
     for key, setting in _FILE_SETTINGS.items():

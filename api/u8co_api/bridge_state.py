@@ -19,9 +19,9 @@ UNREACHABLE = "unreachable"
 CLOCK_LIMIT = 120
 CLOCK_NOTICE = 60
 
-REFUSED_CAUSE = "本机（容器部署时是宿主机）的 IP 不在桥的 allowedClients 里，或共享密钥与桥的不一致"
-UNREACHABLE_CHECK = "核对地址和端口、桥服务是否在运行、Windows 防火墙是否放行本机"
-UNHEALTHY_TEXT = "桥报告自身不健康（503），看桥的日志"
+REFUSED_CAUSE = "本机（容器部署时是宿主机）的 IP 地址不在 U8 连接服务的允许名单中，或连接密钥不一致"
+UNREACHABLE_CHECK = "请核对地址和端口，确认 U8 连接服务正在运行、Windows 防火墙已放行本机"
+UNHEALTHY_TEXT = "U8 连接服务运行异常（503），请查看其日志"
 CLOCK_FIX = "请校准双方计算机的系统时间"
 
 
@@ -55,11 +55,11 @@ def skew_of(date: str | None) -> float | None:
 
 
 def clock_text(skew: float) -> str:
-    return f"与桥所在计算机的时钟偏差 {abs(skew):.0f} 秒"
+    return f"与 U8 连接服务所在计算机的时间偏差 {abs(skew):.0f} 秒"
 
 
 def clock_refused_text(skew: float) -> str:
-    return f"{clock_text(skew)}，超过 {CLOCK_LIMIT} 秒桥拒绝全部请求：{CLOCK_FIX}"
+    return f"{clock_text(skew)}，超过 {CLOCK_LIMIT} 秒时 U8 连接服务拒绝全部请求：{CLOCK_FIX}"
 
 
 def describe(reply: HealthReply) -> str:
@@ -67,17 +67,17 @@ def describe(reply: HealthReply) -> str:
     state = state_of(reply)
     skew = reply.skew
     if state == REFUSED and skew is not None and abs(skew) > CLOCK_LIMIT:
-        return f"桥拒绝了请求：{clock_refused_text(skew)}"
+        return f"U8 连接服务拒绝了请求：{clock_refused_text(skew)}"
     if state == REFUSED:
-        text = f"桥拒绝了请求：{REFUSED_CAUSE}"
+        text = f"U8 连接服务拒绝了请求：{REFUSED_CAUSE}"
     elif state == UNHEALTHY:
         text = UNHEALTHY_TEXT
     elif state == OK:
-        text = "桥连接正常"
+        text = "与 U8 连接服务的连接正常"
     elif reply.status is None:
-        text = f"无法连接桥（{reply.error or '无应答'}）：{UNREACHABLE_CHECK}"
+        text = f"无法连接 U8 连接服务（{reply.error or '无应答'}）：{UNREACHABLE_CHECK}"
     else:
-        text = f"桥地址返回 HTTP {reply.status}，可能不是 CO 桥"
+        text = f"U8 连接服务地址返回 HTTP {reply.status}，可能不是 U8 连接服务"
     if skew is not None and abs(skew) > CLOCK_NOTICE:
         text += f"；{clock_text(skew)}，{CLOCK_FIX}"
     return text

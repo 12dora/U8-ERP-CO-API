@@ -63,7 +63,9 @@ def make(backup: Backup, found: Layout, keep_machine: bool) -> Plan:
     if present:
         plan.notes += _moved_accounts(plan, found, present)
     _check(plan, found)
-    plan.removed = [rel for rel in scan.files if rel not in plan.files]
+    plan.removed = [rel for rel in scan.files if rel not in plan.files and rel != managed_dir.COMPOSE_OVERRIDE]
+    if managed_dir.COMPOSE_OVERRIDE in scan.files and managed_dir.COMPOSE_OVERRIDE not in plan.files:
+        plan.notes.append("备份中不含 compose.override.yml，保留当前文件")
     return plan
 
 

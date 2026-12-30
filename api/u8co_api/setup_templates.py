@@ -19,7 +19,8 @@ _SECRET_PREFIX = "whsec_"
 
 COMPOSE_YML = """\
 # 由 u8co-api setup 生成。地址、账套、版本都在同目录的 .env 里。
-# 升级：改 .env 的 U8CO_VERSION，然后 docker compose pull && docker compose up -d。
+# 本机差异配置请写在同目录的 compose.override.yml（Docker Compose 自动读取，setup 不修改）。
+# 升级：执行 u8co upgrade，或改 .env 的 U8CO_VERSION 后执行 docker compose pull && docker compose up -d。
 services:
   u8co-api:
     image: ${U8CO_IMAGE_PREFIX}/u8-erp-co-api:${U8CO_VERSION}

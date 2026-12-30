@@ -5,11 +5,10 @@ from __future__ import annotations
 import http.client
 import json
 import os
-import stat
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from u8co_api import keys_cli, managed_dir, setup_dir
+from u8co_api import keys_cli, managed_dir, setup_dir, setup_tls
 from u8co_api.bridge_state import (
     CLOCK_LIMIT,
     CLOCK_NOTICE,
@@ -37,10 +36,11 @@ from u8co_api.write_policy_manage import Refused, snapshot_of
 from u8co_api.write_policy_parse import PolicyError
 
 OK, WARN, FAIL = "通过", "警告", "失败"
+_TLS_LEVELS = {"ok": OK, "warn": WARN, "fail": FAIL}
 # 桥没有任何可用的数据库连接时账套清单的错误说明（co/bridge/src/AccConnStore.cs 的 ResolveSqlClient）。
 NO_CONNECTION = "该账套尚无可用数据库连接，请先登录该账套或配置 sql.json"
 _NO_CONNECTION_REASON = "no_connection"
-_SIMULATED = "指向模拟桥（只供开发，不读写 U8）：确实要用时加 --allow-simulated"
+_SIMULATED = "指向模拟桥（仅供开发，不读写 U8）：如需使用请加 --allow-simulated"
 
 
 @dataclass(frozen=True)
@@ -98,6 +98,7 @@ def run(found: Layout, login: tuple[str, str, str] | None = None, allow_simulate
     secret_path = _effective(found, env, "U8CO_BRIDGE_SECRET_FILE")
     items = _files(found, env, secret_path)
     items += _keys(found, env) + _documents(found, env)
+    items += [Item(_TLS_LEVELS[level], text) for level, text in setup_tls.check_tls(found, env)]
     try:
         bridges = targets(found, env)
     except SetupError as exc:
@@ -137,7 +138,7 @@ def _files(found: Layout, env: dict, secret_path: str) -> list[Item]:
     if found.runtime == COMPOSE and not os.path.isfile(found.compose):
         items.append(Item(FAIL, "缺少 compose.yml，重新运行 setup 生成"))
     if not _secret(found, secret_path):
-        items.append(Item(FAIL, f"桥共享密钥 {secret_path} 缺失、无法读取或非 64 位小写十六进制"))
+        items.append(Item(FAIL, f"连接密钥 {secret_path} 缺失、无法读取或非 64 位小写十六进制"))
     else:
         items += _ownership(found, secret_path)
     accounts = env.get("U8CO_ACCOUNTS", "")
@@ -158,26 +159,10 @@ def _ownership(found: Layout, path: str) -> list[Item]:
     return [Item(WARN, f"{name} 对其他账户开放，应为 0400 或 0600")] if wide else []
 
 
-def _service_uid(found: Layout) -> int | None:
-    """服务账户。直接部署没给 --owner 时是当前账户；以 root 运行则认不出来，为 None。"""
-    if found.runtime == COMPOSE:
-        return SERVICE_UID
-    if found.service:
-        return found.service[0]
-    return setup_dir.euid() or None
-
-
 def _private_for_service(found: Layout, path: str) -> list[Item]:
-    """事件服务要读的私密文件：服务账户读得了，别的账户没有任何权限，否则它拒绝启动。"""
-    if os.name == "nt" or not os.path.isfile(path):
-        return []
-    name = os.path.relpath(path, found.root)
-    with open(path, "rb") as handle:
-        info, wide = os.fstat(handle.fileno()), exposed(handle.fileno())
-    if _service_uid(found) not in (None, info.st_uid) or not info.st_mode & stat.S_IRUSR:
-        how = "docker run 加 --user 0" if found.runtime == COMPOSE else "加 --owner 服务账户"
-        return [Item(FAIL, f"服务账户无法读取 {name}：请以 root 重新运行 setup（{how}）")]
-    return [Item(FAIL, f"{name} 对其他账户开放，事件服务拒绝读取：应为 0400 或 0600")] if wide else []
+    """服务要读的私密文件：服务账户可读，其他账户无权限。"""
+    problem = setup_dir.service_read_error(found, path)
+    return [Item(FAIL, problem)] if problem else []
 
 
 def _keys(found: Layout, env: dict) -> list[Item]:
@@ -283,27 +268,27 @@ def _reach(found: Layout, one: Target, allow_simulated: bool) -> list[Item]:
     if problem:
         return [Item(FAIL, f"{one.name} 无效: {problem}")]
     if found.runtime == COMPOSE and urlsplit(url).hostname in LOOPBACK_HOSTS:
-        return [Item(FAIL, f"{one.name} 为本机回环地址，在容器内指向容器自身：请改用桥所在计算机的网络地址")]
+        return [Item(FAIL, f"{one.name} 为本机回环地址，在容器内指向容器自身：请改用 U8 连接服务所在计算机的网络地址")]
     try:
         status, date, simulated = probe(url)
     except (OSError, http.client.HTTPException, ValueError) as exc:
         reason = type(exc).__name__
-        return [Item(FAIL, f"无法连接桥 {url}（{reason}）：{UNREACHABLE_CHECK}")]
+        return [Item(FAIL, f"无法连接 U8 连接服务 {url}（{reason}）：{UNREACHABLE_CHECK}")]
     clock = _clock(date)
     if status == 503:
         return [*clock, Item(FAIL, UNHEALTHY_TEXT)]
     if status != 200:
-        return [*clock, Item(FAIL, f"{url} 返回 HTTP {status}，可能不是 CO 桥")]
+        return [*clock, Item(FAIL, f"{url} 返回 HTTP {status}，可能不是 U8 连接服务")]
     if simulated and not allow_simulated:
         return [*clock, Item(FAIL, f"{one.name} {_SIMULATED}")]
-    kind = "模拟桥" if simulated else "桥"
+    kind = "模拟桥" if simulated else "U8 连接服务"
     return [*clock, Item(WARN if simulated else OK, f"{kind}可达 {url}")]
 
 
 def _clock(date: str) -> list[Item]:
     skew = skew_of(date)
     if skew is None:
-        return [Item(WARN, "桥未返回时间，未核对时钟偏差")]
+        return [Item(WARN, "U8 连接服务未返回时间，未核对时间偏差")]
     if abs(skew) > CLOCK_LIMIT:
         return [Item(FAIL, clock_refused_text(skew))]
     return [Item(WARN if abs(skew) > CLOCK_NOTICE else OK, clock_text(skew))]
@@ -317,12 +302,12 @@ def _access(bridge: CoBridge, env: dict, accounts: tuple[str, ...]) -> list[Item
     except ApiError as exc:
         return _refused(exc)
     found = {row.get("acc"): row for row in rows.get("accounts") or []}
-    items = [Item(OK, "桥接受本机的签名请求")]
+    items = [Item(OK, "U8 连接服务接受本机的请求")]
     for acc in accounts:
         if acc not in found:
-            items.append(Item(FAIL, f"账套 {acc} 不在桥的 allowedAccounts 里，或 U8 里没有这个账套"))
+            items.append(Item(FAIL, f"账套 {acc} 未在 U8 连接服务中开放，或 U8 中无此账套"))
         elif found[acc].get("read_only") and acc not in read_only:
-            items.append(Item(WARN, f"账套 {acc} 在桥上是只读，写请求会被拒绝"))
+            items.append(Item(WARN, f"账套 {acc} 在 U8 连接服务中为只读，写入将被拒绝"))
         else:
             items.append(Item(OK, f"账套 {acc} 可用"))
     return items
@@ -340,12 +325,12 @@ def _is_no_connection(exc: ApiError) -> bool:
 
 def _refused(exc: ApiError) -> list[Item]:
     if is_auth_failed(exc):
-        return [Item(FAIL, f"桥拒绝了请求：{REFUSED_CAUSE}")]
+        return [Item(FAIL, f"U8 连接服务拒绝了请求：{REFUSED_CAUSE}")]
     if exc.status == 404:
-        return [Item(WARN, "桥的版本没有账套清单接口，账套名单没有核对")]
+        return [Item(WARN, "U8 连接服务版本较旧，未核对账套名单")]
     if exc.status == 503 and _is_no_connection(exc):
         # 桥启动后还没有人登录过这些账套，又没有配置 sql.json：不影响调用。
-        return [Item(WARN, f"未核对账套名单（{exc.message}）。请于首次调用后再运行 setup --check")]
+        return [Item(WARN, f"未核对账套名单（{exc.message}）。请于首次调用后再次检查")]
     return [Item(FAIL, f"无法读取账套清单: {exc.message}")]
 
 

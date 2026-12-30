@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import sys
 from dataclasses import dataclass
 
 from u8co_api import secure_files
+from u8co_api.private_file import exposed
 
 # api/Dockerfile 和 events/Dockerfile 里的运行账户。
 SERVICE_UID = 10001
@@ -30,6 +32,43 @@ class SetupError(Exception):
 
 def euid() -> int:
     return os.geteuid() if hasattr(os, "geteuid") else -1
+
+
+def service_uid(found: Layout) -> int | None:
+    """服务账户。直接部署没给 --owner 时是当前账户；以 root 运行则认不出来，为 None。"""
+    if found.runtime == COMPOSE:
+        return SERVICE_UID
+    if found.service:
+        return found.service[0]
+    return euid() or None
+
+
+def _can_service_read(found: Layout, info: os.stat_result, private: bool) -> bool:
+    uid = service_uid(found)
+    if private:
+        return uid in (None, info.st_uid) and bool(info.st_mode & stat.S_IRUSR)
+    if uid is None:
+        return True
+    if info.st_uid == uid:
+        return bool(info.st_mode & stat.S_IRUSR)
+    gid = found.service[1] if found.service else (SERVICE_UID if found.runtime == COMPOSE else None)
+    if gid is not None and info.st_gid == gid:
+        return bool(info.st_mode & stat.S_IRGRP)
+    return bool(info.st_mode & stat.S_IROTH)
+
+
+def service_read_error(found: Layout, path: str, private: bool = True) -> str:
+    """服务账户能否读取该文件；私密文件同时不得对其他账户开放。无问题时返回空串。"""
+    if os.name == "nt" or not os.path.isfile(path):
+        return ""
+    inside = os.path.abspath(path).startswith(found.root.rstrip(os.sep) + os.sep)
+    name = os.path.relpath(path, found.root) if inside else path
+    with open(path, "rb") as handle:
+        info, wide = os.fstat(handle.fileno()), exposed(handle.fileno())
+    if not _can_service_read(found, info, private):
+        how = "docker run 加 --user 0" if found.runtime == COMPOSE else "加 --owner 服务账户"
+        return f"服务账户无法读取 {name}：请以 root 重新运行 setup（{how}）"
+    return f"{name} 对其他账户开放，服务拒绝读取：应为 0400 或 0600" if private and wide else ""
 
 
 @dataclass(frozen=True)
@@ -169,11 +208,16 @@ def _assignment(line: str, name: str, value: str) -> str:
     return f"{comment}\n{fresh}" if comment else fresh
 
 
-def merge_env(text: str, values: dict[str, str]) -> str:
-    """改写 values 里各项生效的（最后）一行、补上没有的；注释和其他行原样保留。"""
+def merge_env(text: str, values: dict[str, str | None]) -> str:
+    """改写 values 里各项生效的（最后）一行、补上没有的；值为 None 时移除对应行；注释和其他行原样保留。"""
     lines = text.splitlines()
+    remove = {name for name, value in values.items() if value is None}
+    if remove:
+        lines = [line for line in lines if not ("=" in line and line.partition("=")[0].strip() in remove)]
     last = {line.partition("=")[0].strip(): at for at, line in enumerate(lines) if "=" in line}
     for name, value in values.items():
+        if value is None:
+            continue
         if name in last:
             lines[last[name]] = _assignment(lines[last[name]], name, value)
         else:
