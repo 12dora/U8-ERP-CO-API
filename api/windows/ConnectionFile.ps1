@@ -166,36 +166,91 @@ function ConvertTo-ConnectionContent($Connection, [string]$Password) {
     return (ConvertTo-Json -InputObject $envelope -Compress -Depth 4) + "`n"
 }
 
-# ---- 在线配对码与校验（共用 connection_vectors.json 的 pair 向量）----
+# ---- 授权码与校验（共用 connection_vectors.json 的 pair 向量）----
+# 授权码 = 地址 + 一次性口令的封装：类型(1) 端口(2) 主机 口令(10 字节) 校验(3)，Crockford Base32，每 4 位一组。
+# 口令的 16 位 Base32 文本即在线领取协议的「口令」，用于校验值与连接文档的口令保护。
 
 $script:PairAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 $script:PairSalt = "u8co-pair/v1"
 $script:PairClaimLabel = "u8co-pair/claim"
 $script:PairIterations = 600000
+$script:AuthCodeLabel = "u8co-auth/v1"
 
-# 16 位 Crockford Base32（80 位随机熵）；256 为 32 的整数倍，按位与 31 无偏差。
-function New-PairCode {
-    $bytes = New-RandomBytes 16
-    $chars = New-Object char[] 16
-    for ($i = 0; $i -lt 16; $i++) {
-        $chars[$i] = $script:PairAlphabet[$bytes[$i] -band 31]
+# Crockford Base32，高位在前，末位以 0 补齐。
+function ConvertTo-Base32([byte[]]$Bytes) {
+    $out = New-Object System.Text.StringBuilder
+    $acc = 0
+    $bits = 0
+    foreach ($b in $Bytes) {
+        $acc = ($acc -shl 8) -bor $b
+        $bits += 8
+        while ($bits -ge 5) {
+            $bits -= 5
+            [void]$out.Append($script:PairAlphabet[($acc -shr $bits) -band 31])
+        }
+        $acc = $acc -band ((1 -shl $bits) - 1)
     }
-    return (New-Object string (, $chars))
+    if ($bits -gt 0) { [void]$out.Append($script:PairAlphabet[($acc -shl (5 - $bits)) -band 31]) }
+    return $out.ToString()
 }
 
+# 地址为 IP 时返回 IPAddress，否则返回 $null；方括号内只能是 IPv6。
+function ConvertTo-AuthIp([string]$Name) {
+    $ip = $null
+    if (-not [System.Net.IPAddress]::TryParse($Name.Trim("[", "]"), [ref]$ip)) { return $null }
+    if ($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6 -or $ip.ToString() -ceq $Name) { return $ip }
+    return $null
+}
+
+# 地址的类型与字节：1 = IPv4，2 = IPv6，3 = 主机名（1 到 253 个字符）；与 pairing.py 的规则相同。
+# 链路本地 IPv6 地址缺少接口信息，不能使用。
+function Get-AuthHostPart([string]$HostName) {
+    $name = $HostName.Trim()
+    $ip = ConvertTo-AuthIp $name
+    if ($null -ne $ip -and -not $ip.IsIPv6LinkLocal) {
+        $bytes = $ip.GetAddressBytes()
+        return [pscustomobject]@{ Kind = $(if ($bytes.Length -eq 4) { 1 } else { 2 }); Bytes = $bytes }
+    }
+    if ($null -ne $ip -or $name -cnotmatch '^[A-Za-z0-9._\-]{1,253}\z') {
+        throw ("无法将地址 " + $HostName + " 写入授权码，请使用 -BridgeHost 指定目标计算机可访问的 IP 地址或主机名")
+    }
+    return [pscustomobject]@{ Kind = 3; Bytes = [System.Text.Encoding]::ASCII.GetBytes($name) }
+}
+
+function Format-AuthCode([string]$Text) {
+    $groups = New-Object System.Collections.Generic.List[string]
+    for ($i = 0; $i -lt $Text.Length; $i += 4) { $groups.Add($Text.Substring($i, [Math]::Min(4, $Text.Length - $i))) }
+    return ($groups -join "-")
+}
+
+# 授权码文本；$Secret 为 10 字节随机口令。
+function New-AuthCode([string]$HostName, [int]$Port, [byte[]]$Secret) {
+    if ($Port -lt 1 -or $Port -gt 65535) { throw "授权码中的端口须在 1 到 65535 之间" }
+    $part = Get-AuthHostPart $HostName
+    $body = New-Object System.Collections.Generic.List[byte]
+    $body.Add([byte]$part.Kind)
+    $body.Add([byte]($Port -shr 8))
+    $body.Add([byte]($Port -band 255))
+    $body.AddRange([byte[]]$part.Bytes)
+    $body.AddRange($Secret)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $label = [System.Text.Encoding]::ASCII.GetBytes($script:AuthCodeLabel)
+        $hash = $sha.ComputeHash([byte[]](@($label) + @($body.ToArray())))
+    } finally { $sha.Dispose() }
+    $body.AddRange([byte[]]@($hash[0], $hash[1], $hash[2]))
+    return (Format-AuthCode (ConvertTo-Base32 $body.ToArray()))
+}
+
+# 口令的规范形式：大写，去掉 - 与空白，O 按 0、I 与 L 按 1 处理。
 function ConvertTo-PairCode([string]$Raw) {
-    if ([string]::IsNullOrWhiteSpace($Raw)) { throw "配对码不能为空" }
+    if ([string]::IsNullOrWhiteSpace($Raw)) { throw "口令不能为空" }
     $clean = ($Raw.ToUpperInvariant() -replace '[-\s]+', '')
     $clean = $clean.Replace('O', '0').Replace('I', '1').Replace('L', '1')
     if ($clean -cnotmatch '^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{16}\z') {
-        throw "配对码格式无效，须为 16 位 Crockford Base32 字符"
+        throw "口令格式无效，须为 16 位 Crockford Base32 字符"
     }
     return $clean
-}
-
-function Format-PairCode([string]$Code) {
-    $norm = ConvertTo-PairCode $Code
-    return ($norm.Substring(0, 4) + "-" + $norm.Substring(4, 4) + "-" + $norm.Substring(8, 4) + "-" + $norm.Substring(12, 4))
 }
 
 function Get-PairProof([string]$Code, [int]$Iterations = $script:PairIterations) {

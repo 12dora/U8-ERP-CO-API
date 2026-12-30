@@ -1,6 +1,6 @@
-"""在线配对脚本（pair-connection.ps1）与共享连接库（ConnectionCommon.ps1）的测试。
+"""授权码签发脚本（pair-connection.ps1）与共享连接库（ConnectionCommon.ps1）的测试。
 
-使用 Linux 上的 pwsh 与真实的 HttpListener 测试完整配对协议、前置检查、事件输出与边界情况。
+使用 Linux 上的 pwsh 与真实的 HttpListener 测试授权码格式、领取协议、前置检查、事件输出与边界情况。
 """
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import http.client
 import importlib.util
+import ipaddress
 import json
 import socket
 import subprocess
@@ -28,9 +29,11 @@ EXPORT_SCRIPT = ROOT / "api/windows/export-connection.ps1"
 CONN_FILE_SCRIPT = ROOT / "api/windows/ConnectionFile.ps1"
 CONN_COMMON_SCRIPT = ROOT / "api/windows/ConnectionCommon.ps1"
 
-# DESIGN.md 第 1 节规定的共享测试向量（connection_vectors.json 由 P3 维护，合入前这里现算核对）。
-VECTOR_SHOWN = "7K3M-Q9TX-2B4F-VWHJ"
-VECTOR_CODE = "7K3MQ9TX2B4FVWHJ"
+# 两种语言共用的测试向量（api/tests/connection_vectors.json，键 pair）。
+VECTORS = json.loads((ROOT / "api/tests/connection_vectors.json").read_text(encoding="utf-8"))["pair"]
+VECTOR_CODE = VECTORS["code"]
+VECTOR_SHOWN = "-".join(VECTOR_CODE[i : i + 4] for i in range(0, len(VECTOR_CODE), 4))
+ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 SECRET_HEX = "0123456789abcdef" * 4
 
 _LOAD_FUNCS = """
@@ -43,18 +46,59 @@ foreach ($f in $ast.FindAll({{ param($n) $n -is [System.Management.Automation.La
 }}
 $script:PairMaxBodyBytes = 1024
 $script:PairBodyTimeoutMs = 5000
-$script:PairDefaultReleaseBase = 'https://github.com/12dora/U8-ERP-CO-API/releases'
 """.format(conn_file=CONN_FILE_SCRIPT, conn_common=CONN_COMMON_SCRIPT, pair_script=PAIR_SCRIPT)
 
 
+def b32(data: bytes) -> str:
+    """Crockford Base32，高位在前，末位补零。"""
+    bits = len(data) * 8
+    count = (bits + 4) // 5
+    value = int.from_bytes(data, "big") << (count * 5 - bits)
+    return "".join(ALPHABET[(value >> (5 * (count - 1 - i))) & 31] for i in range(count))
+
+
+def make_auth_code(host: str, port: int, secret: bytes) -> str:
+    """授权码参考实现（DESIGN.md 第 1 节）。"""
+    try:
+        ip = ipaddress.ip_address(host)
+        kind, raw = (1 if ip.version == 4 else 2), ip.packed
+    except ValueError:
+        kind, raw = 3, host.encode("ascii")
+    body = bytes([kind]) + port.to_bytes(2, "big") + raw + secret
+    full = b32(body + hashlib.sha256(b"u8co-auth/v1" + body).digest()[:3])
+    return "-".join(full[i : i + 4] for i in range(0, len(full), 4))
+
+
+def decode_auth_code(text: str) -> tuple[str, int, bytes]:
+    """解出 (主机, 端口, 口令字节)，同时核对校验值。"""
+    clean = normalize_pair_code(text)
+    value = 0
+    for ch in clean:
+        value = value * 32 + ALPHABET.index(ch)
+    size = len(clean) * 5 // 8
+    data = (value >> (len(clean) * 5 - size * 8)).to_bytes(size, "big")
+    body, check = data[:-3], data[-3:]
+    assert check == hashlib.sha256(b"u8co-auth/v1" + body).digest()[:3]
+    raw = body[3:-10]
+    host = str(ipaddress.ip_address(raw)) if body[0] in (1, 2) else raw.decode("ascii")
+    return host, int.from_bytes(body[1:3], "big"), body[-10:]
+
+
+def secret_of(code: str) -> bytes:
+    value = 0
+    for ch in code:
+        value = value * 32 + ALPHABET.index(ch)
+    return value.to_bytes(len(code) * 5 // 8, "big")
+
+
 def normalize_pair_code(raw: str) -> str:
-    """按 DESIGN.md 第 1 节规范化配对码。"""
+    """规范化授权码或口令：大写，去掉 - 与空白，O 按 0、I 与 L 按 1。"""
     text = "".join(ch for ch in raw.upper() if not ch.isspace() and ch != "-")
     return text.replace("O", "0").replace("I", "1").replace("L", "1")
 
 
 def compute_pair_proof(code_shown: str, iterations: int = 600_000) -> str:
-    """按 DESIGN.md 第 1 节计算配对校验值。"""
+    """计算领取校验值。"""
     code = normalize_pair_code(code_shown).encode("ascii")
     key = hashlib.pbkdf2_hmac("sha256", code, b"u8co-pair/v1", iterations, 32)
     return hmac.new(key, b"u8co-pair/claim", hashlib.sha256).hexdigest()
@@ -91,7 +135,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def start_ps_server(setup_body: str, timeout: float = 15.0) -> tuple[subprocess.Popen[str], dict]:
-    """在子进程中启动 pwsh 配对服务器，等到 stdout 出现 READY 行后返回进程和 JSON 载荷。"""
+    """在子进程中启动 pwsh 授权服务，等到 stdout 出现 READY 行后返回进程和 JSON 载荷。"""
     script = (
         "$ErrorActionPreference = 'Stop'\n"
         "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n"
@@ -165,23 +209,6 @@ def make_bridge_dir(folder: Path, prefix: str = "http://+:18089/u8co/", clients:
 
 @unittest.skipUnless(find_pwsh(), "没有 pwsh")
 class PairProtocolUnitTest(unittest.TestCase):
-    def test_code_generation_and_normalisation(self) -> None:
-        body = _LOAD_FUNCS + f"""
-$c = New-PairCode
-$c.Length
-$c -cmatch '^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{{16}}\\z'
-(Format-PairCode $c) -cmatch '^[0-9A-Z]{{4}}-[0-9A-Z]{{4}}-[0-9A-Z]{{4}}-[0-9A-Z]{{4}}\\z'
-ConvertTo-PairCode ' 7k3m - q9tx  2b4f vwhj '
-ConvertTo-PairCode 'oOiI-lL01-2345-6789'
-ConvertTo-PairCode '{VECTOR_SHOWN}'
-foreach ($bad in '', 'SHORT', '7K3M-Q9TX-2B4F-VWHU', '7K3M-Q9TX-2B4F-VWH!') {{
-    try {{ [void](ConvertTo-PairCode $bad); 'ok' }} catch {{ 'bad' }}
-}}
-"""
-        got = run_ps(body)
-        self.assertEqual(got[:6], [16, True, True, VECTOR_CODE, "0011110123456789", VECTOR_CODE])
-        self.assertEqual(got[6:], ["bad", "bad", "bad", "bad"])
-
     def test_shared_vector_proof_and_constant_time_check(self) -> None:
         expected = compute_pair_proof(VECTOR_SHOWN)
         wrong = ("0" if expected[0] != "0" else "1") + expected[1:]
@@ -195,6 +222,7 @@ Test-PairProof 'short' '{expected}'
 """
         got = run_ps(body)
         self.assertEqual(got, [expected, True, False, False, False])
+        self.assertEqual(expected, VECTORS["proof"])
 
     def test_pair_prefix_derivation_all_forms(self) -> None:
         cases = [
@@ -219,8 +247,8 @@ Test-PairProof 'short' '{expected}'
         got = run_ps(_LOAD_FUNCS + "\n".join(lines))
         self.assertEqual(got, [want for _, want in cases] + ["bad"] * len(bad))
 
-    def test_ipv4_mapped_and_loopback_and_install_command(self) -> None:
-        body = _LOAD_FUNCS + f"""
+    def test_ipv4_mapped_and_loopback(self) -> None:
+        body = _LOAD_FUNCS + """
 ConvertTo-NormalizedIp ([System.Net.IPAddress]::Parse('::ffff:192.0.2.20'))
 ConvertTo-NormalizedIp ([System.Net.IPAddress]::Parse('::ffff:c000:214'))
 ConvertTo-NormalizedIp ([System.Net.IPAddress]::Parse('2001:db8::20'))
@@ -230,36 +258,14 @@ Test-LoopbackListenHost 'LOCALHOST'
 Test-LoopbackListenHost '[::1]'
 Test-LoopbackListenHost '+'
 Test-LoopbackListenHost '192.0.2.10'
-$r1 = Resolve-ReleaseUrl '' '0.2.0'
-$r2 = Resolve-ReleaseUrl '' '0.2.0+local'
-$r3 = Resolve-ReleaseUrl 'https://mirror.example.com/u8co/' '0.2.0'
-Get-PairInstallCommand '192.0.2.10:18089' '{VECTOR_SHOWN}' $r1
-$r2
-$r3
-try {{ Resolve-ReleaseUrl 'https://example.com/a;rm -rf /' '0.2.0' }} catch {{ 'bad_url' }}
 """
-        got = run_ps(body)
         self.assertEqual(
-            got,
-            [
-                "192.0.2.20",
-                "192.0.2.20",
-                "2001:db8::20",
-                True,
-                True,
-                True,
-                True,
-                False,
-                False,
-                f"curl -fsSLo install.sh https://github.com/12dora/U8-ERP-CO-API/releases/download/v0.2.0/install.sh && sudo sh install.sh --pair 192.0.2.10:18089 --pair-code {VECTOR_SHOWN}",
-                "https://github.com/12dora/U8-ERP-CO-API/releases/download/v0.2.0",
-                "https://mirror.example.com/u8co",
-                "bad_url",
-            ],
+            run_ps(body),
+            ["192.0.2.20", "192.0.2.20", "2001:db8::20", True, True, True, True, False, False],
         )
 
     def test_script_never_uses_transcript_logging(self) -> None:
-        # 检查 AST 实际调用的命令名，确认不会把配对码写入任何转录日志。
+        # 检查 AST 实际调用的命令名，确认不会把授权码写入任何转录日志。
         body = f"""
 $t = $null; $e = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile('{PAIR_SCRIPT}', [ref]$t, [ref]$e)
@@ -346,12 +352,12 @@ Write-PairStdout ('DONE:' + $ok)
         st, raw = claim_http(url, b'{"version":1,"proof":"' + b"a" * 1100 + b'"}')
         self.assertEqual((st, json.loads(raw)["error"]["code"]), (400, "invalid"))
 
-        # 错误配对码 -> 403 wrong_code，且服务保持等待。
+        # 错误口令 -> 403 wrong_code，且服务保持等待。
         bad_proof = compute_pair_proof("0000-0000-0000-0000")
         st, raw = claim_http(url, json.dumps({"version": 1, "proof": bad_proof}).encode())
         self.assertEqual((st, json.loads(raw)["error"]["code"]), (403, "wrong_code"))
 
-        # 正确配对码 -> 200 加密连接文档，随后服务关闭（单次有效）。
+        # 正确口令 -> 200 加密连接文档，随后服务关闭（单次有效）。
         good_proof = compute_pair_proof(VECTOR_SHOWN)
         st, raw = claim_http(url, json.dumps({"version": 1, "proof": good_proof}).encode())
         self.assertEqual(st, 200)
@@ -431,7 +437,9 @@ Write-PairStdout ('DONE:' + $ok)
         url = f"http://127.0.0.1:{port}/u8co-pair/v1/claim"
         proof = compute_pair_proof(VECTOR_SHOWN)
         st, raw = claim_http(url, json.dumps({"version": 1, "proof": proof}).encode())
-        self.assertEqual((st, json.loads(raw)["error"]["code"]), (403, "wrong_address"))
+        error = json.loads(raw)["error"]
+        self.assertEqual((st, error["code"]), (403, "wrong_address"))
+        self.assertEqual(error["address"], "127.0.0.1")
         # 未匹配目标 IP，最终自然过期退出。
         rc, lines, err = finish_proc(proc)
         self.assertEqual(rc, 0, err)
@@ -447,6 +455,38 @@ Write-PairStdout ('DONE:' + $ok)
         self.assertEqual(lines, ["DONE:False"])
         self.assertGreaterEqual(elapsed, 0.8)
         self.assertLess(elapsed, 8.0)
+
+    def test_second_code_in_one_process_new_listener_old_code_refused(self) -> None:
+        port = free_port()
+        setup = f"""
+function Read-BridgeConfig($RootPath) {{ return $null }}
+function Add-BridgeClients($Dir, $Cfg, $Added, $Opt) {{ return @() }}
+function Write-PairStdout([string]$Line) {{ [Console]::Out.WriteLine('READY:' + $Line); [Console]::Out.Flush() }}
+$plan = [pscustomobject]@{{
+    ClientIp = '127.0.0.1'; ScriptDir = '/'; Seconds = 2; AsJson = $true
+    Endpoint = [pscustomobject]@{{ Host = '192.0.2.10'; Port = '18089'; Address = '192.0.2.10:18089'; Url = 'http://192.0.2.10:18089/u8co' }}
+    Facts = [pscustomobject]@{{ Root = '/'; Secret = '{SECRET_HEX}'; Version = '0.2.0' }}
+    Accounts = [pscustomobject]@{{ All = @('801', '802'); ReadOnly = @('802') }}
+    PairPrefix = 'http://127.0.0.1:{port}/u8co-pair/'
+}}
+$first = Invoke-CodeIssue $plan
+$second = Invoke-CodeIssue $plan
+[Console]::Out.WriteLine('DONE:' + $first + ',' + $second)
+"""
+        proc, first = start_ps_server(setup)
+        self.addCleanup(_kill_proc, proc)
+        second = json.loads(_readline_with_timeout(proc, 20.0).removeprefix("READY:"))
+        self.assertNotEqual(first["code"], second["code"])
+        url = f"http://127.0.0.1:{port}/u8co-pair/v1/claim"
+        old = b32(decode_auth_code(first["code"])[2])
+        new = b32(decode_auth_code(second["code"])[2])
+        st, raw = claim_http(url, json.dumps({"version": 1, "proof": compute_pair_proof(old)}).encode())
+        self.assertEqual((st, json.loads(raw)["error"]["code"]), (403, "wrong_code"))
+        st, raw = claim_http(url, json.dumps({"version": 1, "proof": compute_pair_proof(new)}).encode())
+        self.assertEqual(st, 200)
+        self._assert_decrypts(raw, new)
+        rc, lines, err = finish_proc(proc)
+        self.assertEqual((rc, lines), (0, ["DONE:False,True"]), err)
 
     def test_retry_after_broken_send(self) -> None:
         port = free_port()
@@ -561,7 +601,7 @@ class PairWorkflowAndExportTest(unittest.TestCase):
 $here = '{ROOT / 'api/windows'}'
 $BridgeRoot = '{folder}'; $BridgeServiceName = 'u8co'; $Root = ''; $ServiceName = 'u8co-api'; $U8Home = ''
 $ClientAddress = '192.0.2.20'; $BridgeHost = ''; $Accounts = @(); $Minutes = 10
-$TestOnly = $false; $ReleaseUrl = ''; $Json = $true
+$TestOnly = $false; $Json = $true
 function Test-Elevated {{ return $true }}
 function Assert-PowerShell64 {{ }}
 function Assert-UnderRoot($RootPath, $Path) {{ return $Path }}
@@ -630,7 +670,8 @@ $script:AddedCalls
             self.assertEqual(waiting["address"], "192.0.2.10:18089")
             self.assertEqual(waiting["client"], "192.0.2.20")
             self.assertEqual(waiting["expires_in"], 600)
-            self.assertIn("--pair 192.0.2.10:18089 --pair-code " + waiting["code"], waiting["command"])
+            self.assertEqual(set(waiting), {"event", "code", "address", "client", "expires_in"})
+            self.assertEqual(decode_auth_code(waiting["code"])[:2], ("192.0.2.10", 18089))
             self.assertEqual(events[-1]["ok"], True)
             self.assertEqual(events[-1]["client"], "192.0.2.20")
             self.assertEqual(events[-1]["address"], "192.0.2.10:18089")
@@ -644,6 +685,59 @@ $script:AddedCalls
             final_exp = json.loads(out_exp[-2])
             self.assertFalse(final_exp["ok"])
             self.assertEqual(final_exp["error"]["code"], "expired")
+
+    def test_issued_code_matches_proof_and_second_code_differs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = make_bridge_dir(Path(tmp), clients=["127.0.0.1"])
+            extra = """
+$script:Starts = 0; $script:Proofs = New-Object System.Collections.Generic.List[string]
+$script:Secrets = New-Object System.Collections.Generic.List[string]
+function Start-PairServer([string]$PairPrefix, $State, [int]$Seconds, [scriptblock]$OnReady) {
+    $script:Starts += 1
+    $script:Proofs.Add($State.ExpectedProof)
+    $script:Secrets.Add($Plan.Facts.Secret)
+    & $OnReady
+    return $false
+}
+$script:Asks = 0
+function Wait-Reissue([bool]$AsJson) {
+    # 等待期间更换连接密钥：新授权码须使用新密钥。
+    Set-Content -LiteralPath 'SECRET_FILE' -Value ('ab' * 32) -Encoding ascii
+    $script:Asks += 1; return ($script:Asks -le 1)
+}
+try { Invoke-PairConnection } catch { $script:Emitted.ToArray(); Complete-Failure $_ $true }
+$script:Starts
+($script:Secrets -join ',')
+($script:Proofs -join ',')
+""".replace("SECRET_FILE", str(folder / "secret.hex"))
+            out = run_ps(self._mock_env(folder, extra))
+            starts, secrets, proofs = out[-3], out[-2].split(","), out[-1].split(",")
+            self.assertEqual(secrets, [SECRET_HEX, "ab" * 32])
+            events = [json.loads(line) for line in out if str(line).startswith("{")]
+            waiting = [ev for ev in events if ev.get("event") == "waiting"]
+            self.assertEqual(starts, 2)
+            self.assertEqual(len(waiting), 2)
+            self.assertNotEqual(waiting[0]["code"], waiting[1]["code"])
+            self.assertEqual(events[-1]["error"]["code"], "expired")
+            for ev, proof in zip(waiting, proofs, strict=True):
+                _, _, secret = decode_auth_code(ev["code"])
+                self.assertEqual(proof, compute_pair_proof(b32(secret)))
+            self.assertNotEqual(proofs[0], proofs[1])
+
+    def test_expiry_with_redirected_input_ends_without_asking(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = make_bridge_dir(Path(tmp), clients=["127.0.0.1"])
+            extra = """
+$Json = $false
+$script:Starts = 0
+function Start-PairServer([string]$PairPrefix, $State, [int]$Seconds, [scriptblock]$OnReady) { $script:Starts += 1; return $false }
+try { Invoke-PairConnection } catch { Complete-Failure $_ $false }
+$script:FailureCode
+$script:Starts
+[Console]::IsInputRedirected
+"""
+            out = run_ps(self._mock_env(folder, extra), stdin="")
+            self.assertEqual(out, ["expired", 1, True])
 
     def test_failed_check_stops_before_modifying_access(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
-# 与目标 Linux 主机在线配对：核对条件、放行目标 IP、复用 U8 连接服务端口（/u8co-pair/）等待单次领取加密连接文档。
-# 不使用 Invoke-LoggedScript / Start-Transcript，配对码与安装命令绝不写入任何日志文件。
+# 签发授权码：核对条件、放行目标 IP、复用 U8 连接服务端口（/u8co-pair/）等待目标 Linux 主机单次领取加密连接文档。
+# 不使用 Invoke-LoggedScript / Start-Transcript，授权码绝不写入任何日志文件。
 [CmdletBinding()]
 param(
     # 目标 Linux 主机的 IP 地址（必填，单个规范 IP）。
@@ -9,12 +9,10 @@ param(
     [string]$BridgeHost = "",
     # 写入连接文档的账套，留空表示 U8 连接服务允许的全部账套。
     [string[]]$Accounts = @(),
-    # 配对码有效期（分钟，1 到 60，缺省 10）。
+    # 授权码有效期（分钟，1 到 60，缺省 10）。
     [int]$Minutes = 10,
     # 仅执行前置检查与连接状态检测，不修改配置也不启动监听。
     [switch]$TestOnly,
-    # 安装脚本发布基地址；留空时按已安装 U8 连接服务的版本号指向官方发布页。
-    [string]$ReleaseUrl = "",
     [string]$BridgeRoot = "",
     [string]$BridgeServiceName = "u8co",
     [string]$Root = "",
@@ -34,28 +32,6 @@ $common = Join-Path (Split-Path -Parent (Split-Path -Parent $here)) "co"
 
 $script:PairMaxBodyBytes = 1024
 $script:PairBodyTimeoutMs = 5000
-$script:PairDefaultReleaseBase = "https://github.com/12dora/U8-ERP-CO-API/releases"
-
-# ---- 安装命令（唯一来源）----
-
-function Resolve-ReleaseUrl([string]$Override, [string]$BridgeVersion) {
-    $url = $Override.Trim().TrimEnd("/")
-    if ($url -ne "") {
-        if ($url -notmatch '^(?i:https?)://[^\s''"`\\;$|&<>()]+\z') {
-            Stop-Script "invalid" "-ReleaseUrl 须为有效的 http 或 https 地址，且不含空白或特殊字符"
-        }
-        return $url
-    }
-    $ver = ($BridgeVersion.Trim() -split '\+')[0]
-    if ($ver -match '^\d+\.\d+\.\d+\z') {
-        return ($script:PairDefaultReleaseBase + "/download/v" + $ver)
-    }
-    return ($script:PairDefaultReleaseBase + "/latest/download")
-}
-
-function Get-PairInstallCommand([string]$Address, [string]$ShownCode, [string]$ResolvedReleaseUrl) {
-    return ("curl -fsSLo install.sh " + $ResolvedReleaseUrl + "/install.sh && sudo sh install.sh --pair " + $Address + " --pair-code " + $ShownCode)
-}
 
 # ---- 输出与前置检查 ----
 
@@ -151,7 +127,7 @@ function Invoke-PairChecks($Facts, [string]$ClientIp, [string]$HostOverride, [st
     return [pscustomobject]@{ Failed = $failed; Endpoint = $route.Endpoint }
 }
 
-# ---- HTTP 配对服务 ----
+# ---- HTTP 授权服务 ----
 
 function Set-PairListenerTimeouts($Listener, [int]$BodyTimeoutMs) {
     $bodySec = [Math]::Max(2, [int][Math]::Ceiling($BodyTimeoutMs / 1000.0))
@@ -246,15 +222,18 @@ function Send-PairResponse($Response, [int]$StatusCode, [byte[]]$Bytes) {
     }
 }
 
-function Send-PairError($Response, [int]$StatusCode, [string]$Code, [string]$Message) {
-    $body = [ordered]@{ error = [ordered]@{ code = $Code; message = $Message } }
+function Send-PairError($Response, [int]$StatusCode, [string]$Code, [string]$Message, [string]$Address = "") {
+    $detail = [ordered]@{ code = $Code; message = $Message }
+    if ($Address -ne "") { $detail["address"] = $Address }
+    $body = [ordered]@{ error = $detail }
     $bytes = [System.Text.Encoding]::ASCII.GetBytes((ConvertTo-AsciiJson $body))
     [void](Send-PairResponse $Response $StatusCode $bytes)
 }
 
 function Test-PairRequestMeta($Request, $Response, [string]$ClientIp) {
-    if ((Get-RequestClientIp $Request) -cne $ClientIp) {
-        Send-PairError $Response 403 "wrong_address" "来源地址不在配对目标中。"
+    $source = Get-RequestClientIp $Request
+    if ($source -cne $ClientIp) {
+        Send-PairError $Response 403 "wrong_address" "该授权码仅限指定的 Linux 主机使用。" $source
         return $false
     }
     if ($Request.Url.AbsolutePath -cne "/u8co-pair/v1/claim") {
@@ -292,7 +271,7 @@ function Invoke-PairRequest($Context, $State, [DateTime]$Deadline) {
         $proof = Read-PairClaimProof $req $resp $State $Deadline
         if ($proof -eq "") { return $false }
         if (-not (Test-PairProof $proof $State.ExpectedProof)) {
-            Send-PairError $resp 403 "wrong_code" "配对码不正确。"
+            Send-PairError $resp 403 "wrong_code" "授权码不正确。"
             return $false
         }
         if ([DateTime]::UtcNow -ge $Deadline) { Close-PairResponseAbort $resp; return $false }
@@ -324,7 +303,7 @@ function Start-PairServer([string]$PairPrefix, $State, [int]$Seconds, [scriptblo
         $listener.Start()
     } catch {
         try { $listener.Close() } catch { Write-Verbose "close ignored" }
-        Stop-Script "failed" ("无法监听配对地址 " + $PairPrefix + "。请确认未运行其他配对会话，且以管理员身份执行。")
+        Stop-Script "failed" ("无法监听地址 " + $PairPrefix + "。请确认未运行其他授权码会话，且以管理员身份执行。")
     }
     try {
         if ($null -ne $OnReady) { [void](& $OnReady) }
@@ -351,14 +330,17 @@ function Assert-PairParams {
     $parsed = [System.Net.IPAddress]::Parse($client)
     if ($parsed.IsIPv4MappedToIPv6) { Stop-Script "invalid" ("-ClientAddress 须填写标准 IPv4 或 IPv6 地址：" + $client) }
     if ($Minutes -lt 1 -or $Minutes -gt 60) { Stop-Script "invalid" "-Minutes 须在 1 到 60 之间。" }
-    $hostVal = $BridgeHost.Trim()
-    if ($hostVal -ne "" -and $hostVal -notmatch '^(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._\-]+)\z') {
-        Stop-Script "invalid" "-BridgeHost 仅可填写主机名或 IP 地址。"
-    }
+    Assert-BridgeHostParam $BridgeHost.Trim()
     return $client
 }
 
-function Write-WaitingNotice([string]$ShownCode, [string]$Address, [string]$ClientIp, [int]$ExpiresIn, [string]$Command, [bool]$AsJson) {
+# 地址写入授权码，规则由 Get-AuthHostPart 统一核对。
+function Assert-BridgeHostParam([string]$HostVal) {
+    if ($HostVal -eq "") { return }
+    try { [void](Get-AuthHostPart $HostVal) } catch { Stop-Script "invalid" ("-BridgeHost 无效：" + $_.Exception.Message) }
+}
+
+function Write-WaitingNotice([string]$ShownCode, [string]$Address, [string]$ClientIp, [int]$ExpiresIn, [bool]$AsJson) {
     if ($AsJson) {
         Write-JsonEvent ([ordered]@{
             event      = "waiting"
@@ -366,14 +348,52 @@ function Write-WaitingNotice([string]$ShownCode, [string]$Address, [string]$Clie
             address    = $Address
             client     = $ClientIp
             expires_in = $ExpiresIn
-            command    = $Command
         })
         return
     }
-    Write-Host ("配对码：" + $ShownCode + "（有效期 " + [int]($ExpiresIn / 60) + " 分钟）")
-    Write-Host "请在目标 Linux 主机执行以下安装命令："
-    Write-Host $Command
+    Write-Host ("授权码：" + $ShownCode + "（有效期 " + [int]($ExpiresIn / 60) + " 分钟，仅可使用一次）")
+    Write-Host ("请在 Linux 主机 " + $ClientIp + " 上运行 install.sh，按提示输入授权码。")
     Write-Host "正在等待目标主机连接"
+}
+
+# 签发并等待一个授权码：新口令、新连接文档、新监听；返回是否已被领取。
+function Invoke-CodeIssue($Plan) {
+    $secret = New-RandomBytes 10
+    $code = ConvertTo-Base32 $secret
+    $shown = New-AuthCode $Plan.Endpoint.Host ([int]$Plan.Endpoint.Port) $secret
+    $connection = New-BridgeConnection $Plan.Endpoint.Url $Plan.Facts $Plan.Accounts
+    $state = [pscustomobject]@{
+        ClientIp = $Plan.ClientIp; ExpectedProof = (Get-PairProof $code)
+        DocumentBytes = [System.Text.Encoding]::UTF8.GetBytes((ConvertTo-ConnectionContent $connection $code))
+        MaxBodyBytes = $script:PairMaxBodyBytes; BodyTimeoutMs = $script:PairBodyTimeoutMs
+    }
+    return (Start-PairServer $Plan.PairPrefix $state $Plan.Seconds {
+        # 占用监听地址后重新读取名单，不使用检查时的旧内容。
+        [void](Add-BridgeClients $Plan.ScriptDir (Read-BridgeConfig $Plan.Facts.Root) @($Plan.ClientIp) $Plan.Options)
+        Write-WaitingNotice $shown $Plan.Endpoint.Address $Plan.ClientIp $Plan.Seconds $Plan.AsJson
+    })
+}
+
+# 控制台交互时，授权码过期后等待 Enter 键再签发新码；-Json 或输入已重定向时不等待。
+function Wait-Reissue([bool]$AsJson) {
+    if ($AsJson -or [Console]::IsInputRedirected) { return $false }
+    Write-Host "授权码已过期。"
+    Write-Host "按 Enter 键生成新的授权码，按 Ctrl+C 退出"
+    [void][Console]::ReadLine()
+    return $true
+}
+
+function New-CodePlan($Facts, $Endpoint, [string]$ClientIp) {
+    return [pscustomobject]@{
+        ClientIp = $ClientIp; Endpoint = $Endpoint; Facts = $Facts
+        Accounts = (Get-ExportAccounts $Facts.Config $Accounts)
+        Options = [pscustomobject]@{
+            BridgeRoot = $Facts.Root; BridgeServiceName = $BridgeServiceName
+            Root = $Root; ServiceName = $ServiceName; U8Home = $U8Home
+        }
+        PairPrefix = (ConvertTo-PairPrefix $Facts.Prefix); Seconds = ($Minutes * 60)
+        AsJson = [bool]$Json; ScriptDir = $here
+    }
 }
 
 function Invoke-PairConnection {
@@ -381,7 +401,6 @@ function Invoke-PairConnection {
     Assert-PowerShell64
     $clientIp = Assert-PairParams
     $facts = Read-BridgeFacts $BridgeRoot
-    $resolvedRelease = Resolve-ReleaseUrl $ReleaseUrl $facts.Version
     $check = Invoke-PairChecks $facts $clientIp $BridgeHost $BridgeServiceName ([bool]$Json)
     if ($TestOnly) {
         $script:Result["client"] = $clientIp
@@ -390,32 +409,17 @@ function Invoke-PairConnection {
         if ($check.Failed) { Stop-Script "check_failed" "前置检查未通过。" }
         return
     }
-    if ($check.Failed) { Stop-Script "check_failed" "前置检查未通过，已停止。" }
-    $accountList = Get-ExportAccounts $facts.Config $Accounts
-    $options = [pscustomobject]@{
-        BridgeRoot = $facts.Root; BridgeServiceName = $BridgeServiceName
-        Root = $Root; ServiceName = $ServiceName; U8Home = $U8Home
+    while ($true) {
+        if ($check.Failed) { Stop-Script "check_failed" "前置检查未通过，已停止。" }
+        if (Invoke-CodeIssue (New-CodePlan $facts $check.Endpoint $clientIp)) { break }
+        if (-not (Wait-Reissue ([bool]$Json))) { Stop-Script "expired" "授权码已过期，未收到目标计算机的连接请求。" }
+        # 等待期间连接密钥、账套或监听地址可能已更改，重新读取并检查。
+        $facts = Read-BridgeFacts $BridgeRoot
+        $check = Invoke-PairChecks $facts $clientIp $BridgeHost $BridgeServiceName ([bool]$Json)
     }
-    $pairPrefix = ConvertTo-PairPrefix $facts.Prefix
-    $code = New-PairCode
-    $shown = Format-PairCode $code
-    $connection = New-BridgeConnection $check.Endpoint.Url $facts $accountList
-    $docBytes = [System.Text.Encoding]::UTF8.GetBytes((ConvertTo-ConnectionContent $connection $code))
-    $command = Get-PairInstallCommand $check.Endpoint.Address $shown $resolvedRelease
-    $state = [pscustomobject]@{
-        ClientIp = $clientIp; ExpectedProof = (Get-PairProof $code); DocumentBytes = $docBytes
-        MaxBodyBytes = $script:PairMaxBodyBytes; BodyTimeoutMs = $script:PairBodyTimeoutMs
-    }
-    $seconds = $Minutes * 60
-    $paired = Start-PairServer $pairPrefix $state $seconds {
-        # 占用监听地址后重新读取名单，不使用检查时的旧内容。
-        [void](Add-BridgeClients $here (Read-BridgeConfig $facts.Root) @($clientIp) $options)
-        Write-WaitingNotice $shown $check.Endpoint.Address $clientIp $seconds $command ([bool]$Json)
-    }
-    if (-not $paired) { Stop-Script "expired" "配对码已过期，未收到目标计算机的连接请求。" }
     $script:Result["client"] = $clientIp
     $script:Result["address"] = $check.Endpoint.Address
-    if (-not $Json) { Write-Host ("配对已完成，目标主机：" + $clientIp) }
+    if (-not $Json) { Write-Host ("授权码已使用，目标主机：" + $clientIp) }
 }
 
 Initialize-ScriptResult "pair-connection" $BridgeServiceName

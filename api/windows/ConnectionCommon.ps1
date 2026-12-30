@@ -1,5 +1,5 @@
 ﻿#Requires -Version 5.1
-# 连接文件导出（export-connection.ps1）与在线配对（pair-connection.ps1）共用的函数。
+# 连接文件导出（export-connection.ps1）与授权码（pair-connection.ps1）共用的函数。
 # 先 dot-source SafePath.ps1、InstallCommon.ps1、ConnectionFile.ps1 之后再加载。
 
 function Read-BridgeFacts([string]$BridgeRoot) {
@@ -156,7 +156,7 @@ function Add-BridgeClients([string]$ScriptDir, $Config, [string[]]$Added, $Optio
     return $list
 }
 
-# 从桥的 listenPrefix（支持 +、*、IP、主机名、[IPv6]）推导配对服务的 http.sys 前缀。
+# 从桥的 listenPrefix（支持 +、*、IP、主机名、[IPv6]）推导授权码领取地址的 http.sys 前缀。
 function ConvertTo-PairPrefix([string]$Prefix) {
     $match = [regex]::Match($Prefix, '^http://(\+|\*|[A-Za-z0-9.\-]+|\[[0-9A-Fa-f:.]+\]):([0-9]{1,5})/u8co/?\z')
     if (-not $match.Success) { Stop-Script "invalid" ("listenPrefix 格式无效：" + $Prefix) }

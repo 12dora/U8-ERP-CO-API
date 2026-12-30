@@ -142,9 +142,25 @@
     }
   },
   "pair": {
-    "code_shown": "7K3M-Q9TX-2B4F-VWHJ",
     "code": "7K3MQ9TX2B4FVWHJ",
-    "proof": "cfc59ab843efe1b1a73822929496b39af27f306c67f7c01f2f691084a6a0f6f2"
+    "proof": "cfc59ab843efe1b1a73822929496b39af27f306c67f7c01f2f691084a6a0f6f2",
+    "auth": [
+      {
+        "host": "192.0.2.10",
+        "port": 18089,
+        "auth_code": "053A-KG00-0853-SHTB-MXEH-5J7X-Y8S0-5ZHC"
+      },
+      {
+        "host": "2001:db8::10",
+        "port": 18089,
+        "auth_code": "093A-J801-1PW0-0000-0000-0000-0000-041W-RX5T-EQ8J-S3YZ-4CK3-4F5G"
+      },
+      {
+        "host": "erp.example.com",
+        "port": 28089,
+        "auth_code": "0DPV-JSBJ-E0Q6-AY31-DNR6-RS9E-CDQP-TF67-9EKN-T4P8-ZQS3-5ET0-WC"
+      }
+    ]
   },
   "widening": [
     {
