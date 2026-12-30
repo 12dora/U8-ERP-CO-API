@@ -399,11 +399,14 @@ namespace U8Co
         {
             public int LineId;
             public int SoLine;
+            public string Inv;
             public bool IsReturn;
             public decimal Qty;
             public string OrderRow;
             // 发货单参照销售订单：该行所属订单的订单号（SaleGenSoSrc）；没有时用表头的。
             public string SoCode;
+            // 修改新增行传入的原请求单位字段路径（如 lines.<i>.cunitid）；生单路径为 null。
+            public string UnitPath;
             public Dictionary<string, object> Fields;
             // 销售发票：该行所属的来源发货单 / 退货单（SaleGenInvPlan）。
             public int DlId;

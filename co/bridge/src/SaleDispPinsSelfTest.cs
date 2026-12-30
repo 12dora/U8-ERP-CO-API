@@ -11,6 +11,7 @@ namespace U8Co
         {
             CheckCollect();
             CheckNoLinePins();
+            CheckUnitPin();
             CheckDomOnly();
             CheckSql();
             CheckMatch();
@@ -208,6 +209,106 @@ namespace U8Co
             SalePins none = SalePins.Collect(SalePins.Dispatch, null, null, false);
             SalePins.TakeDispatchLines(none, null, false);
             Expect("disp null lines", none.Items.Count == 0 && none.InvLines.Count == 0);
+        }
+
+        // 发货单生单表体 cunitid：属于 DispatchLists 的 C 核对字段（不写 SQL、只回读），带 Inv、不进 DomOnly；空串不保留 InvLines。
+        static void CheckUnitPin()
+        {
+            List<InvPinLine> lines = new List<InvPinLine>();
+            InvPinLine one = PinLine(31, 5m, Map("source_line_id", 31, "quantity", 5, "cUnitID", " U02 ", "cwhcode", "01"));
+            one.Inv = "A01";
+            one.At = "sources.1.lines.0";
+            lines.Add(one);
+            SalePins pins = SalePins.Collect(SalePins.Dispatch, null, null, false);
+            SalePins.TakeDispatchLines(pins, lines, false);
+            Expect("unit pin kept", pins.Items.Count == 1);
+            Expect("unit invlines kept", pins.InvLines.Count == 1);
+            CheckUnitPinProps(pins.Items[0]);
+            Dictionary<string, object> dom = SalePins.DomOnly(SalePins.Dispatch, one.Fields);
+            Expect("unit stripped by domonly", !dom.ContainsKey("cUnitID"));
+            Expect("wh kept by domonly", dom.ContainsKey("cwhcode"));
+            CheckUnitEmptyAndRate();
+        }
+
+        static void CheckUnitPinProps(SalePin p)
+        {
+            Expect("unit pin path", p.Path == "sources.1.lines.0.cunitid");
+            Expect("unit pin target", p.Table == "DispatchLists" && p.Column == "cUnitID");
+            Expect("unit pin key", p.KeyColumn == "iDLsID" && p.SrcLine == 31);
+            Expect("unit pin value", p.Value == "U02" && p.Inv == "A01");
+            Expect("unit pin calc", p.Calc && !p.Explicit);
+        }
+
+        static void CheckUnitEmptyAndRate()
+        {
+            List<InvPinLine> empty = new List<InvPinLine>();
+            empty.Add(PinLine(31, 5m, Map("source_line_id", 31, "quantity", 5, "cunitid", "  ")));
+            SalePins none = SalePins.Collect(SalePins.Dispatch, null, null, false);
+            SalePins.TakeDispatchLines(none, empty, false);
+            Expect("unit empty skipped", none.Items.Count == 0);
+            Expect("unit empty no invlines", none.InvLines.Count == 0);
+            Expect("unit omitted no diff", !SoUnits.UnitDiffers("", "U02") && !SoUnits.UnitDiffers("  ", "U02") && !SoUnits.UnitDiffers(null, "U02"));
+            Expect("unit same no diff", !SoUnits.UnitDiffers("U02", "u02") && !SoUnits.UnitDiffers(" U02 ", "U02"));
+            Expect("unit changed differs", SoUnits.UnitDiffers("U03", "U02"));
+            Expect("resolve rate main", SoUnits.ResolveRate("u01", "U01", "", "lines.0.cunitid") == "1");
+            Expect("resolve rate sub ok", SoUnits.ResolveRate("U02", "U01", "20", "lines.0.cunitid") == "20");
+            CheckResolveRateRefused("U02", "U01", "", "lines.2.cunitid");
+            CheckResolveRateRefused("U02", "U01", "0", "sources.1.lines.0.cunitid");
+            Expect("pieces third", SoUnits.Pieces(10m, 3m) == "3.333333");
+            Expect("pieces exact", SoUnits.Pieces(100m, 25m) == "4");
+            CheckUnitGroupMissingInv();
+        }
+
+        static void CheckResolveRateRefused(string want, string main, string archive, string path)
+        {
+            BridgeException got = null;
+            try
+            {
+                SoUnits.ResolveRate(want, main, archive, path);
+            }
+            catch (BridgeException ex)
+            {
+                got = ex;
+            }
+            Expect("resolve rate refused " + path, got != null && got.Status == 400 && got.Field == path);
+        }
+
+        // 发货单存货缺失时拒绝，防止绕过计量组检查；销售订单保持原行为；同组单位不在此查换算率。
+        static void CheckUnitGroupMissingInv()
+        {
+            SalePin disp = new SalePin();
+            disp.Path = "lines.1.cunitid";
+            disp.Table = "DispatchLists";
+            disp.Value = "U02";
+            disp.Inv = "NOINV";
+            Dictionary<string, object> unit = Map("grp", "G1");
+            BridgeException got = null;
+            try
+            {
+                SalePins.CheckUnitGroup(disp, unit, null);
+            }
+            catch (BridgeException ex)
+            {
+                got = ex;
+            }
+            Expect("disp missing inv refused", got != null && got.Status == 400 && got.Field == "lines.1.cunitid");
+            SalePin order = new SalePin();
+            order.Path = "lines.0.cunitid";
+            order.Table = "SO_SODetails";
+            order.Value = "U02";
+            order.Inv = "NOINV";
+            SalePins.CheckUnitGroup(order, unit, null);
+            SalePins.CheckUnitGroup(disp, unit, Map("grp", "G1"));
+            got = null;
+            try
+            {
+                SalePins.CheckUnitGroup(disp, unit, Map("grp", "G2"));
+            }
+            catch (BridgeException ex)
+            {
+                got = ex;
+            }
+            Expect("disp wrong group refused", got != null && got.Status == 400 && got.Field == "lines.1.cunitid");
         }
 
         static void CheckDomOnly()

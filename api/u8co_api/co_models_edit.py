@@ -40,7 +40,7 @@ from u8co_api.co_models_wf import MASKED_FIELDS_HELP, CoLoadState, CoMergeSource
 from u8co_api.co_sale_pins import check_dispatch_gen_pins
 from u8co_api.co_sale_quote import check_quote_update
 from u8co_api.co_vendor_price import OverwriteFlag, check_overwrite, check_vendor_price_update
-from u8co_api.co_edit_pins import check_update_pins
+from u8co_api.co_edit_pins import check_update_pins, has_update_fields
 from u8co_api.errors import FieldValueError
 from u8co_api.co_sale_out_joint import SALE_OUT_JOINT_HELP, SaleOutJointDispatch, check_sale_out_joint
 from u8co_api.co_stmisc import check_stmisc_lines
@@ -149,7 +149,7 @@ def _delete_row(row: dict[str, Cell], seen: set[int]) -> None:
 
 def _update_row(row: dict[str, Cell], seen: set[int], kind: str) -> None:
     _take_line_id(row, seen)
-    if not _fields(row, kind, LINE_CONTROL_KEYS):
+    if not has_update_fields(kind, row, _fields(row, kind, LINE_CONTROL_KEYS)):
         raise ValueError("修改行至少再改一个字段")
 
 

@@ -17,8 +17,7 @@ namespace U8Co
         const string AddrSql = "SELECT TOP 1 LTRIM(RTRIM(cAddCode)) AS code FROM CusDeliverAdd WHERE cCusCode=? AND cAddCode=?";
         const string WhSql = "SELECT TOP 1 LTRIM(RTRIM(cWhCode)) AS code FROM Warehouse WHERE cWhCode=?";
         const string UnitSql = "SELECT LTRIM(RTRIM(ISNULL(cGroupCode,''))) AS grp FROM ComputationUnit WHERE cComunitCode=?";
-        const string InvSql = "SELECT LTRIM(RTRIM(ISNULL(cGroupCode,''))) AS grp, ISNULL(iGroupType,0) AS gt"
-            + " FROM Inventory WHERE cInvCode=?";
+        const string InvSql = "SELECT LTRIM(RTRIM(ISNULL(cGroupCode,''))) AS grp, ISNULL(iGroupType,0) AS gt FROM Inventory WHERE cInvCode=?";
         const string OrderCusSql = "SELECT LTRIM(RTRIM(ISNULL(cCusCode,''))) AS cus FROM SO_SOMain WHERE ID=?";
         const string LineInvSql = "SELECT LTRIM(RTRIM(ISNULL(cInvCode,''))) AS inv FROM SO_SODetails WHERE ID=? AND iSOsID=?";
         const string LineIdsSql = "SELECT iSOsID FROM SO_SODetails WHERE ID=?";
@@ -137,6 +136,69 @@ namespace U8Co
                 {
                     pins.Items[k].Key = one.LineId;
                     pins.Items[k].Line = -1;
+                }
+            }
+        }
+
+        // 发货单修改（未审核）表体 cunitid：复用本类校验（列目录、单计量拒绝、单位存在、属于存货计量组、有固定换算率）；
+        // 并入已有表头扩展自定义项 pins（可为 null），无表体核对项时原样返回。
+        internal static SalePins WithDispatchLines(object conn, int id, SalePins pins, List<SaleEditRow> rows)
+        {
+            SalePins extra = CollectDispatchEditLines(id, rows);
+            if (extra.Items.Count == 0)
+            {
+                return pins;
+            }
+            extra.Check(conn);
+            if (pins == null)
+            {
+                return extra;
+            }
+            pins.Items.AddRange(extra.Items);
+            return pins;
+        }
+
+        // 纯收集（--selftest 用）：发货单修改 op=update / op=add 行里非空的 cunitid。
+        internal static SalePins CollectDispatchEditLines(int id, List<SaleEditRow> rows)
+        {
+            SalePins pins = new SalePins();
+            pins.Kind = Dispatch;
+            pins.HeadId = id;
+            for (int i = 0; rows != null && i < rows.Count; i++)
+            {
+                SaleEditRow row = rows[i];
+                string unit;
+                if (row.Deleted || row.Fields == null || !row.Fields.TryGetValue("cunitid", out unit) || unit.Trim().Length == 0)
+                {
+                    continue;
+                }
+                int before = pins.Items.Count;
+                Dictionary<string, object> one = new Dictionary<string, object>();
+                one["cunitid"] = unit;
+                Take(pins, one, false, FieldPath.Item("lines", row.At), false);
+                for (int k = before; k < pins.Items.Count; k++)
+                {
+                    pins.Items[k].Inv = row.Inv ?? "";
+                    pins.Items[k].Key = row.Added ? 0 : row.LineId;
+                    pins.Items[k].Line = -1;
+                }
+            }
+            return pins;
+        }
+
+        // 发货单修改 op=add 行保存后拿到新 iDLsID，按请求字段路径回填 pin.Key。
+        internal void BindKeysByPath(Dictionary<string, int> keyByPath)
+        {
+            if (keyByPath == null || keyByPath.Count == 0)
+            {
+                return;
+            }
+            for (int i = 0; i < Items.Count; i++)
+            {
+                int key;
+                if (Items[i].Key <= 0 && keyByPath.TryGetValue(Items[i].Path, out key))
+                {
+                    Items[i].Key = key;
                 }
             }
         }
@@ -352,12 +414,31 @@ namespace U8Co
             {
                 return;
             }
-            string grp = Rows.Scalar(conn, UnitSql, new object[] { pin.Value });
-            if (grp == null)
+            CheckUnitArchive(conn, pin, inv);
+        }
+
+        static void CheckUnitArchive(object conn, SalePin pin, Dictionary<string, object> inv)
+        {
+            Dictionary<string, object> unit = Rows.One(conn, UnitSql, new object[] { pin.Value });
+            CheckUnitGroup(pin, unit, inv);
+        }
+
+        // 纯核对（--selftest 用）：单位存在、属于存货计量组；发货单存货查不到时拒绝，避免绕过计量组检查。换算率由 SoUnits 唯一属主按实际变更判定。
+        internal static void CheckUnitGroup(SalePin pin, Dictionary<string, object> unit, Dictionary<string, object> inv)
+        {
+            if (unit == null)
             {
                 throw BridgeException.BadField(pin.Path, "计量单位不存在：" + pin.Value);
             }
-            if (inv != null && !string.Equals(grp, CoRows.Col(inv, "grp"), StringComparison.OrdinalIgnoreCase))
+            if (inv == null)
+            {
+                if (pin.Table == "DispatchLists")
+                {
+                    throw BridgeException.BadField(pin.Path, "存货不存在，无法校验计量单位：" + pin.Inv);
+                }
+                return;
+            }
+            if (!string.Equals(CoRows.Col(unit, "grp"), CoRows.Col(inv, "grp"), StringComparison.OrdinalIgnoreCase))
             {
                 throw BridgeException.BadField(pin.Path, "计量单位 " + pin.Value + " 不属于存货 " + pin.Inv + " 的计量单位组");
             }

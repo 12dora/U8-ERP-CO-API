@@ -234,7 +234,10 @@ namespace U8Co
             List<string[]> disp = SalePins.BaseColumns(SalePins.Dispatch, true);
             Eq("base disp head", disp.Count, 17);
             Expect("base disp head no extra", disp.TrueForAll(delegate(string[] c) { return c[0] == "DispatchList"; }));
-            Eq("base disp body", SalePins.BaseColumns(SalePins.Dispatch, false).Count, 0);
+            List<string[]> dispBody = SalePins.BaseColumns(SalePins.Dispatch, false);
+            Eq("base disp body", dispBody.Count, 1);
+            Expect("base disp body unit", dispBody[0][0] == "DispatchLists" && dispBody[0][1] == "cUnitID" && dispBody[0][2] == "cunitid");
+            Expect("calc disp unit not off", !SalePins.OffDom(SalePins.Dispatch, "cunitid", false, false));
         }
 
         // 日期列：只收 yyyy-MM-dd，写入显式 CONVERT（UPDATE 与 INSERT 都是）。

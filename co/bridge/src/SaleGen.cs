@@ -9,7 +9,7 @@ namespace U8Co
     internal static partial class SaleGen
     {
         const string HeadSql = "select cSOCode, cVerifier, cCloser from SO_SOMain where ID=?";
-        const string BodySql = "select iSOsID, iQuantity, iFHQuantity, cSCloser, iRowNo from SO_SODetails where ID=?";
+        const string BodySql = "select iSOsID, cInvCode, iQuantity, iFHQuantity, cSCloser, iRowNo from SO_SODetails where ID=?";
         const string RefHead = "select * from sale_RefSOVouch_T where id=?";
         const string RefBody = "select * from sale_RefSOVouch_B where isosid=?";
         internal const string HeadSkip = SaStamp.Cols + ",id,dlid,cdlcode,ufts,cmaker,cverifier,dverifydate,ivtid,cvouchtype,ddate,"
@@ -22,8 +22,8 @@ namespace U8Co
         const string LineExtra = "cbdefineN";
         // 发货单表头的 caddcode、cdefine1–16 和 chdefineN 是核对字段，保存后回读（SalePins）。
         const string HeadKeys = "ddate,cmemo,cwhcode,cdepcode,cpersoncode,cshipaddress,caddcode," + HeadExtra;
-        // 表体扩展自定义项 cbdefineN（DispatchLists_extradefine）不进 DOM，SalePins 保存后补写并回读；另收单价 / 税率 / 折扣覆盖（BodyCheck 重算）。
-        const string LineKeys = "cwhcode,cbatch,dmadedate,dvdate,cmemo," + SaleEditMore.PriceCsv + "," + LineExtra;
+        // 表体扩展自定义项 cbdefineN（DispatchLists_extradefine）不进 DOM，SalePins 保存后补写并回读；另收销售单位 cunitid 和单价 / 税率 / 折扣覆盖（BodyCheck 重算）。
+        const string LineKeys = "cwhcode,cbatch,dmadedate,dvdate,cunitid,cmemo," + SaleEditMore.PriceCsv + "," + LineExtra;
         const string InvHeadKeys = "cvouchtype,ddate,cmemo";
         const string InvLineKeys = "cmemo";
         // 参照退货单的红字发票表体另收表体扩展自定义项 cbdefineN（SaleBillVouchs_extradefine），不收 isum。
@@ -156,11 +156,7 @@ namespace U8Co
             }
             DomRows.CopyInto(doms[0], row, srcRows[0], fill.Red != null ? HeadSkip
                 : SaleParityProfile.SkipCsvFor(ctx, SaleParityProfile.RouteDispatchFromOrder, true, HeadSkip));
-            if (fill.Pins != null)
-            {
-                List<string> schema = DomRows.Schema(doms[0]);
-                fill.Pins.MarkDom(delegate(string name) { return InSchema(schema, name); }, null);
-            }
+            MarkGenPins(doms, fill.Pins);
             // 表头仓库只作表体缺省，不写进发货单表头。
             ApplyFields(doms[0], row, fill.Head, true, true, fill.Pins);
             string dispDate = TextOf(fill.Head, "ddate");
@@ -185,6 +181,19 @@ namespace U8Co
             DomRows.Set(doms[0], row, "cMaker", User(ctx));
             SoSave.Stamp(ctx, fill.Sys, doms[0], fill.Card);
             return code;
+        }
+
+        static void MarkGenPins(object[] doms, SalePins pins)
+        {
+            if (pins == null || pins.Items.Count == 0)
+            {
+                return;
+            }
+            List<string> schema = null;
+            List<string> bodySchema = null;
+            pins.MarkDom(
+                delegate(string name) { return InSchema(schema ?? (schema = DomRows.Schema(doms[0])), name); },
+                delegate(string name) { return InSchema(bodySchema ?? (bodySchema = DomRows.Schema(doms[1])), name); });
         }
 
         // 退货单（head.Red 非空）的行数量与金额取负，不挂原发货行。
@@ -236,6 +245,9 @@ namespace U8Co
                 int at = DomRows.RowsOf(doms[1]).Count - 1;
                 DomRows.CopyInto(doms[1], dst, srcRows[0], fill.Sign < 0m ? BodySkip
                     : SaleParityProfile.SkipCsvFor(ctx, SaleParityProfile.RouteDispatchFromOrder, false, BodySkip));
+                string unitPath = !string.IsNullOrEmpty(line.UnitPath) ? line.UnitPath
+                    : (MultiSource(ctx.Item) ? "lines.cunitid" : FieldPath.Join(FieldPath.Item("lines", index), "cunitid"));
+                SoUnits.ApplyRowUnit(ctx.Conn, doms[1], dst, TextOf(line.Fields, "cunitid"), unitPath, null);
                 ScaleSigned(doms[1], dst, fill.Sign, line.Qty);
                 SaleTaxFlag.Keep(ctx, doms[1], dst);
                 // 请求用 sources 时 U8 拒绝重算就 409，不带着按比例缩放的金额去保存；单张的 id + lines 照旧只记审计。
@@ -301,8 +313,7 @@ namespace U8Co
             decimal rate;
             if (TryDec(DomRows.Get(row, "iinvexchrate"), out rate) && rate > 0m)
             {
-                decimal num = Math.Round(qty / rate, 6, MidpointRounding.AwayFromZero);
-                DomRows.Set(dom, row, "inum", num.ToString("0.######", CultureInfo.InvariantCulture));
+                DomRows.Set(dom, row, "inum", SoUnits.Pieces(qty, rate));
             }
         }
 
@@ -349,6 +360,7 @@ namespace U8Co
             RefuseOverLeft(src, qty);
             ShipLine line = new ShipLine();
             line.LineId = lineId;
+            line.Inv = CoRows.Col(src, "cInvCode");
             line.Qty = qty;
             line.OrderRow = CoRows.Col(src, "iRowNo");
             line.Fields = map;

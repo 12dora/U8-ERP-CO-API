@@ -180,34 +180,54 @@ namespace U8Co
         // 把非价格字段写进 DOM，再统一交给 SaleCalc 重算（旧的纯改数量路径保留原比例缩放 + RecalcScaled）。
         static void ApplyLineFieldsAndCalc(WorkContext ctx, object co, object[] doms, object node, SaleEditRow row, List<string> schema)
         {
-            foreach (KeyValuePair<string, string> pair in row.Fields)
-            {
-                if (!IsPriceKey(pair.Key))
-                {
-                    DomRows.Set(doms[1], node, Known(schema, pair.Key, "lines"), pair.Value, schema);
-                }
-            }
+            bool unitMoved = WriteNonPriceAndUnit(ctx, doms[1], node, row, schema);
             bool qtyMoved = row.Qty && row.New != row.Old;
             bool priced = HasAnyPrice(row.Fields);
             if (!qtyMoved && !priced)
             {
+                if (unitMoved)
+                {
+                    SoUnits.SetRowPieces(doms[1], node, row.New, schema);
+                }
                 return;
             }
             SaleTaxFlag.Keep(ctx, doms[1], node);
-            if (qtyMoved && !priced)
-            {
-                ScaleTo(doms[1], node, row.New, schema);
-                SaleCalc.RecalcScaled(ctx, co, doms, node);
-                CaptureExpect(node, row);
-                return;
-            }
             if (qtyMoved)
             {
                 ScaleTo(doms[1], node, row.New, schema);
             }
-            WritePrices(doms[1], node, row.Fields, schema);
-            SaleCalc.RecalcFields(co, doms[0], doms[1], node, BuildPrices(row.Fields), qtyMoved);
+            if (unitMoved)
+            {
+                SoUnits.SetRowPieces(doms[1], node, row.New, schema);
+            }
+            if (!priced)
+            {
+                SaleCalc.RecalcScaled(ctx, co, doms, node);
+            }
+            else
+            {
+                WritePrices(doms[1], node, row.Fields, schema);
+                SaleCalc.RecalcFields(co, doms[0], doms[1], node, BuildPrices(row.Fields), qtyMoved);
+            }
             CaptureExpect(node, row);
+        }
+
+        static bool WriteNonPriceAndUnit(WorkContext ctx, object body, object node, SaleEditRow row, List<string> schema)
+        {
+            string unit = "";
+            foreach (KeyValuePair<string, string> pair in row.Fields)
+            {
+                if (pair.Key == "cunitid")
+                {
+                    unit = pair.Value.Trim();
+                    continue;
+                }
+                if (!IsPriceKey(pair.Key))
+                {
+                    DomRows.Set(body, node, Known(schema, pair.Key, "lines"), pair.Value, schema);
+                }
+            }
+            return SoUnits.ApplyRowUnit(ctx.Conn, body, node, unit, FieldPath.Join(FieldPath.Item("lines", row.At), "cunitid"), schema);
         }
 
         // 写进价格字段并交 SaleCalc 唯一属主按顺序 BodyCheck（参照生单与新增行共用）。

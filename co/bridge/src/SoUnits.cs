@@ -178,7 +178,7 @@ namespace U8Co
             return unit;
         }
 
-        static string RateOf(object conn, string unit, string main)
+        internal static string RateOf(object conn, string unit, string main)
         {
             if (unit.Length == 0)
             {
@@ -188,12 +188,98 @@ namespace U8Co
             {
                 return "1";
             }
+            return Known(ArchiveRateOf(conn, unit));
+        }
+
+        internal static bool IsBlankUnit(object value)
+        {
+            if (value == null || value is DBNull)
+            {
+                return true;
+            }
+            string text = value as string;
+            return text != null && text.Trim().Length == 0;
+        }
+
+        // 纯判断（--selftest 用）：只有请求单位非空且不同于当前行单位时才换单位。
+        internal static bool UnitDiffers(string want, string current)
+        {
+            string w = (want ?? "").Trim();
+            return w.Length > 0 && !string.Equals(w, (current ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        // 纯换算率判定（唯一属主，--selftest 用）：主计量取 1，辅计量取档案正换算率，否则按原请求路径 400。
+        internal static string ResolveRate(string want, string main, string archiveRate, string fieldPath)
+        {
+            string u = (want ?? "").Trim();
+            string m = (main ?? "").Trim();
+            if (u.Length > 0 && string.Equals(u, m, StringComparison.OrdinalIgnoreCase))
+            {
+                return "1";
+            }
+            string rate = Known(archiveRate ?? "");
+            if (rate.Length > 0)
+            {
+                return rate;
+            }
+            string path = string.IsNullOrEmpty(fieldPath) ? "lines.cunitid" : fieldPath;
+            throw BridgeException.BadField(path, "计量单位 " + u + " 没有固定换算率");
+        }
+
+        // 发货单参照生单 / 修改 / 变更换销售单位（唯一属主）：空串或与行上原单位相同时不动行（不查换算率、不读模板 schema）；
+        // 真正换单位时从单位档案取换算率写 cunitid、iinvexchrate 并清空旧件数，缺失换算率按原请求路径 400。
+        internal static bool ApplyRowUnit(object conn, object bodyDom, object row, string unit, string fieldPath, List<string> schema)
+        {
+            string want = (unit ?? "").Trim();
+            if (want.Length == 0 || !UnitDiffers(want, DomRows.Get(row, "cunitid")))
+            {
+                return false;
+            }
+            string main = MainUnitOf(conn, row);
+            string archive = string.Equals(want, main, StringComparison.OrdinalIgnoreCase) ? "" : ArchiveRateOf(conn, want);
+            string rate = ResolveRate(want, main, archive, fieldPath);
+            List<string> useSchema = schema ?? DomRows.Schema(bodyDom);
+            DomRows.Set(bodyDom, row, "cunitid", want, useSchema);
+            DomRows.Set(bodyDom, row, "iinvexchrate", rate, useSchema);
+            DomRows.Set(bodyDom, row, "inum", null, useSchema);
+            return true;
+        }
+
+        static string ArchiveRateOf(object conn, string unit)
+        {
             Dictionary<string, object> row = Rows.One(conn, RateSql, new object[] { unit.Trim() });
-            if (row == null)
+            return row == null ? "" : CoRows.Col(row, "iChangRate");
+        }
+
+        static string MainUnitOf(object conn, object row)
+        {
+            string main = DomRows.Get(row, "ccomunitcode").Trim();
+            if (main.Length > 0)
+            {
+                return main;
+            }
+            string inv = DomRows.Get(row, "cinvcode").Trim();
+            if (inv.Length == 0)
             {
                 return "";
             }
-            return Known(CoRows.Col(row, "iChangRate"));
+            Dictionary<string, object> found = Rows.One(conn, InvSql, new object[] { inv });
+            return found == null ? "" : CoRows.Col(found, "cComUnitCode").Trim();
+        }
+
+        // 按行上当前换算率一次算出件数（与 SaleGen.Scale 同口径：qty / rate，6 位小数 AwayFromZero）。
+        internal static void SetRowPieces(object bodyDom, object row, decimal qty, List<string> schema)
+        {
+            decimal rate;
+            if (Dec(DomRows.Get(row, "iinvexchrate"), out rate) && rate > 0m)
+            {
+                DomRows.Set(bodyDom, row, "inum", Pieces(qty, rate), schema);
+            }
+        }
+
+        internal static string Pieces(decimal qty, decimal rate)
+        {
+            return Num(qty / rate);
         }
 
         static string Known(string text)

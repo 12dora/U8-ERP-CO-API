@@ -13,6 +13,8 @@ namespace U8Co
         internal decimal Qty;
         // 蓝字发票请求的价税合计 isum；0 为没给（保存后核对 iSum，SumProblem）。
         internal decimal Sum;
+        // 发货单生单：来源订单行的存货编码（用于 SalePinsCheck 核对 cunitid 计量组）。
+        internal string Inv = "";
         internal Dictionary<string, object> Fields;
     }
 
@@ -83,6 +85,7 @@ namespace U8Co
                 for (int k = before; k < pins.Items.Count; k++)
                 {
                     pins.Items[k].SrcLine = pins.InvLines[i].SrcLine;
+                    pins.Items[k].Inv = pins.InvLines[i].Inv ?? "";
                 }
             }
         }

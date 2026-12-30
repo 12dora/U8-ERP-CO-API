@@ -264,12 +264,26 @@ namespace U8Co
             {
                 throw BridgeException.BadField(at, "删除行只能带 line_id");
             }
-            if (op == "update" && rest.Count == 0)
+            if (op == "update" && !HasUpdateField(kind, rest))
             {
                 throw BridgeException.BadField(at, "修改行至少要改一个字段");
             }
             CheckMap(kind, rest, at);
             return row;
+        }
+
+        static bool HasUpdateField(VoucherKind kind, Dictionary<string, object> rest)
+        {
+            bool disp = kind != null && kind.Name == SalePins.Dispatch;
+            foreach (KeyValuePair<string, object> pair in rest)
+            {
+                if (disp && string.Equals(pair.Key, "cunitid", StringComparison.OrdinalIgnoreCase) && SoUnits.IsBlankUnit(pair.Value))
+                {
+                    continue;
+                }
+                return true;
+            }
+            return false;
         }
 
         static Dictionary<string, object> OneGenerate(

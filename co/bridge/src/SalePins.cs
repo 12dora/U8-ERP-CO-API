@@ -77,6 +77,7 @@ namespace U8Co
             new string[] { Order, "B", "inum", "SO_SODetails", "iNum", "C" },
             new string[] { Order, "B", "cwhcode", "SO_SODetails", "cWhCode", "A" },
             new string[] { Dispatch, "H", "caddcode", "DispatchList", "cAddCode", "A" },
+            new string[] { Dispatch, "B", "cunitid", "DispatchLists", "cUnitID", "C" },
             new string[] { Invoice, "H", SaleInvRate.Key, "SaleBillVouch", "iExchRate", "C" }
         };
 

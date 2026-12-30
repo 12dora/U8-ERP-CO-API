@@ -15,7 +15,7 @@
   ],
   "add_specs": {
     "dispatch": {
-      "extra_keys": ["cbatch", "cwhcode"],
+      "extra_keys": ["cbatch", "cunitid", "cwhcode"],
       "spans": {"cdefine": [22, 37], "cfree": [1, 10]},
       "need_wh": true
     },

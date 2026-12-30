@@ -115,6 +115,7 @@ type: dispatch
 - 表头 `cgatheringplan`：同时重算立账字段；发货单已开票时 409。
 - 表头 `itaxrate`：级联至全部未删行；行上单独传 `itaxrate` 须与最终表头税率一致，否则 400。
 - 表体定价字段：每行最多一个驱动键 `itaxunitprice` / `iunitprice` / `isum` / `kl` / `kl2` / `idiscount`（多个 400），另可配 `iquotedprice`、`itaxrate`，由接口调用 U8 重算金额。
+- 表体销售单位 `cunitid`（可选）：须为存货计量单位组内的单位编码，单计量存货不收（400，`field` 为 `lines.<i>.cunitid`）。空白串等同未传（修改行只有空白 `cunitid` 时按空修改行 400 拒绝）；与该行原单位相同时不做换算率检查也不改动行。换为同组其他单位时按单位档案更新 `iInvExchRate`（主计量取 1，辅计量取 `iChangRate`）并重算件数 `iNum` = 数量 / 换算率（6 位小数四舍五入），数量、单价和金额不变；保存后在同一事务里回读，不符回滚 409 `u8_rejected`。
 - 已开票的行（`iSettleQuantity ≠ 0`）不能改价格、税率、折扣字段，也不能改表头 `itaxrate`（409 `state_mismatch`「第 N 行已开票，不能改单价」）。
 - 表体 `cfree1`–`cfree10` 须是存货启用的自由项，否则 400。
 - 修改或[变更](#change)后的表体行数超过 2000 行且多于原行数时返回 400（`field` 为 `lines`）。
@@ -131,7 +132,7 @@ type: dispatch
 
 发货单可带 `op: add` 的行，新增参照来源销售订单的行（退货单、销售发票也支持 `op: add`，见对应接口页）。
 
-- 新增行必填 `source_line_id`（订单行 `iSOsID`）、`iquantity`（大于 0）、`cwhcode`，可选 `cbatch`、`cmemo`、`itaxunitprice`、`iunitprice`、`isum`、`itaxrate`、`kl`、`kl2`、`idiscount`、`iquotedprice`、`cfree1`–`cfree10`（存货须启用该自由项）、`cdefine22`–`cdefine37`；不能带 `line_id`，同一订单行不能加两次。
+- 新增行必填 `source_line_id`（订单行 `iSOsID`）、`iquantity`（大于 0）、`cwhcode`，可选 `cbatch`、`cunitid`（规则同修改与参照生单）、`cmemo`、`itaxunitprice`、`iunitprice`、`isum`、`itaxrate`、`kl`、`kl2`、`idiscount`、`iquotedprice`、`cfree1`–`cfree10`（存货须启用该自由项）、`cdefine22`–`cdefine37`；不能带 `line_id`，同一订单行不能加两次。
 - 订单行必须属于本发货单已有行的来源订单（400「只能新增本发货单来源销售订单的行」），客户相同；订单已审核，订单和行未关闭（409）。
 - 数量上限同已有行：`SA.bOverOrder` 开启时超过订单行可发数量 409「超过可生单数量」（事务里加锁再核一次），关闭时不限。
 - 发货单本身仍须未审核、没有下游。
@@ -248,6 +249,7 @@ type: dispatch
 - `lines` 必填，行数上限随桥 `maxLines`（缺省 500）；剩余数量 = `iQuantity - isnull(iFHQuantity,0)`，超过 409「超过可生单数量」。
 - 批次管理的存货按行给 `cbatch`。保质期管理的存货另按发出仓库的结存带生产日期、失效日期等各列（[保质期存货](../stock/material-out.md#shelf-life)）；有多组日期时行上给 `dmadedate`、`dvdate`。修改发货单时的新增行、改批号不带这些日期。
 - 行上可覆写定价字段：每行最多一个驱动键 `itaxunitprice` / `iunitprice` / `isum` / `kl` / `kl2` / `idiscount`，另可配 `iquotedprice`、`itaxrate`，由接口重算金额；不传时沿用订单行价格。
+- 行上可指定销售单位 `cunitid`（可选字符串，省略或空串沿用订单行单位，不收 `inum`）：单位须存在且属于该行存货的计量单位组，单计量存货拒绝，返回 400，`field` 为 `lines.<i>.cunitid`（多张订单为 `sources.<s>.lines.<i>.cunitid`）。与来源订单行单位相同时不查档案换算率也不改动行（保留原换算率与件数计算）；换为同组其他单位时从计量单位档案取换算率 `iInvExchRate`（主计量单位为 1，无固定换算率 400）并按 `iNum` = 数量 / 换算率（6 位小数四舍五入）计算件数；数量、单价、金额和原订单行单位不变。保存后在同一事务里回读落库单位，不符回滚并返回 409 `u8_rejected`。
 - 仓库必填：行上的 `cwhcode`，否则表头，否则来源行；都没有 400「必须指定仓库」。
 - 表头 `caddcode` 缺省照抄订单；给了就覆盖，须是订单客户的收货地址编码，否则 400「收货地址编码 X 不是客户 C 的收货地址」（`field` 为 `head.caddcode`）。发货单的地址文本 `cshipaddress` 不随之改变，需要时在同一请求的表头一并送。
 - 表头 `cdefine1`–`16`、扩展自定义项 `chdefine1`–`99`，表体扩展自定义项 `cbdefine1`–`99`，规则同[扩展自定义项与落库核对](../../guide/vouchers.md#extra-defines)（空串等于未传，`null` 不接受，格式无效 400，`field` 为 `lines.<i>.cbdefineN`）。请求没有任何表体扩展自定义项时不做行核对。
@@ -302,7 +304,7 @@ type: dispatch
 ```
 
 - 改表头 `ddate`：原日期或新日期所在月份销售管理已结账，或日期不在任何会计期间里，`409 period_closed`（`field` 为 `head.ddate`）。修改、变更以及退货单、销售发票的修改同此。
-- 与修改的不同：不查下游单据。数量可以增减，低于已出库数量由 U8 拒绝（409 `u8_rejected`，U8 原文）；已有下游出库单时改仓库 `cwhcode` 由 U8 拒绝（「已经出库，不可以修改存货及其属性」）。
+- 与修改的不同：不查下游单据。数量可以增减，低于已出库数量由 U8 拒绝（409 `u8_rejected`，U8 原文）；已有下游出库单时改仓库 `cwhcode` 或销售单位 `cunitid` 由 U8 拒绝（「已经出库，不可以修改存货及其属性」），已有下游销售发票时改 `cunitid` 同样由 U8 拒绝（「已经开票，不可以修改存货及其属性」）。无下游单据时 U8 接受变更 `cunitid`（含 `op: add`）并同步更新订单行累计发货件数 `iFHNum`。
 - 可写字段、校验与回读核对同修改。
 - 已有销售出库单或销售发票时，U8 接受变更表头 `cdepcode`、`cpersoncode` 和表体价格，但只更新发货单（及订单行 `iFHMoney`），不改已生成的出库单与发票。需要同步下游业务员与往来明细时用[修正历史发货单表头](#head-fix)。
 - `reason` 可选，1 到 120 字，写入变更原因 `cChangeMemo`。

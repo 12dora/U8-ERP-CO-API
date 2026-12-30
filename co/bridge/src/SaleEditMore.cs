@@ -13,13 +13,13 @@ namespace U8Co
     internal static partial class SaleEditMore
     {
         const string DispHead = "cmemo,ddate,cdepcode,cpersoncode,cshipaddress,cgatheringplan,itaxrate";
-        const string DispLine = "iquantity,cwhcode,cbatch,cmemo," + PriceCsv;
+        const string DispLine = "iquantity,cwhcode,cbatch,cunitid,cmemo," + PriceCsv;
         const string RetHead = "cmemo,ddate,cdepcode,cpersoncode,cgatheringplan,itaxrate";
         const string RetLine = "iquantity,cwhcode,cmemo," + PriceCsv;
         const string InvHead = "cmemo,ddate,itaxrate";
         const string InvLine = "iquantity,cmemo," + PriceCsv;
         const string DispLinesSql = "select iDLsID as id, isnull(iSOsID,0) as so, isnull(iCorID,0) as orig, cInvCode as inv, "
-            + "isnull(irtnappid,0) as app, isnull(iRowNo,0) as rowno, convert(varchar(40), isnull(iSettleQuantity,0)) as settled, "
+            + "isnull(cUnitID,'') as unit, isnull(irtnappid,0) as app, isnull(iRowNo,0) as rowno, convert(varchar(40), isnull(iSettleQuantity,0)) as settled, "
             + "convert(varchar(40), isnull(iQuantity,0)) as q, convert(varchar(40), isnull(iSum,0)) as s from DispatchLists where DLID=?";
         const string InvLinesSql = "select AutoID as id, isnull(iDLsID,0) as dl, isnull(iSOsID,0) as so, cInvCode as inv, "
             + "isnull(isaleoutid,0) as outid, isnull(iSBVID,0) as blue, convert(varchar(40), isnull(iQuantity,0)) as q, "
@@ -48,8 +48,8 @@ namespace U8Co
                 change);
             if (plan.NoOp)
             {
-                // 只给了与现在相同的单号：不调用 U8，直接回读（已审核的单据同样 200）。
-                return AfterSave(ctx, kind, id, plan.Keep.Old);
+                // 只给了与现在相同的单号或无实际改动：不调用 U8，直接回读。
+                return AfterSave(ctx, kind, id, plan.Code);
             }
             // 预演：登记上游单据（来源的累计数量随改数量回写）。
             DocMark.Upstream(ctx.Conn, kind, id);
@@ -137,6 +137,7 @@ namespace U8Co
             CodeKeep.Peek(conn, plan.Keep);
             if (CodeKeep.NoOp(plan.Keep, head.Count > 0 || lines.Length > 0))
             {
+                plan.Code = plan.Keep.Old;
                 plan.NoOp = true;
                 return plan;
             }
@@ -158,6 +159,7 @@ namespace U8Co
             CodeKeep.Gate(conn, plan.Keep);
             ReadOps(plan, lines);
             ValidatePlan(conn, plan, lines, change);
+            plan.NoOp = !HasEffectiveChange(plan);
             return plan;
         }
 
@@ -171,6 +173,10 @@ namespace U8Co
                 VoucherChangeGate.RefuseClosedLines(conn, plan.Kind, plan.Id, lines);
             }
             CheckAdds(conn, plan);
+            if (plan.Kind.Name == "dispatch")
+            {
+                plan.Pins = SalePins.WithDispatchLines(conn, plan.Id, plan.Pins, plan.Rows);
+            }
             CheckRoom(conn, plan);
             if (plan.Kind.Name == "dispatch")
             {
@@ -268,6 +274,7 @@ namespace U8Co
                 row.Src = CoRows.AsId(CoRows.Col(found[i], inv ? "dl" : (plan.Red ? "orig" : "so")));
                 row.SoLine = CoRows.AsId(CoRows.Col(found[i], "so"));
                 row.Inv = CoRows.Col(found[i], "inv");
+                row.Unit = CoRows.Col(found[i], "unit");
                 row.App = inv ? 0 : CoRows.AsId(CoRows.Col(found[i], "app"));
                 row.RowNo = inv ? (i + 1) : CoRows.AsId(CoRows.Col(found[i], "rowno"));
                 row.Settled = inv ? 0m : PuInv.Num(CoRows.Col(found[i], "settled"));
@@ -354,12 +361,22 @@ namespace U8Co
         {
             row.At = at;
             Dictionary<string, object> fields = Clean(plan.Kind, false, map);
+            DropBlankUnit(plan.Kind, fields);
             object qty;
             if (fields.TryGetValue("iquantity", out qty))
             {
                 fields.Remove("iquantity");
                 row.Qty = true;
                 row.New = NewQty(plan, row, qty);
+            }
+            if (!row.Qty && fields.Count == 0)
+            {
+                throw BridgeException.BadField("lines", "修改行至少要改一个字段");
+            }
+            DropSameUnit(plan.Kind, row.Unit, fields);
+            if (!row.Qty && fields.Count == 0)
+            {
+                return;
             }
             row.Touched = true;
             row.Fields = Texts(fields);
@@ -457,7 +474,7 @@ namespace U8Co
         internal ChangeAsk Change;
         // 发货单表头扩展自定义项（SalePins）；没有时 null。
         internal SalePins Pins;
-        // 发货单、销售发票改单号（CodeKeep）；没有时 null。NoOp：只给了与现在相同的单号，不调用 U8。
+        // 发货单、销售发票改单号（CodeKeep）；没有时 null。NoOp：只给了与现在相同的单号或无实际改动，不调用 U8。
         internal CodeKeepAsk Keep;
         internal bool NoOp;
         internal bool RedInvoice;
@@ -516,6 +533,7 @@ namespace U8Co
         internal int BlueLine;
         internal OutLink OutLink;
         internal string Inv;
+        internal string Unit;
         internal decimal Old;
         internal decimal New;
         internal decimal OldSum;

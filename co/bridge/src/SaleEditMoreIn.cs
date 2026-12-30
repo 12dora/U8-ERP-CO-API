@@ -12,6 +12,10 @@ namespace U8Co
             ChangeAsk ask)
         {
             SaleEditPlan plan = Prepare(ctx, kind, id, head ?? new Dictionary<string, object>(), lines, ask);
+            if (plan.NoOp)
+            {
+                return;
+            }
             DocMark.Upstream(ctx.Conn, kind, id);
             DocMark.Touched(kind, id);
             object sys = null;
@@ -35,6 +39,56 @@ namespace U8Co
             {
                 SaSession.Release(sys, co, doms);
             }
+        }
+
+        // 发货单修改 / 变更的空白 cunitid 等同未传（不清空、不触发修改）。
+        internal static void DropBlankUnit(VoucherKind kind, Dictionary<string, object> fields)
+        {
+            object raw;
+            if (kind != null && kind.Name == SalePins.Dispatch && fields != null
+                && fields.TryGetValue("cunitid", out raw) && SoUnits.IsBlankUnit(raw))
+            {
+                fields.Remove("cunitid");
+            }
+        }
+
+        // 发货单修改 / 变更的 cunitid 与行上现有单位相同时剥离：不标记行、不查换算率、不触发保存。
+        internal static void DropSameUnit(VoucherKind kind, string currentUnit, Dictionary<string, object> fields)
+        {
+            object raw;
+            if (kind != null && kind.Name == SalePins.Dispatch && fields != null
+                && fields.TryGetValue("cunitid", out raw) && !SoUnits.UnitDiffers(Cell(raw), currentUnit))
+            {
+                fields.Remove("cunitid");
+            }
+        }
+
+        static bool HasEffectiveRow(List<SaleEditRow> rows)
+        {
+            if (rows == null)
+            {
+                return false;
+            }
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (rows[i].Deleted || rows[i].Added || rows[i].Touched)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // 剥离同单位覆盖等无效改动后，整张计划是否还剩实际要落库的变更。
+        internal static bool HasEffectiveChange(SaleEditPlan plan)
+        {
+            if (plan == null)
+            {
+                return false;
+            }
+            bool head = plan.Head != null && plan.Head.Count > 0;
+            bool pins = plan.Pins != null && plan.Pins.Items.Count > 0;
+            return head || pins || CodeKeep.Active(plan.Keep) || HasEffectiveRow(plan.Rows);
         }
     }
 }

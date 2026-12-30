@@ -247,6 +247,7 @@ namespace U8Co
             {
                 InvPinLine one = new InvPinLine();
                 one.SrcLine = plan[i].LineId;
+                one.Inv = plan[i].Inv ?? "";
                 one.Qty = plan[i].Qty;
                 one.Sum = plan[i].Sum;
                 one.Fields = plan[i].Fields;

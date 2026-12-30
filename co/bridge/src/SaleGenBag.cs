@@ -34,6 +34,7 @@ namespace U8Co
             line.LineId = row.SoLine;
             line.Qty = row.New;
             line.OrderRow = row.OrderRow ?? "";
+            line.UnitPath = FieldPath.Join(FieldPath.Item("lines", row.At), "cunitid");
             line.Fields = new Dictionary<string, object>();
             foreach (KeyValuePair<string, string> pair in row.Fields)
             {

@@ -53,14 +53,15 @@ namespace U8Co
             {
                 throw new BridgeException(409, "u8_rejected", msg);
             }
-            // 发货单表头扩展自定义项：Save 之后、提交之前同一事务里写入并回读，不符 409 回滚（预演随事务回滚）。
-            SalePins.Settle(ctx.Conn, ctx.Item, plan.Pins, plan.Id, plan.Code);
             WorkItem item = ctx.Item;
             StockCall.AfterCheck(ctx, delegate(object conn)
             {
                 CodeKeep.Verify(conn, item, plan.Keep);
                 SaleGen.EditCheck(conn, item, back);
                 RequireLines(conn, item, plan);
+                // 发货单表头扩展自定义项与表体 cunitid：Save 之后、提交之前同一事务里补写并回读，不符 409 回滚（预演随事务回滚）。
+                BindAddedPinKeys(plan);
+                SalePins.Settle(conn, item, plan.Pins, plan.Id, plan.Code);
                 SaleOutLink.VerifyEdit(conn, item, plan, outSnap);
                 RequireAmounts(conn, item, plan);
                 if (plan.Change != null)
@@ -68,6 +69,24 @@ namespace U8Co
                     VoucherChangeGate.RequireKept(conn, plan.Kind, plan.Id);
                 }
             }, plan.Kind.Title + " " + (CodeKeep.Active(plan.Keep) ? plan.Keep.Code : plan.Code));
+        }
+
+        static void BindAddedPinKeys(SaleEditPlan plan)
+        {
+            if (plan.Pins == null || plan.Rows == null)
+            {
+                return;
+            }
+            Dictionary<string, int> byPath = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int i = 0; i < plan.Rows.Count; i++)
+            {
+                SaleEditRow row = plan.Rows[i];
+                if (row.Added && row.SavedLineId > 0)
+                {
+                    byPath[FieldPath.Join(FieldPath.Item("lines", row.At), "cunitid")] = row.SavedLineId;
+                }
+            }
+            plan.Pins.BindKeysByPath(byPath);
         }
 
         // 本单：删掉的行不在了，其余行的数量等于请求（没改的等于原值），新增行一行对一行找得到，行数对得上

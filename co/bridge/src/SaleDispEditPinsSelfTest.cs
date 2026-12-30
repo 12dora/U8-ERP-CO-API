@@ -17,6 +17,7 @@ namespace U8Co
             CheckCollect();
             CheckSql();
             CheckWidth();
+            CheckLineUnit();
         }
 
         static void CheckAllowed()
@@ -144,6 +145,112 @@ namespace U8Co
             Expect("width refused", got != null && got.Status == 400 && got.Field == "head.chdefine1");
             pin.Col = Col("text", 8, "varchar");
             SalePins.CheckValue(pin);
+        }
+
+        // 发货单修改表体 cunitid：白名单、收集（op=update 带 LineId，op=add 绑定 SavedLineId，空串与删行跳过）。
+        static void CheckLineUnit()
+        {
+            VoucherKind dl = Kinds.Find("dispatch");
+            Expect("unit allowed disp", SaleEditMore.MetaAllowed(dl, false, "cunitid") && SaleEditMore.MetaAllowed(dl, false, "CUNITID"));
+            Expect("unit refused ret", !SaleEditMore.MetaAllowed(Kinds.Find("sale_return"), false, "cunitid"));
+            Expect("unit refused inv", !SaleEditMore.MetaAllowed(Kinds.Find("sale_invoice"), false, "cunitid"));
+            List<SaleEditRow> rows = new List<SaleEditRow>();
+            SaleEditRow upd = new SaleEditRow();
+            upd.At = 0;
+            upd.LineId = 501;
+            upd.Inv = "A01";
+            upd.Fields = new Dictionary<string, string>();
+            upd.Fields["cunitid"] = "U02";
+            SaleEditRow add = new SaleEditRow();
+            add.At = 1;
+            add.Added = true;
+            add.Inv = "A02";
+            add.Fields = new Dictionary<string, string>();
+            add.Fields["cunitid"] = "U03";
+            SaleEditRow empty = new SaleEditRow();
+            empty.At = 2;
+            empty.LineId = 502;
+            empty.Fields = new Dictionary<string, string>();
+            empty.Fields["cunitid"] = " ";
+            SaleEditRow del = new SaleEditRow();
+            del.At = 3;
+            del.Deleted = true;
+            del.Fields = new Dictionary<string, string>();
+            del.Fields["cunitid"] = "U04";
+            rows.Add(upd);
+            rows.Add(add);
+            rows.Add(empty);
+            rows.Add(del);
+            SalePins pins = SalePins.CollectDispatchEditLines(31, rows);
+            Expect("edit unit count", pins.Items.Count == 2);
+            Expect("edit unit upd", pins.Items[0].Path == "lines.0.cunitid" && pins.Items[0].Key == 501
+                && pins.Items[0].Inv == "A01" && pins.Items[0].Calc && !pins.Items[0].Explicit);
+            Expect("edit unit add before bind", pins.Items[1].Path == "lines.1.cunitid" && pins.Items[1].Key == 0
+                && pins.Items[1].Inv == "A02");
+            Dictionary<string, int> bind = new Dictionary<string, int>();
+            bind["lines.1.cunitid"] = 601;
+            pins.BindKeysByPath(bind);
+            Expect("edit unit add bound", pins.Items[1].Key == 601);
+            CheckBlankUnitUpdate();
+        }
+
+        // 空白 cunitid 等同未传：只有 op、line_id 和空白 cunitid 的修改行按空修改拒绝；带其他字段时剥离空白 cunitid。
+        static void CheckBlankUnitUpdate()
+        {
+            VoucherKind dl = Kinds.Find("dispatch");
+            string[] blanks = new string[] { "", "  " };
+            for (int i = 0; i < blanks.Length; i++)
+            {
+                BridgeException got = null;
+                try
+                {
+                    Json.UpdateLines(Map("lines", new object[] { Map("op", "update", "line_id", 5, "cunitid", blanks[i]) }), dl);
+                }
+                catch (BridgeException ex)
+                {
+                    got = ex;
+                }
+                Expect("blank unit only refused " + i, got != null && got.Status == 400 && got.Field == "lines.0");
+            }
+            object[] ok = Json.UpdateLines(Map("lines", new object[] { Map("op", "update", "line_id", 5, "cunitid", "", "cmemo", "文本A") }), dl);
+            Expect("blank unit with memo ok", ok != null && ok.Length == 1);
+            Dictionary<string, object> fields = Map("cunitid", "  ", "cmemo", "文本A");
+            SaleEditMore.DropBlankUnit(dl, fields);
+            Expect("drop blank unit", !fields.ContainsKey("cunitid") && fields.ContainsKey("cmemo"));
+            Dictionary<string, object> kept = Map("cunitid", "U02");
+            SaleEditMore.DropBlankUnit(dl, kept);
+            Expect("keep non-blank unit", kept.ContainsKey("cunitid"));
+            CheckSameUnitNoOp();
+        }
+
+        // 同单位覆盖在计划阶段剥离：仅含同单位时不标 Touched、整单无实际改动时 HasEffectiveChange 为 false（跳过保存）。
+        static void CheckSameUnitNoOp()
+        {
+            VoucherKind dl = Kinds.Find("dispatch");
+            Dictionary<string, object> same = Map("cunitid", " u01 ");
+            SaleEditMore.DropSameUnit(dl, "U01", same);
+            Expect("drop same unit", same.Count == 0);
+            Dictionary<string, object> sameWithMemo = Map("cunitid", "U01", "cmemo", "文本A");
+            SaleEditMore.DropSameUnit(dl, "U01", sameWithMemo);
+            Expect("drop same unit keep memo", !sameWithMemo.ContainsKey("cunitid") && sameWithMemo.ContainsKey("cmemo"));
+            Dictionary<string, object> diff = Map("cunitid", "U02");
+            SaleEditMore.DropSameUnit(dl, "U01", diff);
+            Expect("keep diff unit", diff.ContainsKey("cunitid"));
+            Dictionary<string, object> fromEmpty = Map("cunitid", "U02");
+            SaleEditMore.DropSameUnit(dl, "", fromEmpty);
+            Expect("keep unit when stored empty", fromEmpty.ContainsKey("cunitid"));
+            SaleEditPlan plan = Plan();
+            plan.Rows = new List<SaleEditRow>();
+            SaleEditRow untouched = new SaleEditRow();
+            untouched.LineId = 501;
+            untouched.Unit = "U01";
+            plan.Rows.Add(untouched);
+            Expect("no effective change", !SaleEditMore.HasEffectiveChange(plan));
+            untouched.Touched = true;
+            Expect("touched effective", SaleEditMore.HasEffectiveChange(plan));
+            untouched.Touched = false;
+            plan.Head["cmemo"] = "文本A";
+            Expect("head effective", SaleEditMore.HasEffectiveChange(plan));
         }
 
         static SaleCol Col(string kind, int len, string type)

@@ -55,6 +55,8 @@ namespace U8Co
             Expect("disp line bdefine", SaleGen.MetaDispatch("cbdefine1", false) && SaleGen.MetaDispatch("cbdefine99", false));
             Expect("disp line bdefine bad no", !SaleGen.MetaDispatch("cbdefine0", false) && !SaleGen.MetaDispatch("cbdefine07", false)
                 && !SaleGen.MetaDispatch("cbdefine100", false) && !SaleGen.MetaDispatch("cbdefinen", false));
+            Expect("disp line unit", SaleGen.MetaDispatch("cunitid", false));
+            Expect("disp line inum refused", !SaleGen.MetaDispatch("inum", false));
             CheckInvoiceWhitelist();
         }
 

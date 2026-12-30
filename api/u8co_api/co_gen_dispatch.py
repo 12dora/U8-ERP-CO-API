@@ -9,7 +9,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from u8co_api.co_gen_purchase import check_rows
-from u8co_api.co_sale_pins import check_dispatch_gen_pins, check_line_extra_pins
+from u8co_api.co_sale_pins import check_dispatch_gen_pins, check_dispatch_line_pins
 
 if TYPE_CHECKING:
     from u8co_api.co_gen_sources import CoGenSource
@@ -23,4 +23,4 @@ def check_dispatch_sources(
     check_dispatch_gen_pins(head)
     for at, one in enumerate(sources):
         for line, row in enumerate(one.lines):
-            check_line_extra_pins(row, f"sources.{at}.lines.{line}")
+            check_dispatch_line_pins(row, f"sources.{at}.lines.{line}")

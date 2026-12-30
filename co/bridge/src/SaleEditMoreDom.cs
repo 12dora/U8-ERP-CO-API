@@ -15,6 +15,7 @@ namespace U8Co
 
         static void Apply(WorkContext ctx, object co, object[] doms, SaleEditPlan plan)
         {
+            MarkEditPins(doms, plan.Pins);
             string oldDate = DomRows.Get(HeadRow(doms[0]), "ddate");
             ApplyHead(doms[0], plan.Head);
             ApplyCredit(ctx, doms[0], plan, oldDate);
@@ -41,6 +42,19 @@ namespace U8Co
             VoucherChange.StampHead(ctx, doms[0], plan.Change);
             // 改单号：表头单号列和条码、表体条码（CodeKeep）。
             CodeKeep.ApplyDom(plan.Keep, doms[0], doms[1]);
+        }
+
+        static void MarkEditPins(object[] doms, SalePins pins)
+        {
+            if (pins == null || pins.Items.Count == 0)
+            {
+                return;
+            }
+            List<string> headSchema = null;
+            List<string> bodySchema = null;
+            pins.MarkDom(
+                delegate(string name) { return Match(headSchema ?? (headSchema = DomRows.Schema(doms[0])), name).Length > 0; },
+                delegate(string name) { return Match(bodySchema ?? (bodySchema = DomRows.Schema(doms[1])), name).Length > 0; });
         }
 
         // 改了单据日期或收付款协议的发货单 / 退货单，以及改了单据日期的销售发票（蓝字 / 参照退货单红字）：立账字段重算（SaleCredit）。

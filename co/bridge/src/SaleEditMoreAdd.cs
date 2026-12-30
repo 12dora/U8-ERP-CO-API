@@ -32,6 +32,7 @@ namespace U8Co
             row.Src = src;
             row.SoLine = plan.Kind.Name == "dispatch" ? src : 0;
             Dictionary<string, object> fields = Clean(plan.Kind, false, WithoutSource(map));
+            DropBlankUnit(plan.Kind, fields);
             object qty;
             if (!fields.TryGetValue("iquantity", out qty))
             {
