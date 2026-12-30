@@ -45,11 +45,11 @@ curl -H "Authorization: Bearer <调用方密钥>" http://127.0.0.1:18090/v1/co/h
 
 U8 连接服务仍安装于 U8 应用服务器，API 服务运行在 Linux 主机上：
 
-1. 在 U8 接口管理工具的「账套与访问」中单击「连接 Linux 主机」，填写 Linux 主机的 IP 地址。
-2. 单击「生成安装命令」，复制命令。
-3. 在 Linux 主机上执行该命令，管理工具显示「连接正常」即完成。
+1. 在 Linux 主机上执行 `sudo sh install.sh`，等待提示输入授权码。
+2. 在 U8 接口管理工具的「账套与访问」中单击「连接 Linux 主机」，填写 Linux 主机的 IP 地址，单击「生成授权码」。
+3. 在 Linux 主机上输入授权码。管理工具显示「连接正常」即完成。
 
-也可以全程使用命令行，见 [Linux 部署](docs/linux.md)。
+安装文件的获取、离线安装和命令行方式见 [Linux 部署](docs/linux.md)。
 
 **无 U8**：安装 [uv](https://docs.astral.sh/uv/) 后执行 `./dev.sh run`（Windows 为 `dev.ps1`），启动 API 服务和模拟桥，见 [开发](docs/development.md)。
 
@@ -116,7 +116,7 @@ U8 连接服务仍安装于 U8 应用服务器，API 服务运行在 Linux 主�
 
 ## English
 
-U8-ERP-CO-API exposes Yonyou U8+ business components as an HTTP API (`/v1/co/*`, OpenAPI 3.1) for business systems, integration platforms and AI agents. Writes go through U8's own components and are checked by U8; every call runs with the caller's U8 operator permissions. It ships with a Windows installer and management tool, Docker images, a Python SDK/CLI, an MCP server and an event service (Redis Streams or HTTP push). For Linux, enter the host IP in the management tool to generate a one-line install command.
+U8-ERP-CO-API exposes Yonyou U8+ business components as an HTTP API (`/v1/co/*`, OpenAPI 3.1) for business systems, integration platforms and AI agents. Writes go through U8's own components and are checked by U8; every call runs with the caller's U8 operator permissions. It ships with a Windows installer and management tool, Docker images, a Python SDK/CLI, an MCP server and an event service (Redis Streams or HTTP push). For Linux, run `install.sh` on the host and enter an authorization code generated in the management tool.
 
 **It changes business data in U8** — validate on a test account set first. Replicated writes (period close, inventory accounting, openings, etc.) are disabled by default.
 

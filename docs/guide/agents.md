@@ -11,8 +11,8 @@ summary: 使用 Claude Code、Cursor 等编码代理编写接口调用程序：�
 
 编码代理可在 Linux 主机上无交互完成 API 服务部署，详见 [Linux 部署 — 由脚本或编码代理安装](../linux.md#agent)。
 
-1. **管理员准备：** 提供 Linux 主机 IP 地址，在 U8 应用服务器上运行（或授权代理运行）`pair-connection.ps1 -ClientAddress <IP> -Json`，取得输出中的 `command` 字段。
-2. **代理执行：** 在 Linux 主机上执行该安装命令（可附加 `--json`）。非终端输出时，调用方密钥自动保存至部署目录的 `app.key`，不在标准输出显示。
+1. **管理员准备：** 提供 Linux 主机 IP 地址，在 U8 应用服务器上运行（或授权代理运行）`pair-connection.ps1 -ClientAddress <IP> -Json`，从输出中读取 `code` 字段（授权码）。该脚本须在后台保持运行，直至 Linux 主机使用授权码；脚本退出后授权码失效。镜像下载较慢时，先在 Linux 主机上取得镜像，再生成授权码。
+2. **代理执行：** 在 Linux 主机上执行 `sudo sh install.sh --auth-code <授权码> --json`。无终端且未提供授权码时退出码为 2；授权码无效时退出码为 1，须重新生成授权码后再次执行。非终端输出时，调用方密钥自动保存至部署目录的 `app.key`，不在标准输出显示。
 3. **验证结果：** 执行 `u8co status --json`，确认 `ok` 为 `true` 且 `bridge` 为 `ok`；异常时执行 `u8co check --json` 查看原因。
 
 **代理约束：** 禁止在输出或对话中打印调用方密钥或连接密钥；未经明确要求，不得执行 `u8co open` 对外开放接口，不得启用写入或开放正式账套。

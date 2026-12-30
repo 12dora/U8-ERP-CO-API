@@ -62,7 +62,7 @@ powershell -ExecutionPolicy Bypass -File .\dev.ps1 run
 ./dev.sh run --bridge test.u8co-connect
 ```
 
-连接文件（`*.u8co-connect`）含桥地址、共享密钥和账套名单，由[测试实例](#test-instance)的 `up` 生成，或在安装了 U8 连接服务的计算机上使用 `api/windows/export-connection.ps1` 导出（[Linux 部署](linux.md) 第 1 节）。受口令保护的文件启动时询问口令。
+连接文件（`*.u8co-connect`）含桥地址、共享密钥和账套名单，由[测试实例](#test-instance)的 `up` 生成，或在安装了 U8 连接服务的计算机上使用 `api/windows/export-connection.ps1` 导出（[使用连接文件](manual-install.md#connect-file)）。受口令保护的文件启动时询问口令。
 
 - 写入操作会实际修改 U8 数据，仅可连接专用的测试系统。
 - 开发计算机的地址须在桥的 `allowedClients` 和防火墙规则中。

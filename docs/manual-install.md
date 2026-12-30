@@ -1,6 +1,6 @@
 # 手动安装
 
-本文说明不使用安装程序和 Linux 安装命令时的部署方式，适用于源码部署或自行维护服务定义。常规部署使用 [Windows 安装程序](windows.md)或 [Linux 部署](linux.md)。环境要求见[部署](getting-started.md#requirements)。
+本文说明不使用安装程序和 Linux 安装脚本时的部署方式，适用于源码部署或自行维护服务定义。常规部署使用 [Windows 安装程序](windows.md)或 [Linux 部署](linux.md)。环境要求见[部署](getting-started.md#requirements)。
 
 ## 安装桥 {#bridge}
 
@@ -174,7 +174,7 @@ EOF
 
 ### 使用连接文件 {#connect-file}
 
-两台计算机安装时无法直接通信，或需预先准备安装资料时，使用连接文件（`*.u8co-connect`，含桥地址、连接密钥与账套名单）代替配对码：
+两台计算机安装时无法直接通信，或需预先准备安装资料时，使用连接文件（`*.u8co-connect`，含桥地址、连接密钥与账套名单）代替授权码：
 
 1. 在 U8 应用服务器上通过管理工具「账套与访问」单击「导出连接文件」，或以管理员身份运行：
 
@@ -185,7 +185,7 @@ EOF
    ```
 
    `-ClientAddress` 为目标计算机 IP，同时加入允许访问名单；`-AskPassword` 设置文件口令。
-2. 经安全渠道将文件和 `install.sh` 复制到目标计算机，口令另行传递。
+2. 经安全渠道将文件和 `install.sh`（[Linux 部署](linux.md#install)第 1 步）复制到目标计算机，口令另行传递。
 3. 在 Linux 主机上安装，按提示输入口令：
 
    ```bash
