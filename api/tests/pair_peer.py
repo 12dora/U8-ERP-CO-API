@@ -1,7 +1,8 @@
-"""测试用配对服务：实现配对协议（u8co_api/pairing.py），供单元测试与安装端到端测试调用。
+"""测试用授权码服务端：实现取回协议（u8co_api/pairing.py），供单元测试与安装端到端测试调用。
 
-命令行用法：
-  python api/tests/pair_peer.py --port P --code C --bridge-url U --secret-file F --accounts 801 [--once]
+命令行用法（启动后在标准输出第一行给出授权码，地址取 --advertise，缺省为监听地址）：
+  python api/tests/pair_peer.py --port P --code C --bridge-url U --secret-file F --accounts 801 \\
+      [--advertise H:P] [--once]
 """
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ from __future__ import annotations
 import argparse
 import email.utils
 import hmac
+import ipaddress
 import json
 import re
 import sys
@@ -28,6 +30,30 @@ _MAX_BODY = 1024
 _HEX64 = re.compile(r"^[0-9a-f]{64}\Z")
 
 
+def encode_body(body: bytes) -> str:
+    """授权码编码（仅测试用）：body = kind | 端口 | 主机 | 密钥，补上校验后按 4 位一组显示。"""
+    text = pairing.base32(body + pairing.check_bytes(body))
+    return "-".join(text[i : i + 4] for i in range(0, len(text), 4))
+
+
+def secret_bytes(code: str) -> bytes:
+    """16 位一次性密钥 → 10 字节。"""
+    value = 0
+    for ch in pairing.normalize_code(code):
+        value = value * 32 + pairing.ALPHABET.index(ch)
+    return value.to_bytes(pairing.SECRET_BYTES, "big")
+
+
+def encode_auth_code(host: str, port: int, code: str) -> str:
+    """地址加 16 位一次性密钥 → 授权码。"""
+    try:
+        ip = ipaddress.ip_address(host)
+        kind, packed = (pairing.KIND_IPV4 if ip.version == 4 else pairing.KIND_IPV6), ip.packed
+    except ValueError:
+        kind, packed = pairing.KIND_NAME, host.encode("ascii")
+    return encode_body(bytes([kind]) + port.to_bytes(2, "big") + packed + secret_bytes(code))
+
+
 @dataclass
 class PeerConfig:
     code: str
@@ -41,7 +67,7 @@ class PeerConfig:
 
 
 class PairServer:
-    """线程化配对测试服务端；once=True 时在首次完整返回 200 后自动停止。"""
+    """线程化授权码测试服务端；once=True 时在首次完整返回 200 后自动停止。"""
 
     def __init__(self, config: PeerConfig, host: str = "127.0.0.1", port: int = 0) -> None:
         self.config = config
@@ -57,9 +83,9 @@ class PairServer:
         return int(self._server.server_address[1])
 
     @property
-    def address(self) -> str:
-        host = str(self._server.server_address[0])
-        return f"{pairing.format_host(host)}:{self.port}"
+    def auth_code(self) -> str:
+        """指向本服务端监听地址的授权码。"""
+        return encode_auth_code(str(self._server.server_address[0]), self.port, self.normalized_code)
 
     def start(self) -> None:
         self._thread.start()
@@ -83,8 +109,8 @@ class PairServer:
         return connect_file.dumps(conn, self.normalized_code)
 
 
-def _error_body(code: str, message: str) -> bytes:
-    return json.dumps({"error": {"code": code, "message": message}}, ensure_ascii=False).encode("utf-8")
+def _error_body(code: str, message: str, **extra: str) -> bytes:
+    return json.dumps({"error": {"code": code, "message": message, **extra}}, ensure_ascii=False).encode("utf-8")
 
 
 def _parse_claim(raw: bytes) -> tuple[str | None, str]:
@@ -123,10 +149,10 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         if self.path != pairing.CLAIM_PATH:
-            self._send(404, _error_body("not_found", "配对未开启"))
+            self._send(404, _error_body("not_found", "未在等待授权码"))
             return
         if self.peer.config.client_address and self.client_address[0] != self.peer.config.client_address:
-            self._send(403, _error_body("wrong_address", "来源地址不匹配"))
+            self._send(403, _error_body("wrong_address", "来源地址不匹配", address=self.client_address[0]))
             return
         raw = self._read_body()
         if raw is None:
@@ -137,7 +163,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(400, _error_body("invalid", problem))
             return
         if not hmac.compare_digest(proof, self.peer.expected_proof):
-            self._send(403, _error_body("wrong_code", "配对码不正确"))
+            self._send(403, _error_body("wrong_code", "一次性密钥不正确"))
             return
         self.peer.claims += 1
         if self._send(200, self.peer.document_bytes()) and self.peer.config.once:
@@ -153,8 +179,26 @@ class _Handler(BaseHTTPRequestHandler):
         return self.rfile.read(length)
 
 
+def fixed_answer(status: int, body: bytes = b"") -> ThreadingHTTPServer:
+    """对任何 POST 都回 status 和 body 的服务端（已启动）；调用方负责 shutdown 和 server_close。"""
+
+    class Fixed(BaseHTTPRequestHandler):
+        def log_message(self, *args) -> None:
+            pass
+
+        def do_POST(self) -> None:
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Fixed)
+    threading.Thread(target=httpd.serve_forever, args=(0.05,), daemon=True).start()
+    return httpd
+
+
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="配对协议测试服务端")
+    parser = argparse.ArgumentParser(description="授权码测试服务端")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--code", required=True)
@@ -164,6 +208,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--readonly-accounts", default="")
     parser.add_argument("--client-address", default="")
     parser.add_argument("--skew", type=int, default=0)
+    parser.add_argument("--advertise", default="", metavar="HOST:PORT", help="授权码中的地址，缺省为监听地址")
     parser.add_argument("--once", action="store_true")
     return parser.parse_args(argv)
 
@@ -184,6 +229,9 @@ def main(argv: list[str] | None = None) -> int:
         skew=args.skew,
     )
     server = PairServer(config, host=args.host, port=args.port)
+    host, _, port = args.advertise.rpartition(":")
+    shown = encode_auth_code(host.strip("[]"), int(port), config.code) if args.advertise else server.auth_code
+    print(shown, flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

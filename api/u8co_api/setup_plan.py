@@ -6,6 +6,7 @@ import argparse
 import glob
 import ipaddress
 import os
+import sys
 from dataclasses import dataclass, field
 from importlib import metadata
 from urllib.parse import urlsplit
@@ -60,7 +61,7 @@ def collect(args: argparse.Namespace, found: Layout, asker: Asker) -> Plan:
         managed_dir.require_managed(found, env)
     plan.tls = setup_tls.collect_tls(args, found)
     plan.https = setup_tls.tls_enabled(env, plan.tls)
-    if args.pair:
+    if uses_auth_code(args):
         given = _pair_connection(args, asker)
         asker = Asker(False)
     else:
@@ -82,28 +83,37 @@ def collect(args: argparse.Namespace, found: Layout, asker: Asker) -> Plan:
     return plan
 
 
+def uses_auth_code(args: argparse.Namespace) -> bool:
+    """连接信息用授权码取得（--auth-code 不带值时在终端询问）。"""
+    return args.auth_code is not None or bool(args.auth_code_file)
+
+
 def _check_options(args: argparse.Namespace) -> None:
-    if args.pair:
+    if uses_auth_code(args):
+        if args.auth_code is not None and args.auth_code_file:
+            raise SetupError("--auth-code 与 --auth-code-file 不能同时使用")
         if args.connect:
-            raise SetupError("--pair 与 --connect 不能同时使用")
+            raise SetupError("--auth-code 与 --connect 不能同时使用")
         if args.bridge_url or args.bridge_secret_file:
-            raise SetupError("--pair 不能与 --bridge-url 或 --bridge-secret-file 同时使用")
-    elif args.pair_code or args.pair_code_file:
-        raise SetupError("--pair-code 和 --pair-code-file 须与 --pair 配合使用")
-    if args.pair_code and args.pair_code_file:
-        raise SetupError("--pair-code 与 --pair-code-file 不能同时使用")
+            raise SetupError("--auth-code 不能与 --bridge-url 或 --bridge-secret-file 同时使用")
     if args.key_file and args.no_key:
         raise SetupError("--key-file 与 --no-key 不能同时使用")
 
 
 def _pair_connection(args: argparse.Namespace, asker: Asker) -> connect_file.Connection:
-    if args.pair_code_file:
-        code = secret_text(args.pair_code_file, "--pair-code-file").strip()
-    elif args.pair_code:
-        code = args.pair_code.strip()
-    else:
-        code = asker.required("配对码", "--pair-code 或 --pair-code-file", hidden=True)
-    return pairing.claim(args.pair, code)
+    """用授权码取回连接信息。在终端里失败时说明原因并重新询问，直到成功或按 Ctrl+C。"""
+    code = secret_text(args.auth_code_file, "--auth-code-file").strip() if args.auth_code_file else args.auth_code
+    if not asker.interactive:
+        return pairing.claim(code or asker.required("授权码", "--auth-code 或 --auth-code-file"))
+    while True:
+        code = code or asker.text("授权码（在 U8 应用服务器上生成）")
+        if not code:
+            continue
+        try:
+            return pairing.claim(code)
+        except pairing.PairingError as exc:
+            print(exc, file=sys.stderr)
+            code = ""
 
 
 def _connect_path(named: str, found: Layout, fresh: bool, quiet: bool = False) -> str:

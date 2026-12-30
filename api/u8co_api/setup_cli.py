@@ -1,4 +1,4 @@
-"""命令 u8co-api setup：从连接文件或桥地址加密钥生成一套部署目录，或用 --check 排查。
+"""命令 u8co-api setup：从授权码、连接文件或桥地址加密钥生成一套部署目录，或用 --check 排查。
 
 退出码：0 成功；1 失败，或配置写好了但检查没通过；2 用法不对。密钥和口令只从文件、标准输入或不回显的提问取得。
 """
@@ -16,7 +16,7 @@ from u8co_api.connect_file import ConnectFileError
 from u8co_api.pairing import PairingError
 from u8co_api.setup_ask import Asker
 from u8co_api.setup_dir import COMPOSE, NATIVE, Layout, SetupError, layout, read_bytes, read_env
-from u8co_api.setup_plan import DEFAULT_LISTEN, Plan, collect, login_request, parse_listen
+from u8co_api.setup_plan import DEFAULT_LISTEN, Plan, collect, login_request, parse_listen, uses_auth_code
 
 _MOUNT = "/setup"
 # api/linux 的脚本调用 setup 时设置：部署目录在宿主机上的路径。
@@ -25,9 +25,7 @@ _JSON_LEVELS = {setup_check.OK: "ok", setup_check.WARN: "warn", setup_check.FAIL
 _OPTIONS = (
     ("--connect", "FILE", "U8 连接服务导出的连接文件（*.u8co-connect）"),
     ("--connect-password-file", "FILE", "连接文件的口令（第一行；- 为标准输入）"),
-    ("--pair", "HOST[:PORT]", "Windows 配对服务地址（缺省端口 18089）"),
-    ("--pair-code", "CODE", "配对码"),
-    ("--pair-code-file", "FILE", "配对码文件（第一行；- 为标准输入）"),
+    ("--auth-code-file", "FILE", "授权码文件（第一行；- 为标准输入）"),
     ("--bridge-url", "URL", "U8 连接服务地址 http://主机:18089/u8co"),
     ("--bridge-secret-file", "FILE", "连接密钥文件（- 为标准输入）"),
     ("--accounts", "801,802", "开放的账套"),
@@ -65,6 +63,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--dir", default="", help=f"部署目录；容器里缺省 {_MOUNT}")
     parser.add_argument("--runtime", choices=(COMPOSE, NATIVE), help="compose 容器部署，native 直接部署；缺省自动判断")
     parser.add_argument("--events-operator", action="append", default=[], metavar="801:op001", help="事件服务的操作员")
+    # 缺省 None：不带值时为空串，在终端询问。
+    parser.add_argument("--auth-code", nargs="?", const="", metavar="CODE", help="U8 应用服务器上生成的授权码；不带值时在终端询问")
     for name, metavar, text in _OPTIONS:
         parser.add_argument(name, default="", metavar=metavar, help=text)
     for name, text in _FLAGS:
@@ -109,9 +109,7 @@ def main(argv: list[str]) -> int:
 
 def _check_conflicts(args: argparse.Namespace) -> None:
     write_opts = (
-        args.pair,
-        args.pair_code,
-        args.pair_code_file,
+        uses_auth_code(args),
         args.key_file,
         args.tls_cert,
         args.tls_key,
@@ -121,7 +119,7 @@ def _check_conflicts(args: argparse.Namespace) -> None:
         args.no_tls,
     )
     if any(write_opts):
-        raise SetupError("--check 为只读检查，不能与配对、密钥文件或 HTTPS 变更参数同时使用")
+        raise SetupError("--check 为只读检查，不能与授权码、密钥文件或 HTTPS 变更参数同时使用")
 
 
 def _has_failed(items: list[setup_check.Item]) -> int:
@@ -153,7 +151,7 @@ def _setup(args: argparse.Namespace, found: Layout) -> int:
     plan = collect(args, found, asker)
     if not args.allow_simulated:
         setup_check.require_real_bridges(found, plan.bridge_url, plan.accounts)
-    wanted = args.login_test or (plan.fresh and asker.interactive and not args.pair)
+    wanted = args.login_test or (plan.fresh and asker.interactive and not uses_auth_code(args))
     login = login_request(args, plan.accounts, asker if asker.interactive else None) if wanted else None
     changed, token = setup_apply.apply(plan, found)
     written_key_file = _host_path(found, plan.key_file) if (token and plan.key_file) else None
@@ -167,7 +165,9 @@ def _setup(args: argparse.Namespace, found: Layout) -> int:
         return failed
     report_check(items)
     _summary(plan, found, token, written_key_file)
-    if failed:
+    if failed and uses_auth_code(args):
+        print("设置已保存，授权码已使用。修正后重新执行时无需授权码；更换连接时使用新的授权码。")
+    elif failed:
         print("配置已写入，但检查未全部通过；修正后请运行 setup --check 复查。")
     return failed
 

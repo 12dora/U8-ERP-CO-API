@@ -1,10 +1,9 @@
-"""u8co-api setup 的配对、密钥文件、JSON 输出、HTTPS 选项及参数冲突校验。"""
+"""u8co-api setup 的授权码、密钥文件、JSON 输出、HTTPS 选项及参数冲突校验。"""
 
 from __future__ import annotations
 
 import builtins
 import errno
-import getpass
 import io
 import json
 import os
@@ -12,7 +11,7 @@ import sys
 
 import pytest
 from cryptography.hazmat.primitives import serialization
-from pair_peer import PairServer, PeerConfig
+from pair_peer import PairServer, PeerConfig, encode_auth_code, fixed_answer
 from setup_support import SECRET, FakeBridge
 from tests.test_setup import _connect, _env, _mode, _setup
 from u8co_api import cli, keys_cli, setup_dir
@@ -22,6 +21,7 @@ from u8co_api.setup_templates import COMPOSE_YML
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="用例按 POSIX 权限位断言")
 CODE_SHOWN = "7K3M-Q9TX-2B4F-VWHJ"
+TYPO = encode_auth_code("192.0.2.10", 18089, CODE_SHOWN)[:-1] + "Z"
 PEM = serialization.Encoding.PEM
 
 
@@ -57,17 +57,17 @@ def _pair_server(bridge_url: str, accounts=("801", "802"), read_only=("802",)) -
     return server
 
 
-def test_pair_setup_asks_nothing_even_on_tty(tmp_path, bridge, monkeypatch, capsys):
+def test_auth_code_setup_asks_nothing_even_on_tty(tmp_path, bridge, monkeypatch, capsys):
     server = _pair_server(bridge.url)
-    # 即使目录里已有连接文件，--pair 也忽略它。
+    # 即使目录里已有连接文件，--auth-code 也忽略它。
     _connect(tmp_path, "http://192.0.2.50:18089/u8co")
     asked = []
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
     monkeypatch.setattr(builtins, "input", lambda prompt: asked.append(prompt) or "")
     try:
-        # 故意不传 --non-interactive，验证 --pair 不提问。
-        code = cli.main(["setup", "--dir", str(tmp_path), "--runtime", "native", "--pair", server.address, "--pair-code", CODE_SHOWN])
-        # bridge_url 被设为配对地址（127.0.0.1:<pair_port>/u8co），检查该端口无桥所以返回 1，但配置已完整写入。
+        # 故意不传 --non-interactive，验证 --auth-code 成功时不提问（也不问登录测试）。
+        code = cli.main(["setup", "--dir", str(tmp_path), "--runtime", "native", f"--auth-code={server.auth_code}"])
+        # bridge_url 被设为授权码中的地址（127.0.0.1:<端口>/u8co），该端口无桥所以检查返回 1，但配置已完整写入。
         assert code == 1 and asked == []
         env = _env(tmp_path)
         assert env["U8CO_BRIDGE_URL"] == f"http://127.0.0.1:{server.port}/u8co"
@@ -81,20 +81,20 @@ def test_pair_setup_asks_nothing_even_on_tty(tmp_path, bridge, monkeypatch, caps
         capsys.readouterr()
 
 
-def test_pair_code_file_and_stdin(tmp_path, monkeypatch, capsys):
+def test_auth_code_file_and_stdin(tmp_path, monkeypatch, capsys):
     server = _pair_server("http://192.0.2.10:18089/u8co", accounts=("801",), read_only=())
     try:
-        code_file = tmp_path / "pair.code"
-        code_file.write_text(CODE_SHOWN + "\n", encoding="utf-8")
+        code_file = tmp_path / "auth.code"
+        code_file.write_text(server.auth_code + "\n", encoding="utf-8")
         dir_a = tmp_path / "a"
         dir_a.mkdir()
-        _setup(dir_a, "--pair", server.address, "--pair-code-file", str(code_file))
+        _setup(dir_a, "--auth-code-file", str(code_file))
         assert _env(dir_a)["U8CO_ACCOUNTS"] == "801"
 
         dir_b = tmp_path / "b"
         dir_b.mkdir()
-        monkeypatch.setattr(sys, "stdin", io.StringIO(CODE_SHOWN + "\n"))
-        _setup(dir_b, "--pair", server.address, "--pair-code-file", "-")
+        monkeypatch.setattr(sys, "stdin", io.StringIO(server.auth_code + "\n"))
+        _setup(dir_b, "--auth-code-file", "-")
         assert _env(dir_b)["U8CO_ACCOUNTS"] == "801"
     finally:
         server.close()
@@ -165,12 +165,11 @@ def test_compose_template_mentions_override_and_upgrade():
 @pytest.mark.parametrize(
     ("options", "wanted"),
     [
-        (("--pair", "192.0.2.10", "--connect", "a.u8co-connect"), "--connect"),
-        (("--pair", "192.0.2.10", "--bridge-url", "http://192.0.2.10:18089/u8co"), "--bridge-url"),
-        (("--pair", "192.0.2.10", "--bridge-secret-file", "s"), "--bridge-secret-file"),
-        (("--pair", "192.0.2.10", "--pair-code", CODE_SHOWN, "--pair-code-file", "f"), "--pair-code-file"),
-        (("--pair-code", CODE_SHOWN), "--pair"),
-        (("--pair-code-file", "f"), "--pair"),
+        (("--auth-code", TYPO, "--connect", "a.u8co-connect"), "--connect"),
+        (("--auth-code", "--bridge-url", "http://192.0.2.10:18089/u8co"), "--bridge-url"),
+        (("--auth-code-file", "f", "--bridge-secret-file", "s"), "--bridge-secret-file"),
+        (("--auth-code", TYPO, "--auth-code-file", "f"), "--auth-code-file"),
+        (("--auth-code", "--auth-code-file", "f"), "--auth-code-file"),
         (("--key-file", "k", "--no-key"), "--no-key"),
         (("--tls-cert", "a.crt"), "--tls-key"),
         (("--tls-key", "a.key"), "--tls-cert"),
@@ -178,7 +177,9 @@ def test_compose_template_mentions_override_and_upgrade():
         (("--tls-self-signed", "a.example.com", "--no-tls"), "不能同时使用"),
         (("--tls-pfx", "a.pfx", "--tls-self-signed", "a.example.com"), "不能同时使用"),
         (("--tls-cert", "a.crt", "--tls-key", "a.key", "--no-tls"), "不能同时使用"),
-        (("--check", "--pair", "192.0.2.10"), "--check"),
+        (("--check", "--auth-code", TYPO), "--check"),
+        (("--check", "--auth-code"), "--check"),
+        (("--check", "--auth-code-file", "f"), "--check"),
         (("--check", "--no-tls"), "--check"),
         (("--check", "--key-file", "k"), "--check"),
     ],
@@ -199,8 +200,8 @@ def test_repairing_preserves_existing_accounts_and_notes_unenabled(tmp_path, bri
     server = PairServer(PeerConfig(CODE_SHOWN, bridge.url, new_secret, ("801", "802"), ()))
     server.start()
     try:
-        # 已有部署重新配对：只更新地址和共享密钥，保留原账套与只读设置，并提示未启用的账套。
-        _setup(tmp_path, "--pair", server.address, "--pair-code", CODE_SHOWN)
+        # 已有部署用授权码重新连接：只更新地址和共享密钥，保留原账套与只读设置，并提示未启用的账套。
+        _setup(tmp_path, "--auth-code", server.auth_code)
         out = capsys.readouterr().out
         assert _env(tmp_path)["U8CO_ACCOUNTS"] == "801"
         assert _env(tmp_path)["U8CO_READONLY_ACCOUNTS"] == "801"
@@ -208,7 +209,7 @@ def test_repairing_preserves_existing_accounts_and_notes_unenabled(tmp_path, bri
         assert "802" in out and "当前未启用" in out
 
         # JSON 模式同样汇报一条 ok 检查项，不启用 802。
-        _setup(tmp_path, "--pair", server.address, "--pair-code", CODE_SHOWN, "--json")
+        _setup(tmp_path, "--auth-code", server.auth_code, "--json")
         doc = json.loads(capsys.readouterr().out.splitlines()[-1])
         assert doc["accounts"] == ["801"]
         assert any(row["level"] == "ok" and "802" in row["text"] and "当前未启用" in row["text"] for row in doc["checks"])
@@ -303,22 +304,57 @@ def test_delete_connect_file_failure_is_reported_in_json_and_text(tmp_path, brid
     assert f"[警告] 未能删除连接文件 {connect}" in out and "只读文件系统" in out
 
 
-def test_pair_missing_code_requires_option_non_interactive_and_hides_prompt(tmp_path, monkeypatch, capsys):
+def _terminal(monkeypatch, answers: list[str]) -> list[str]:
+    """模拟终端：依次回答 answers，返回问过的问题。"""
+    asked: list[str] = []
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr(builtins, "input", lambda prompt: asked.append(prompt) or answers.pop(0))
+    return asked
+
+
+def _native(root, *extra: str) -> int:
+    return cli.main(["setup", "--dir", str(root), "--runtime", "native", *extra])
+
+
+def test_auth_code_asks_again_until_claimed(tmp_path, monkeypatch, capsys):
+    server = _pair_server("http://192.0.2.10:18089/u8co", accounts=("801",), read_only=())
+    gone = fixed_answer(404)
+    try:
+        expired = encode_auth_code("127.0.0.1", gone.server_address[1], CODE_SHOWN)
+        asked = _terminal(monkeypatch, ["", TYPO, expired, server.auth_code])
+        # 不带值的 --auth-code 后面紧跟其他选项。
+        _native(tmp_path, "--auth-code", "--listen", "127.0.0.1:9090")
+        err = capsys.readouterr().err
+        assert len(asked) == 4 and all("授权码" in prompt for prompt in asked)
+        assert "授权码有误" in err and "授权码已失效：请在 U8 应用服务器上生成新的授权码" in err
+        assert _env(tmp_path)["U8CO_ACCOUNTS"] == "801" and _env(tmp_path)["U8CO_API_PORT"] == "9090"
+    finally:
+        gone.shutdown()
+        gone.server_close()
+        server.close()
+
+
+def test_auth_code_from_option_fails_then_asks(tmp_path, monkeypatch, capsys):
     server = _pair_server("http://192.0.2.10:18089/u8co", accounts=("801",), read_only=())
     try:
-        assert _setup(tmp_path, "--pair", server.address) == 1
-        assert "--pair-code" in capsys.readouterr().err
-
-        prompted: list[str] = []
-        monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
-        monkeypatch.setattr(builtins, "input", lambda _p: pytest.fail("配对码不得回显提问"))
-        monkeypatch.setattr(getpass, "getpass", lambda prompt: prompted.append(prompt) or CODE_SHOWN)
-        cli.main(["setup", "--dir", str(tmp_path), "--runtime", "native", "--pair", server.address])
-        assert len(prompted) == 1 and "配对码" in prompted[0]
+        asked = _terminal(monkeypatch, [server.auth_code])
+        _native(tmp_path, f"--auth-code={TYPO}")
+        assert len(asked) == 1 and "授权码有误" in capsys.readouterr().err
         assert _env(tmp_path)["U8CO_ACCOUNTS"] == "801"
     finally:
         server.close()
-        capsys.readouterr()
+
+
+def test_auth_code_without_terminal_fails_at_once(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(builtins, "input", lambda _p: pytest.fail("没有终端时不得提问"))
+    assert _setup(tmp_path, "--auth-code", TYPO) == 1
+    assert "授权码有误" in capsys.readouterr().err
+    assert _setup(tmp_path, "--auth-code") == 1
+    assert "--auth-code" in capsys.readouterr().err
+    assert _setup(tmp_path, "--auth-code", TYPO, "--json") == 1
+    doc = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert doc["ok"] is False and "授权码有误" in doc["checks"][0]["text"]
+    assert not (tmp_path / ".env").exists()
 
 
 def test_rerun_keeps_events_service_disabled(tmp_path, bridge, owners):
