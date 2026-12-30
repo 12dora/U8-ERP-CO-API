@@ -17,7 +17,7 @@ namespace U8CoManager
         Failed
     }
 
-    /// <summary>连接 Linux 主机：生成配对安装命令、跟踪配对与连接测试，关闭窗口即停止配对。</summary>
+    /// <summary>连接 Linux 主机：生成授权码、跟踪其使用与连接测试，关闭窗口即作废授权码。</summary>
     public sealed class LinuxConnectDialog : DialogViewModel
     {
         const int PollIntervalSeconds = 3;
@@ -29,8 +29,8 @@ namespace U8CoManager
         Level _stateLevel;
         string _address;
         string _client;
-        string _command;
-        string _copyText = "复制命令";
+        string _code;
+        string _copyText = "复制";
         string _reason;
         string _detail;
         int _remaining;
@@ -41,9 +41,10 @@ namespace U8CoManager
         ConnectionRow _lastPeer;
         int _runId;
         CancellationTokenSource _cancel;
+        Task _script = Task.FromResult(true);
 
         public LinuxConnectDialog(ShellViewModel shell, Backend backend, string initialAddress, Action<string> onAllowed)
-            : base(shell, "连接 Linux 主机", "生成安装命令")
+            : base(shell, "连接 Linux 主机", "生成授权码")
         {
             Width = WideWidth;
             CancelText = "关闭";
@@ -51,13 +52,13 @@ namespace U8CoManager
             _onAllowed = onAllowed;
             _address = (initialAddress ?? "").Trim();
             Checks = new ObservableCollection<CheckItem>();
-            Copy = new Command(CopyCommand, delegate { return HasCommand; });
+            Copy = new Command(CopyCode, delegate { return HasCode; });
             Test = new Command(delegate { PageViewModel.Forget(RunTest()); }, CanTest);
         }
 
         public string Intro
         {
-            get { return "生成安装命令时将允许该主机访问。新增地址将重新启动 U8 连接服务。"; }
+            get { return "生成授权码时将允许该主机访问。新增地址将重新启动 U8 连接服务。"; }
         }
 
         public ObservableCollection<CheckItem> Checks { get; private set; }
@@ -73,6 +74,7 @@ namespace U8CoManager
                 {
                     return;
                 }
+                SetAcceptText("生成授权码");
                 if (_state != LinuxPairState.Idle)
                 {
                     Stop();
@@ -111,11 +113,11 @@ namespace U8CoManager
                 switch (_state)
                 {
                     case LinuxPairState.Preparing:
-                        return "正在检查并生成安装命令";
+                        return "正在检查并生成授权码";
                     case LinuxPairState.Waiting:
-                        return "等待执行";
+                        return "等待 Linux 主机连接";
                     case LinuxPairState.Verifying:
-                        return "已配对，正在测试连接";
+                        return "已授权，正在测试连接";
                     case LinuxPairState.Testing:
                         return "正在测试连接";
                     case LinuxPairState.Connected:
@@ -143,14 +145,14 @@ namespace U8CoManager
             get { return "剩余 " + Texts.Elapsed(_remaining); }
         }
 
-        public string InstallCommand
+        public string AuthCode
         {
-            get { return _command; }
+            get { return _code; }
         }
 
-        public bool HasCommand
+        public bool HasCode
         {
-            get { return !string.IsNullOrEmpty(_command); }
+            get { return !string.IsNullOrEmpty(_code); }
         }
 
         public string CopyText
@@ -164,33 +166,25 @@ namespace U8CoManager
             get { return Checks.Count > 0; }
         }
 
-        bool CanStart
-        {
-            get { return _state == LinuxPairState.Idle || _state == LinuxPairState.Connected || _state == LinuxPairState.Failed; }
-        }
-
         protected override bool CanAccept
         {
-            get { return CanStart; }
+            get { return CanEditAddress; }
         }
 
+        /// <summary>准备期间脚本可能正在重新启动 U8 连接服务，此时终止会使服务停止。</summary>
         protected override bool CanCancel
         {
-            get { return true; }
+            get { return _state != LinuxPairState.Preparing; }
         }
 
         public override void Tick()
         {
-            if (_state == LinuxPairState.Waiting)
+            if (_state == LinuxPairState.Waiting && _remaining > 0)
             {
-                if (_remaining > 0)
-                {
-                    _remaining--;
-                    Changed("RemainingText");
-                }
-                return;
+                _remaining--;
+                Changed("RemainingText");
             }
-            if (_state == LinuxPairState.Verifying)
+            else if (_state == LinuxPairState.Verifying)
             {
                 TickVerify();
             }
@@ -210,22 +204,23 @@ namespace U8CoManager
 
         bool CanTest()
         {
-            return !string.IsNullOrWhiteSpace(_address) && CanStart;
+            return !string.IsNullOrWhiteSpace(_address)
+                && (_state == LinuxPairState.Idle || _state == LinuxPairState.Connected || _state == LinuxPairState.Failed);
         }
 
-        void CopyCommand()
+        void CopyCode()
         {
-            if (HasCommand)
+            if (HasCode)
             {
-                CopyText = Shell.Desktop.Copy(_command) ? "已复制" : "重试";
+                CopyText = Shell.Desktop.Copy(_code) ? "已复制" : "重试";
             }
         }
 
         void Clear(LinuxPairState nextState)
         {
             Checks.Clear();
-            _command = null;
-            _copyText = "复制命令";
+            _code = null;
+            _copyText = "复制";
             _remaining = 0;
             _pairedAt = null;
             _lastPeer = null;
@@ -303,14 +298,27 @@ namespace U8CoManager
             IBridgeCommands bridge = _backend.Bridge;
             try
             {
-                await Shell.Jobs.Run<object>(delegate
+                await _script;
+            }
+            catch (Exception)
+            {
+                // 上一次运行的任务在其进程退出、监听地址释放后才结束；只等结束，结果已由当时的运行处理。
+            }
+            if (runId != _runId)
+            {
+                return false;
+            }
+            _script = Shell.Jobs.Run<object>(delegate
+            {
+                bridge.PairConnection(client, testOnly, delegate(PairEvent ev)
                 {
-                    bridge.PairConnection(client, testOnly, delegate(PairEvent ev)
-                    {
-                        Post(ui, uiThread, delegate { HandleEvent(runId, ev); });
-                    }, token);
-                    return null;
-                });
+                    Post(ui, uiThread, delegate { HandleEvent(runId, ev); });
+                }, token);
+                return null;
+            });
+            try
+            {
+                await _script;
                 return runId == _runId;
             }
             catch (OperationCanceledException)
@@ -341,10 +349,11 @@ namespace U8CoManager
             }
             if (ev.Kind == PairEventKind.Waiting)
             {
-                _command = ev.Command;
+                _code = ev.Code;
                 _remaining = ev.ExpiresIn;
-                _copyText = "复制命令";
-                SetState(LinuxPairState.Waiting, Level.Neutral, null, "在目标 Linux 主机上运行以下命令。单次有效，关闭本窗口将停止配对。");
+                _copyText = "复制";
+                SetAcceptText("重新生成授权码");
+                SetState(LinuxPairState.Waiting, Level.Neutral, null, "在 Linux 主机上运行 install.sh，按提示输入授权码。授权码仅可使用一次，关闭本窗口后失效。");
                 if (_onAllowed != null)
                 {
                     _onAllowed(string.IsNullOrEmpty(ev.Client) ? _client : ev.Client);
@@ -354,12 +363,12 @@ namespace U8CoManager
 
         void EnterVerifying(int runId, string client)
         {
-            _command = null;
+            _code = null;
             _verifyElapsed = 0;
             _pollWait = 0;
             _pairedAt = null;
             _lastPeer = null;
-            SetState(LinuxPairState.Verifying, Level.Neutral, null, "目标 Linux 主机已获取连接信息，正在等待 API 服务连接本机。");
+            SetState(LinuxPairState.Verifying, Level.Neutral, null, "Linux 主机已使用授权码，正在等待 API 服务连接本机。Linux 主机再次提示输入授权码时，请重新生成。");
             PageViewModel.Forget(CheckPeer(runId, client, true));
         }
 
@@ -379,7 +388,7 @@ namespace U8CoManager
                 }
                 else
                 {
-                    SetState(LinuxPairState.Failed, Level.Warn, "尚未收到连接", "目标 Linux 主机已完成配对，但尚未连接 U8 连接服务。请查看 Linux 主机上的安装输出，或稍后单击「测试连接」。");
+                    SetState(LinuxPairState.Failed, Level.Warn, "尚未收到连接", "Linux 主机已使用授权码，但尚未连接 U8 连接服务。请按 Linux 主机上的提示处理。");
                 }
                 return;
             }
@@ -427,7 +436,7 @@ namespace U8CoManager
                 SetState(LinuxPairState.Connected, Level.Good, null, row.Text);
                 return;
             }
-            // 重新配对时，原服务在更新设置前仍使用旧密钥访问；等待期内只记录，到时仍未正常才报告。
+            // 重新连接时，原服务在更新设置前仍使用旧密钥访问；等待期内只记录，到时仍未正常才报告。
             if (verifying)
             {
                 _lastPeer = row;
@@ -438,16 +447,16 @@ namespace U8CoManager
                 SetState(LinuxPairState.Failed, row.Level, row.StateText, row.Text);
                 return;
             }
-            SetState(LinuxPairState.Failed, Level.Warn, "未连接过", "该计算机尚未连接 U8 连接服务。请单击「生成安装命令」进行配对。");
+            SetState(LinuxPairState.Failed, Level.Warn, "未连接过", "该主机尚未连接 U8 连接服务。请生成授权码，并在该主机上输入。");
         }
 
         void FailFromException(Exception ex)
         {
             ToolException tool = ex as ToolException;
-            _command = null;
+            _code = null;
             if (tool != null && tool.Code == "expired")
             {
-                SetState(LinuxPairState.Failed, Level.Warn, "配对码已过期", "配对码有效时间为 10 分钟，请重新单击「生成安装命令」。");
+                SetState(LinuxPairState.Failed, Level.Warn, "授权码已过期", "请单击「重新生成授权码」。");
                 return;
             }
             CheckItem failed = FindBadCheck();
@@ -472,13 +481,8 @@ namespace U8CoManager
             _stateLevel = level;
             _reason = reason;
             _detail = detail;
-            NotifyState();
-        }
-
-        void NotifyState()
-        {
             Changed("State", "HasState", "StateLevel", "StateText", "StateDetail", "ShowRemaining", "RemainingText",
-                "InstallCommand", "HasCommand", "CopyText", "CanEditAddress", "HasChecks");
+                "AuthCode", "HasCode", "CopyText", "CanEditAddress", "HasChecks");
             CommandManager.InvalidateRequerySuggested();
         }
 
@@ -487,11 +491,9 @@ namespace U8CoManager
             if (ui != null && Thread.CurrentThread.ManagedThreadId != uiThread)
             {
                 ui.Post(delegate { action(); }, null);
+                return;
             }
-            else
-            {
-                action();
-            }
+            action();
         }
     }
 }

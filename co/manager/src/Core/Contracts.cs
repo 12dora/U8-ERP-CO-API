@@ -39,7 +39,7 @@ namespace U8CoManager
         void CompatReport(string file, string apiVersion, string managerVersion);
         void ExportConnection(ConnectionRequest request);
 
-        /// <summary>配对连接 Linux 主机；testOnly 为真时只检查不启动监听。取消时终止进程并抛出 OperationCanceledException。</summary>
+        /// <summary>为 Linux 主机生成授权码并等待其使用；testOnly 为真时只检查不启动监听。取消时终止进程并抛出 OperationCanceledException。</summary>
         void PairConnection(string clientAddress, bool testOnly, Action<PairEvent> onEvent, CancellationToken cancel);
     }
 

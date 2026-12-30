@@ -27,7 +27,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Version 0.2.0
 
 | 目录 | 内容 |
 | --- | --- |
-| `src/Core` | 数据、接口和纯函数（参数拼接、输出解析、安装配对） |
+| `src/Core` | 数据、接口和纯函数（参数拼接、输出解析、授权码事件） |
 | `src/Services` | 外部命令：`u8co-bridge.exe`、`u8co-api-service.exe`、`u8co-events-service.exe`、`api\windows` 下的脚本、服务控制管理器 |
 | `src/ViewModels` | 页面和对话框的行为，经 `Backend` 调用外部命令 |
 | `src/Views` | 界面；颜色、字体、间距、图标和控件样式只在 `Theme.xaml` |

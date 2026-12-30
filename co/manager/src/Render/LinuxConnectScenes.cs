@@ -41,7 +41,7 @@ namespace U8CoManager
             });
             AddDialog(list, "dialog-linux-preparing", new Sample { Api = false, Events = false }, delegate(ShellViewModel shell, SampleJobs jobs)
             {
-                LinuxConnectDialog dialog = Open(shell, "192.0.2.10");
+                LinuxConnectDialog dialog = Open(shell, "192.0.2.20");
                 jobs.Hold = true;
                 dialog.AcceptCommand.Execute(null);
             });
@@ -53,7 +53,7 @@ namespace U8CoManager
             AddConnected(list);
             AddDialog(list, "dialog-linux-testing", new Sample { Api = false, Events = false }, delegate(ShellViewModel shell, SampleJobs jobs)
             {
-                LinuxConnectDialog dialog = Open(shell, "192.0.2.10");
+                LinuxConnectDialog dialog = Open(shell, "192.0.2.20");
                 jobs.Hold = true;
                 dialog.Test.Execute(null);
             });
@@ -70,7 +70,7 @@ namespace U8CoManager
                     HoldAfterJobs jobs = new HoldAfterJobs();
                     ShellViewModel shell = new ShellViewModel(new Sample { Api = false, Events = false }, jobs, new SampleDesktop());
                     shell.Page = Scenes.Page<AccessViewModel>(shell);
-                    LinuxConnectDialog dialog = Open(shell, "192.0.2.10");
+                    LinuxConnectDialog dialog = Open(shell, "192.0.2.20");
                     jobs.HoldNext = true;
                     dialog.AcceptCommand.Execute(null);
                     for (int i = 0; i < 12; i++)
@@ -99,14 +99,14 @@ namespace U8CoManager
                         DateTime? seen = calls == 1 ? (DateTime?)null : now;
                         PeerInfo peer = new PeerInfo
                         {
-                            Address = "192.0.2.10", Allowed = true, Client = "u8co-api/" + Sample.Release,
+                            Address = "192.0.2.20", Allowed = true, Client = "u8co-api/" + Sample.Release,
                             Contact = seen, Accepted = seen, Probe = seen
                         };
                         return new PeerReport { Now = now, Peers = new PeerInfo[] { peer } };
                     };
                     ShellViewModel shell = new ShellViewModel(sample, new SampleJobs(), new SampleDesktop());
                     shell.Page = Scenes.Page<AccessViewModel>(shell);
-                    Open(shell, "192.0.2.10").AcceptCommand.Execute(null);
+                    Open(shell, "192.0.2.20").AcceptCommand.Execute(null);
                     for (int i = 0; i < 3; i++)
                     {
                         shell.Tick();
@@ -127,7 +127,7 @@ namespace U8CoManager
             };
             AddDialog(list, "dialog-linux-failed-check", checkFail, delegate(ShellViewModel shell, SampleJobs jobs)
             {
-                Open(shell, "192.0.2.10").AcceptCommand.Execute(null);
+                Open(shell, "192.0.2.20").AcceptCommand.Execute(null);
             });
 
             AddDialog(list, "dialog-linux-failed-peer", new Sample { Api = false, Events = false, Remote = "mixed" }, delegate(ShellViewModel shell, SampleJobs jobs)
@@ -140,11 +140,12 @@ namespace U8CoManager
             {
                 onEvent(new PairEvent { Kind = PairEventKind.Check, Check = new CheckItem("", Level.Good, "U8 连接服务正在运行") });
                 onEvent(new PairEvent { Kind = PairEventKind.Check, Check = new CheckItem("", Level.Good, "监听地址可供其他计算机访问") });
-                throw new ToolException("配对码已过期。", "expired");
+                onEvent(new PairEvent { Kind = PairEventKind.Waiting, Code = Sample.AuthCode, Client = client, ExpiresIn = 600 });
+                throw new ToolException("授权码已过期。", "expired");
             };
             AddDialog(list, "dialog-linux-expired", expired, delegate(ShellViewModel shell, SampleJobs jobs)
             {
-                Open(shell, "192.0.2.10").AcceptCommand.Execute(null);
+                Open(shell, "192.0.2.20").AcceptCommand.Execute(null);
             });
         }
 
@@ -162,6 +163,9 @@ namespace U8CoManager
 
     public sealed partial class Sample
     {
+        /// <summary>api/tests/connection_vectors.json 中 192.0.2.10:18089 的授权码。</summary>
+        public const string AuthCode = "053A-KG00-0853-SHTB-MXEH-5J7X-Y8S0-5ZHC";
+
         public Action<string, bool, Action<PairEvent>, CancellationToken> PairAction;
 
         public void PairConnection(string clientAddress, bool testOnly, Action<PairEvent> onEvent, CancellationToken cancel)
@@ -178,19 +182,17 @@ namespace U8CoManager
             }
             onEvent(new PairEvent { Kind = PairEventKind.Check, Check = new CheckItem("", Level.Good, "U8 连接服务正在运行") });
             onEvent(new PairEvent { Kind = PairEventKind.Check, Check = new CheckItem("", Level.Good, "监听地址可供其他计算机访问") });
-            onEvent(new PairEvent { Kind = PairEventKind.Check, Check = new CheckItem("", Level.Good, "本机到 " + clientAddress + " 的地址：192.0.2.20") });
+            onEvent(new PairEvent { Kind = PairEventKind.Check, Check = new CheckItem("", Level.Good, "本机到 " + clientAddress + " 的地址：192.0.2.10") });
             onEvent(new PairEvent { Kind = PairEventKind.Check, Check = new CheckItem("", Level.Warn, "未收到 " + clientAddress + " 的 ping 应答（部分主机禁用 ICMP，不影响连接）") });
             if (!testOnly)
             {
                 onEvent(new PairEvent
                 {
                     Kind = PairEventKind.Waiting,
-                    Code = "7K3M-Q9TX-2B4F-VWHJ",
-                    Address = "192.0.2.20:18089",
+                    Code = AuthCode,
+                    Address = "192.0.2.10:18089",
                     Client = clientAddress,
-                    ExpiresIn = 600,
-                    Command = "curl -fsSLo install.sh https://github.com/12dora/U8-ERP-CO-API/releases/download/v" + Release
-                        + "/install.sh && sudo sh install.sh --pair 192.0.2.20:18089 --pair-code 7K3M-Q9TX-2B4F-VWHJ"
+                    ExpiresIn = 600
                 });
             }
         }

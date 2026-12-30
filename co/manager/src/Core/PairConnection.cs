@@ -18,7 +18,6 @@ namespace U8CoManager
         public string Address { get; set; }
         public string Client { get; set; }
         public int ExpiresIn { get; set; }
-        public string Command { get; set; }
     }
 
     /// <summary>pair-connection.ps1 的参数拼接、地址校验与事件解析，纯函数。</summary>
@@ -73,8 +72,7 @@ namespace U8CoManager
                     Code = map.Text("code"),
                     Address = map.Text("address"),
                     Client = map.Text("client"),
-                    ExpiresIn = seconds,
-                    Command = map.Text("command")
+                    ExpiresIn = seconds
                 };
             }
             return null;

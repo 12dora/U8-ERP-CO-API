@@ -365,7 +365,7 @@ namespace U8CoManager
             Forget(Change("正在导入证书并重新启动 API 服务", delegate { api.ImportCertificate(file, password); }, "证书已导入并生效。"));
         }
 
-        /// <summary>打开「连接 Linux 主机」对话框，配对允许的地址同步写入已保存和编辑中的来源清单。</summary>
+        /// <summary>打开「连接 Linux 主机」对话框，生成授权码时允许的地址同步写入已保存和编辑中的来源清单。</summary>
         public void OpenLinuxConnect(string initialAddress)
         {
             Backend backend = Backend;

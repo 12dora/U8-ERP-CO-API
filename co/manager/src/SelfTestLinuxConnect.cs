@@ -14,8 +14,12 @@ namespace U8CoManager
             public bool HoldBefore { get; set; }
             public bool HoldAfter { get; set; }
 
+            /// <summary>Run 被调用的次数，用于核对某项工作尚未开始。</summary>
+            public int Runs { get; private set; }
+
             public Task<T> Run<T>(Func<T> work)
             {
+                Runs++;
                 if (HoldBefore)
                 {
                     HoldBefore = false;
@@ -92,9 +96,9 @@ namespace U8CoManager
             Same("Check|Good|服务运行中|Warn|Bad",
                 ok.Kind + "|" + ok.Check.Level + "|" + ok.Check.Text + "|" + warn.Check.Level + "|" + fail.Check.Level);
             PairEvent waiting = PairJson.ReadEvent(JsonMap.Parse(
-                "{\"event\":\"waiting\",\"code\":\"7K3M-Q9TX-2B4F-VWHJ\",\"address\":\"192.0.2.10:18089\",\"client\":\"192.0.2.20\",\"expires_in\":600,\"command\":\"curl -fsSL x\"}"));
-            Same("Waiting|7K3M-Q9TX-2B4F-VWHJ|192.0.2.10:18089|192.0.2.20|600|curl -fsSL x",
-                waiting.Kind + "|" + waiting.Code + "|" + waiting.Address + "|" + waiting.Client + "|" + waiting.ExpiresIn + "|" + waiting.Command);
+                "{\"event\":\"waiting\",\"code\":\"" + Sample.AuthCode + "\",\"address\":\"192.0.2.10:18089\",\"client\":\"192.0.2.20\",\"expires_in\":600}"));
+            Same("Waiting|" + Sample.AuthCode + "|192.0.2.10:18089|192.0.2.20|600",
+                waiting.Kind + "|" + waiting.Code + "|" + waiting.Address + "|" + waiting.Client + "|" + waiting.ExpiresIn);
             Same("True|True", (PairJson.ReadEvent(JsonMap.Parse("{\"ok\":true}")) == null) + "|" + (PairJson.ReadEvent(null) == null));
         }
 
@@ -118,19 +122,20 @@ namespace U8CoManager
             ShellViewModel shell = new ShellViewModel(sample, jobs, new SampleDesktop());
             LinuxConnectDialog dialog = new LinuxConnectDialog(shell, shell.Backend, " 192.0.2.10 ", null);
             shell.Open(dialog);
-            Same("Idle|192.0.2.10|True|True", dialog.State + "|" + dialog.Address + "|" + dialog.AcceptCommand.CanExecute(null) + "|" + dialog.Test.CanExecute(null));
+            Same("Idle|192.0.2.10|True|True|生成授权码",
+                dialog.State + "|" + dialog.Address + "|" + dialog.AcceptCommand.CanExecute(null) + "|" + dialog.Test.CanExecute(null) + "|" + dialog.AcceptLabel);
             jobs.HoldAfter = true;
             dialog.AcceptCommand.Execute(null);
-            Same("Waiting|等待执行|剩余 10 分 0 秒|True|False|False|4",
-                dialog.State + "|" + dialog.StateText + "|" + dialog.RemainingText + "|" + dialog.HasCommand + "|"
-                + dialog.AcceptCommand.CanExecute(null) + "|" + dialog.Test.CanExecute(null) + "|" + dialog.Checks.Count);
+            Same("Waiting|等待 Linux 主机连接|剩余 10 分 0 秒|" + Sample.AuthCode + "|复制|True|False|4|重新生成授权码",
+                dialog.State + "|" + dialog.StateText + "|" + dialog.RemainingText + "|" + dialog.AuthCode + "|" + dialog.CopyText + "|"
+                + dialog.AcceptCommand.CanExecute(null) + "|" + dialog.Test.CanExecute(null) + "|" + dialog.Checks.Count + "|" + dialog.AcceptLabel);
             shell.Tick();
             Same("剩余 9 分 59 秒", dialog.RemainingText);
             dialog.Copy.Execute(null);
             Same("已复制", dialog.CopyText);
             jobs.Next();
-            Same("Verifying|已配对，正在测试连接|False|False",
-                dialog.State + "|" + dialog.StateText + "|" + dialog.HasCommand + "|" + dialog.Test.CanExecute(null));
+            Same("Verifying|已授权，正在测试连接|False|False|True",
+                dialog.State + "|" + dialog.StateText + "|" + dialog.HasCode + "|" + dialog.Test.CanExecute(null) + "|" + dialog.AcceptCommand.CanExecute(null));
             current = LinuxPeerReport(t0.AddSeconds(10), t0.AddSeconds(8), t0.AddSeconds(8), null, null);
             TickTimes(shell, 3);
             Same("Connected|连接正常|Good|True|True",
@@ -145,7 +150,7 @@ namespace U8CoManager
             sample.PairAction = delegate(string client, bool testOnly, Action<PairEvent> onEvent, CancellationToken cancel)
             {
                 observed = cancel;
-                onEvent(new PairEvent { Kind = PairEventKind.Waiting, Code = "A", Address = "192.0.2.20:18089", Client = client, ExpiresIn = 600, Command = "curl x" });
+                onEvent(PairWaiting("A", client));
             };
             ShellViewModel shell = new ShellViewModel(sample, jobs, new SampleDesktop());
             LinuxConnectDialog dialog = new LinuxConnectDialog(shell, shell.Backend, "192.0.2.10", null);
@@ -154,9 +159,11 @@ namespace U8CoManager
             dialog.AcceptCommand.Execute(null);
             Same("Waiting|False", dialog.State + "|" + observed.IsCancellationRequested);
             dialog.Address = "192.0.2.11";
-            Same("Idle|True|False", dialog.State + "|" + observed.IsCancellationRequested + "|" + dialog.HasCommand);
+            Same("Idle|True|False|生成授权码", dialog.State + "|" + observed.IsCancellationRequested + "|" + dialog.HasCode + "|" + dialog.AcceptLabel);
             jobs.HoldAfter = true;
             dialog.AcceptCommand.Execute(null);
+            Same("Preparing|True", dialog.State + "|" + observed.IsCancellationRequested);
+            jobs.Next();
             Same("Waiting|False", dialog.State + "|" + observed.IsCancellationRequested);
             shell.CloseDialog();
             Same("True", observed.IsCancellationRequested.ToString());
@@ -174,7 +181,7 @@ namespace U8CoManager
             Same("Idle|请填写一个 IP 地址。", dialog.State + "|" + dialog.Error);
             dialog.Address = "192.0.2.13";
             dialog.Test.Execute(null);
-            Same("Failed|时间偏差 312 秒|Bad|False", dialog.State + "|" + dialog.StateText + "|" + dialog.StateLevel + "|" + dialog.HasCommand);
+            Same("Failed|时间偏差 312 秒|Bad|False", dialog.State + "|" + dialog.StateText + "|" + dialog.StateLevel + "|" + dialog.HasCode);
             dialog.Address = "192.0.2.10";
             dialog.Test.Execute(null);
             Same("Connected|连接正常|Good", dialog.State + "|" + dialog.StateText + "|" + dialog.StateLevel);
@@ -183,10 +190,11 @@ namespace U8CoManager
             Same("Failed|未连接过|Warn", dialog.State + "|" + dialog.StateText + "|" + dialog.StateLevel);
             sample.PairAction = delegate(string client, bool testOnly, Action<PairEvent> onEvent, CancellationToken cancel)
             {
-                throw new ToolException("配对超时", "expired");
+                throw new ToolException("授权码已过期。", "expired");
             };
             dialog.AcceptCommand.Execute(null);
-            Same("Failed|配对码已过期|Warn|False", dialog.State + "|" + dialog.StateText + "|" + dialog.StateLevel + "|" + dialog.HasCommand);
+            Same("Failed|授权码已过期|请单击「重新生成授权码」。|Warn|False",
+                dialog.State + "|" + dialog.StateText + "|" + dialog.StateDetail + "|" + dialog.StateLevel + "|" + dialog.HasCode);
         }
 
         static void RequiresFreshProbeAfterPairing()
@@ -234,7 +242,7 @@ namespace U8CoManager
                 observed = cancel;
                 if (!testOnly)
                 {
-                    onEvent(new PairEvent { Kind = PairEventKind.Waiting, Code = "A", Address = "192.0.2.20:18089", Client = client, ExpiresIn = 600, Command = "curl x" });
+                    onEvent(PairWaiting("A", client));
                 }
             };
             ShellViewModel shell = new ShellViewModel(sample, jobs, new SampleDesktop());
@@ -243,14 +251,16 @@ namespace U8CoManager
             Same("True", dialog.Test.CanExecute(null).ToString());
             jobs.HoldBefore = true;
             dialog.AcceptCommand.Execute(null);
-            Same("Preparing|False", dialog.State + "|" + dialog.Test.CanExecute(null));
+            Same("Preparing|False|False|False|False", dialog.State + "|" + dialog.Test.CanExecute(null) + "|" + dialog.AcceptCommand.CanExecute(null)
+                + "|" + dialog.CancelCommand.CanExecute(null) + "|" + dialog.CanEditAddress);
             dialog.Test.Execute(null);
             Same("Preparing|0", dialog.State + "|" + calls);
             jobs.HoldAfter = true;
             jobs.Next();
             Same("Waiting|False|1", dialog.State + "|" + dialog.Test.CanExecute(null) + "|" + calls);
             dialog.Test.Execute(null);
-            Same("Waiting|False|True|1", dialog.State + "|" + observed.IsCancellationRequested + "|" + dialog.HasCommand + "|" + calls);
+            Same("Waiting|False|True|1|True", dialog.State + "|" + observed.IsCancellationRequested + "|" + dialog.HasCode + "|" + calls
+                + "|" + dialog.CancelCommand.CanExecute(null));
             jobs.Next();
             Same("Verifying|False", dialog.State + "|" + dialog.Test.CanExecute(null));
             dialog.Test.Execute(null);
@@ -260,7 +270,8 @@ namespace U8CoManager
             shell.Open(testing);
             jobs.HoldBefore = true;
             testing.Test.Execute(null);
-            Same("Testing|False", testing.State + "|" + testing.Test.CanExecute(null));
+            Same("Testing|False|False|True", testing.State + "|" + testing.Test.CanExecute(null) + "|" + testing.AcceptCommand.CanExecute(null)
+                + "|" + testing.CancelCommand.CanExecute(null));
             testing.Test.Execute(null);
             jobs.Next();
             Same("2", calls.ToString());
@@ -321,7 +332,7 @@ namespace U8CoManager
             Same("127.0.0.1,192.0.2.23|False", ClientText(pending.BridgeClients) + "|" + pending.Dirty);
         }
 
-        static void WarnsBeforeGeneratingLinuxCommand()
+        static void WarnsBeforeGeneratingAuthCode()
         {
             ShellViewModel shell = new ShellViewModel(new Sample { Api = false, Events = false }, new SampleJobs(), new SampleDesktop());
             AccessViewModel access = shell.Show<AccessViewModel>();
@@ -333,6 +344,60 @@ namespace U8CoManager
             Scene idle = scenes.Find(delegate(Scene s) { return s.Name == "dialog-linux-idle"; });
             LinuxConnectDialog rendered = (LinuxConnectDialog)idle.Build().Dialog;
             Same(dialog.Intro, rendered.Intro);
+        }
+
+        static void ReissuesLinuxCodeAnyTime()
+        {
+            DeferredJobs jobs = new DeferredJobs();
+            List<Action<PairEvent>> emitters = new List<Action<PairEvent>>();
+            List<CancellationToken> tokens = new List<CancellationToken>();
+            bool expire = false;
+            DateTime t0 = PeerNow;
+            Sample sample = new Sample { Api = false, Events = false, PeersAction = delegate { return new PeerReport { Now = t0, Peers = new PeerInfo[0] }; } };
+            sample.PairAction = delegate(string client, bool testOnly, Action<PairEvent> onEvent, CancellationToken cancel)
+            {
+                emitters.Add(onEvent);
+                tokens.Add(cancel);
+                if (expire)
+                {
+                    throw new ToolException("授权码已过期。", "expired");
+                }
+                onEvent(PairWaiting("CODE-" + emitters.Count, client));
+            };
+            ShellViewModel shell = new ShellViewModel(sample, jobs, new SampleDesktop());
+            LinuxConnectDialog dialog = new LinuxConnectDialog(shell, shell.Backend, "192.0.2.10", null);
+            shell.Open(dialog);
+            jobs.HoldAfter = true;
+            dialog.AcceptCommand.Execute(null);
+            Same("Waiting|CODE-1|True", dialog.State + "|" + dialog.AuthCode + "|" + dialog.AcceptCommand.CanExecute(null));
+            int runs = jobs.Runs;
+            dialog.AcceptCommand.Execute(null);
+            Same("Preparing|True|False|0", dialog.State + "|" + tokens[0].IsCancellationRequested + "|" + dialog.HasCode + "|" + (jobs.Runs - runs));
+            jobs.HoldAfter = true;
+            jobs.Next();
+            Same("Waiting|CODE-2|1|重新生成授权码", dialog.State + "|" + dialog.AuthCode + "|" + (jobs.Runs - runs) + "|" + dialog.AcceptLabel);
+            emitters[0](PairWaiting("OLD", "192.0.2.10"));
+            Same("CODE-2", dialog.AuthCode);
+            jobs.Next();
+            Same("Verifying|True|True", dialog.State + "|" + dialog.AcceptCommand.CanExecute(null) + "|" + dialog.StateDetail.Contains("请重新生成"));
+            jobs.HoldAfter = true;
+            dialog.AcceptCommand.Execute(null);
+            Same("Waiting|CODE-3", dialog.State + "|" + dialog.AuthCode);
+            expire = true;
+            dialog.AcceptCommand.Execute(null);
+            jobs.Next();
+            Same("Failed|授权码已过期|True|重新生成授权码", dialog.State + "|" + dialog.StateText + "|" + dialog.AcceptCommand.CanExecute(null) + "|" + dialog.AcceptLabel);
+            expire = false;
+            jobs.HoldAfter = true;
+            dialog.AcceptCommand.Execute(null);
+            Same("Waiting|CODE-5|5", dialog.State + "|" + dialog.AuthCode + "|" + emitters.Count);
+            dialog.Address = "192.0.2.11";
+            Same("Idle|生成授权码", dialog.State + "|" + dialog.AcceptLabel);
+        }
+
+        static PairEvent PairWaiting(string code, string client)
+        {
+            return new PairEvent { Kind = PairEventKind.Waiting, Code = code, Address = "192.0.2.10:18089", Client = client, ExpiresIn = 600 };
         }
 
         static PeerReport LinuxPeerReport(DateTime now, DateTime? accepted, DateTime? probe, string problem, DateTime? problemTime)

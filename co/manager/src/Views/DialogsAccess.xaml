@@ -137,10 +137,10 @@
         </StackPanel>
       </Border>
 
-      <StackPanel Margin="0,16,0,0" Visibility="{Binding HasCommand, Converter={StaticResource Show}}">
-        <TextBlock Style="{StaticResource Small}" Text="安装命令" Margin="0,0,0,6"/>
-        <TextBox Text="{Binding InstallCommand, Mode=OneWay}" IsReadOnly="True" FontFamily="{StaticResource CodeFont}" FontSize="{StaticResource Size.Small}"
-                 TextWrapping="Wrap" Height="Auto" Padding="8,8" AutomationProperties.Name="安装命令"/>
+      <StackPanel Margin="0,16,0,0" Visibility="{Binding HasCode, Converter={StaticResource Show}}">
+        <TextBlock Style="{StaticResource Small}" Text="授权码" Margin="0,0,0,6"/>
+        <TextBox Text="{Binding AuthCode, Mode=OneWay}" IsReadOnly="True" FontFamily="{StaticResource CodeFont}" FontSize="{StaticResource Size.Title}"
+                 TextWrapping="Wrap" Height="Auto" Padding="8,8" AutomationProperties.Name="授权码"/>
         <Button Tag="Copy" Content="{Binding CopyText}" Command="{Binding Copy}" HorizontalAlignment="Left" Margin="0,8,0,0"/>
       </StackPanel>
 

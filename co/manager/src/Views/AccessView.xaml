@@ -83,7 +83,7 @@
             </ComboBox>
           </local:SettingRow>
           <Border Style="{StaticResource RowLine}"/>
-          <local:SettingRow Title="Linux 主机" Text="生成安装命令，在目标 Linux 主机上自动部署并连接 API 服务">
+          <local:SettingRow Title="Linux 主机" Text="生成授权码，用于将 Linux 主机上的 API 服务连接到本机">
             <Button Content="连接 Linux 主机" Command="{Binding ConnectLinux}"/>
           </local:SettingRow>
           <Border Style="{StaticResource RowLine}"/>

@@ -70,7 +70,7 @@ begin
     Result := '已复制的程序文件和已写入的设置会保留。处理上述问题后重新运行安装程序即可继续。' + #10 + '安装日志：' + ExpandConstant('{log}')
   else if BridgeSelected and not LocalClients then begin
     if HasManagerInstalled then
-      Result := '下一步：单击「连接 Linux 主机」生成安装命令，在 Linux 主机上部署 API 服务；或导出连接文件，用于在其他计算机上安装 API 服务或事件推送服务（文件包含连接密钥，请使用安全方式传送，导入后删除）。'
+      Result := '下一步：在 Linux 主机上运行 install.sh，然后单击「连接 Linux 主机」生成授权码并在 Linux 主机上输入；或导出连接文件，用于在其他计算机上安装 API 服务或事件推送服务（文件包含连接密钥，请使用安全方式传送，导入后删除）。'
     else
       Result := '下一步：导出连接文件，用于在其他计算机上安装 API 服务或事件推送服务。文件包含连接密钥，请使用安全方式传送，导入后删除。';
   end

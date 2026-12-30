@@ -77,6 +77,11 @@ namespace U8CoManager
                 MessageBox.Show(this, _shell.Activity + "，请等待完成后再关闭。", Texts.Product, MessageBoxButton.OK, MessageBoxImage.Information);
                 e.Cancel = true;
             }
+            else if (_shell.Dialog != null && !_shell.Dialog.CancelCommand.CanExecute(null))
+            {
+                MessageBox.Show(this, "操作正在进行，请等待完成后再关闭。", Texts.Product, MessageBoxButton.OK, MessageBoxImage.Information);
+                e.Cancel = true;
+            }
             else
             {
                 _shell.CloseDialog();
