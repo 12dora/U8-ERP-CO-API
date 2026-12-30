@@ -8,7 +8,7 @@
 services:
   u8co-events:
     # 使用发布镜像时在 .env 设置 U8CO_IMAGE_OWNER（小写）；从源码构建时改用下方 build/image。
-    image: ghcr.io/${U8CO_IMAGE_OWNER:?未设置 U8CO_IMAGE_OWNER}/u8-erp-co-events:0.8.0
+    image: ghcr.io/${U8CO_IMAGE_OWNER:?未设置 U8CO_IMAGE_OWNER}/u8-erp-co-events:0.9.0
     # build:
     #   context: ..
     #   dockerfile: events/Dockerfile
