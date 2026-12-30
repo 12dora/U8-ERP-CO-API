@@ -1,14 +1,14 @@
-# 用脚本安装
+# 手动安装
 
-用仓库或发布包里的脚本安装桥和 API 服务，适用于从源码部署、自动化部署和需要逐项控制的场合。一般部署用 [Windows 安装程序](windows.md) 或 [Docker](linux.md)，它们使用同一套脚本和设置。环境要求见 [部署](getting-started.md#requirements)。
+本文说明不使用安装程序和 Linux 安装命令时的部署方式，适用于源码部署或自行维护服务定义。常规部署使用 [Windows 安装程序](windows.md)或 [Linux 部署](linux.md)。环境要求见[部署](getting-started.md#requirements)。
 
 ## 安装桥 {#bridge}
 
-下文 `<root>` 是桥的运行目录，缺省 `%ProgramData%\U8Co\u8co`。全部配置项见 [配置参考](configuration.md)「桥（Windows）」。
+下文 `<root>` 为 U8 连接服务（桥）的运行目录，缺省 `%ProgramData%\U8Co\u8co`。全部配置项见[配置参考](configuration.md)「桥（Windows）」。
 
 ### 编译
 
-将仓库根目录的 `VERSION` 和整个 `co/` 目录（至少 `co/*.ps1` 与 `co/bridge/`）按原目录结构复制到服务器，在 `co/bridge/` 目录中执行。脚本在 64 位 Windows PowerShell 5.1 和 PowerShell 7 上均可运行：
+将仓库根目录的 `VERSION` 和 `co/` 目录按原结构复制到服务器，在 `co/bridge/` 中执行（支持 64 位 Windows PowerShell 5.1 与 PowerShell 7）：
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
@@ -17,64 +17,52 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 .\out\u8co-bridge.exe --check-signatures
 ```
 
-- `build.ps1` 打印实际执行的 `csc.exe` 命令：平台 x86，源文件 UTF-8（`/codepage:65001`），存在编译错误即失败，警告不视为错误。成功后将同目录的 `u8co-bridge.exe.config` 复制至 `out\`。
-  缺少这份配置的程序不要用于 U8 调用。
-  产品版本号取自仓库根的 `VERSION`，写进程序的文件版本和健康检查的 `release`。
-- `--selftest` 核对协议测试向量并运行桥内部各模块的自检，退出码 0 为通过、1 为失败；不连 U8，不读密钥（[测试](testing.md)「桥的自检」）。
-  U8 不在 `C:\U8SOFT` 时加 `--u8-home <U8 安装目录>`，自检会顺带核对该目录下的 EAI 字段对照表；没有 U8 的机器上这几项跳过。
-- `--probe-host` 检查本机操作系统、.NET Framework、PowerShell、U8 安装目录、本机 U8 应用服务（`U8FAGHttpPool`）、COM 签名与端口；`u8_app_service` 未运行或未安装时为 `warn`，影响总账、应收应付、存货核算凭证的保存与月末结账，不影响读取和其余业务单据。
-- `--check-signatures` 核对本机 U8 组件的注册和方法签名（[签名自检](#签名自检)），无需配置文件。安装前先执行一次，确认 U8 组件已注册且与桥的调用方式一致。
+- `build.ps1` 使用 x86 目标与 UTF-8 编码编译，将 `VERSION` 写入文件版本，并复制 `u8co-bridge.exe.config` 至 `out\`；缺少该配置不可用于 U8 调用。
+- `--selftest` 核对协议测试向量和内部模块自检，退出码 0 为通过、1 为失败，不连接 U8（[测试](testing.md)「桥的自检」）。U8 不在 `C:\U8SOFT` 时加 `--u8-home <目录>`。
+- `--probe-host` 检查系统、.NET Framework、PowerShell、U8 目录、`U8FAGHttpPool` 服务、COM 签名与端口。`u8_app_service` 告警仅影响总账、应收应付、存货核算凭证保存与月末结账。
+- `--check-signatures` 核对本机 U8 组件注册和方法签名（见[签名自检](#签名自检)），无需配置文件。
 
 ### 安装
 
-以管理员运行：
+以管理员身份运行：
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 `
   -U8Server 198.51.100.10 -AllowedClients 192.0.2.20 -AllowedAccounts 801
 ```
 
-参数见 [配置参考](configuration.md)「安装脚本参数」。脚本可重复执行，依次完成：
+参数见[配置参考](configuration.md)「安装脚本参数」，配置样例见 `co/bridge/config.example.json`。脚本可重复执行，自动完成：
 
-1. 核对 `<root>` 的每一级上级目录（从盘符根到直接上级），不满足时脚本停止，服务启动和 `--check-config` 同样拒绝：
-   - 不能是重解析点；所有者必须是 SYSTEM、Administrators 或 TrustedInstaller。
-   - 除这三者和 CREATOR OWNER 外，任何账户都不能删除、改名（删除子项）、改权限或改所有者。
-   - 允许其他账户在上级中新建（盘符根和 `%ProgramData%` 缺省即如此）。
+1. 核对目录安全条件并创建 `<root>`（去掉继承，仅授予 SYSTEM 和 Administrators 完全控制，所有者设为 Administrators）。
+2. 校验同名服务可执行路径，停止运行中的服务并复制 `u8co-bridge.exe` 与 `u8co-bridge.exe.config` 至 `<root>\bin\`。
+3. 不存在时写入 `config.json` 与 32 字节随机 `secret.hex`；已有文件不覆盖。
+4. 运行 `u8co-bridge.exe --check-config`，未通过时不启动服务。
+5. 注册 `netsh http add urlacl`（SDDL `D:(A;;GX;;;SY)`，仅允许 SYSTEM 监听）。
+6. 创建 TCP 防火墙入站规则（名称同服务名，分组 `U8Co`，远程地址取自 `allowedClients`，忽略回环地址；无非回环地址时不开端口）。
+7. 登记服务（LocalSystem、自动启动、失败后 60 秒重启、每日重置计数），启动并执行健康检查。
+8. 执行 `--check-signatures` 并打印摘要（不通过不视为安装失败）。
 
-   然后创建 `<root>` 并收紧 ACL：去掉继承，只给 SYSTEM 和 Administrators 完全控制，所有者设为 Administrators。
-   - 本次新建的上级目录（如首次安装时的 `%ProgramData%\U8Co`）同样处理。
-   - 新建上级目录的所有者只能是上述三者或当前管理员账号，否则视为被他人抢先创建，脚本停止。
-   - 完成后再核对一遍上级目录和 `<root>` 中已有对象的所有者。
-2. 同名服务已存在时，其可执行文件必须正是 `<root>\bin\u8co-bridge.exe`，否则脚本停止，不停、不改、不删其他服务。
-   服务在运行时先停止，再将 `out\u8co-bridge.exe` 和 `out\u8co-bridge.exe.config` 复制至 `<root>\bin\`。
-3. 没有 `config.json` 时按参数写入；已有文件不覆盖。
-4. 没有 `secret.hex` 时生成 32 字节随机密钥；已有文件不改内容。
-5. 执行 `u8co-bridge.exe --check-config`，失败则不启动服务。
-6. `netsh http add urlacl`，SDDL `D:(A;;GX;;;SY)`，只允许 SYSTEM 监听该前缀。
-7. 创建防火墙入站规则（规则名与服务名相同，分组 `U8Co`）：TCP，端口取自 `listenPrefix`，远程地址取自 `allowedClients`（回环地址不写进规则）。`allowedClients` 为空或只有回环地址时不开端口。有防火墙配置文件处于关闭状态时给出警告。
-8. 登记服务（LocalSystem，自动启动），失败后 60 秒重启、一天重置计数；然后启动并做健康检查。
-9. 执行 `u8co-bridge.exe --check-signatures`，打印摘要和不通过的功能。不通过不算安装失败。
+安装、卸载、服务启动与 `--check-config` 均执行以下安全检查，任一项不满足即中止：
 
-使用自定义 `-Root`（例如 `D:\Apps\U8Co\u8co`）时，事先建好上级目录并收紧权限。
-在系统盘以外新建的目录通常从盘符根继承了 Authenticated Users 的「修改」权限，会被第 1 步拒绝：去掉继承，只保留 SYSTEM、Administrators 完全控制和 Users 读取。
+| 检查项 | 要求与说明 |
+| --- | --- |
+| `<root>` 上级目录 | 从盘符根到直接上级均不得为重解析点；所有者须为 SYSTEM、Administrators 或 TrustedInstaller；除上述三者与 CREATOR OWNER 外，其他账户不得具备删除、删除子项、修改权限或更改所有者权限（允许在上级新建） |
+| 新建上级目录 | 首次安装新建的上级目录（如 `%ProgramData%\U8Co`）同步收紧 ACL，所有者须为上述三者或当前管理员 |
+| `<root>` 已有对象 | 所有者须为 SYSTEM 或 Administrators；卸载报错时按提示使用 `icacls` 修正 |
+| 自定义 `-Root` | 非系统盘新建目录通常继承 Authenticated Users「修改」权限，须预先去掉继承，仅保留 SYSTEM、Administrators 完全控制与 Users 读取 |
+| `u8Home` 保护 | 拒绝写入 `u8Home` 下任何路径；U8 位于非系统盘时整块磁盘拒绝写入。已有 `config.json` 时以其中的 `u8Home` 为准，命令行值不一致即中止 |
+| 同名服务 | 已存在时可执行文件须为 `<root>\bin\u8co-bridge.exe`，否则不停止、不修改、不删除 |
+| 同名防火墙规则 | 分组非 `U8Co` 时中止；无分组规则仅在同名服务确认为本桥时重建，否则须手动 `Remove-NetFirewallRule -Name <服务名>` 后重新运行 |
 
-防火墙：同名规则的分组非 `U8Co` 时脚本中止且不修改；无分组的同名规则仅在同名服务确认为本桥时删除重建；同名服务不存在（例如已被手工删除）时脚本中止，此时文件和配置已写妥，确认该规则无用后执行 `Remove-NetFirewallRule -Name <服务名>` 再重新运行。
-
-日志写在脚本目录的 `results\u8co-install-*.log`，屏幕上先打印回滚步骤。脚本不打印密钥。账套白名单为空时给出警告：服务能启动，但所有账套都被拒绝。
-
-脚本拒绝写入 `u8Home` 之下的路径；U8 安装于非系统盘时，整块磁盘均拒绝写入。
-
-已有 `config.json` 时先读取它（读取前同样核对上级目录和 `<root>` 中对象的所有者），按其中的 `u8Home` 保护，不必再给 `-U8Home`；给出的值与之不一致时脚本停止。
-
-配置样例见 `co/bridge/config.example.json`。
+日志写入脚本目录的 `results\u8co-install-*.log`，屏幕先打印回滚步骤，不输出密钥。`allowedAccounts` 为空时仅告警，服务启动但拒绝所有账套。
 
 ### 分发密钥
 
-将 `<root>\secret.hex` 中的内容提供给 API 服务（存为密钥文件，由 `U8CO_BRIDGE_SECRET_FILE` 指向）或运维主机上的客户端（[Python 客户端](client.md)）。切勿写入命令行、仓库、镜像或日志。
+将 `<root>\secret.hex` 提供给 API 服务（存为 `U8CO_BRIDGE_SECRET_FILE` 指向的文件）或运维客户端（[Python 客户端](client.md)）。切勿写入命令行、仓库、镜像或日志。
 
 ### 验证
 
-在 API 服务主机上（其 IP 须在 `allowedClients` 中；需要本仓库的检出，在仓库根目录执行，见 [Python 客户端](client.md#安装与凭据)）：
+在 API 服务主机（IP 须在 `allowedClients` 中）的仓库根目录执行（见[Python 客户端](client.md#安装与凭据)）：
 
 ```bash
 CLI="uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_client"
@@ -83,71 +71,51 @@ $CLI health --base-url http://192.0.2.10:18089/u8co
 $CLI login-check --base-url http://192.0.2.10:18089/u8co --acc 801 --year 2026 --operator op001 --date 2026-01-15
 ```
 
-口令在终端提示时输入。`login-check` 会真正登录 U8，`UFSystem` 中会留下登录记录。
+口令按终端提示输入。`login-check` 会实际登录 U8 并在 `UFSystem` 留下记录。
 
-排障时可以不经服务，在服务器上前台运行：
+排障时可先停止服务，再于服务器前台运行（使用当前管理员身份，仍需 urlacl、配置与密钥）：
 
 ```powershell
 & "$env:ProgramData\U8Co\u8co\bin\u8co-bridge.exe" --console
 ```
 
-前台运行同样需要 urlacl、配置和密钥，并须先停止服务（同一端口只能有一个进程监听）。前台运行使用当前管理员身份，服务使用 LocalSystem。
-
-首次安装后两种方式各做一次 `login-check`：只有服务方式失败时，多半是 LocalSystem 无法创建某个 U8 组件，503 `com_unavailable` 的 `message` 和 `<root>\unhandled.log` 会给出原因。
+首次安装建议服务与前台各做一次 `login-check`：仅服务方式失败通常说明 LocalSystem 无法创建某 U8 组件，详见 503 `com_unavailable` 的 `message` 与 `<root>\unhandled.log`。
 
 ### 签名自检
 
-桥以晚绑定调用 U8 的 COM 组件。更换 U8 版本或安装补丁后，方法可能改名，参数个数或按引用方式可能变化，此类问题通常在调用时才会报错。签名自检可提前发现这些问题：
+U8 升级或打补丁后，COM 方法名、参数个数或按引用方式可能变化。签名自检为只读检查（不创建对象、不登录 U8、不需 `config.json` 或停服务），可提前发现不匹配：
 
 ```powershell
 & "$env:ProgramData\U8Co\u8co\bin\u8co-bridge.exe" --check-signatures
-& "$env:ProgramData\U8Co\u8co\bin\u8co-bridge.exe" --check-signatures --strict   # 有不通过时退出码 2
+& "$env:ProgramData\U8Co\u8co\bin\u8co-bridge.exe" --check-signatures --strict   # 存在不通过时退出码 2
 ```
 
-对桥用到的每个 ProgID，从注册表查 CLSID、`TypeLib` 和 `Version`，找到 `HKCR\TypeLib\{guid}\{ver}\0\win32` 登记的类型库（没有时用 `InprocServer32` 登记的组件文件本身），以 `LoadTypeLibEx(REGKIND_NONE)` 读出该类所有非事件接口的成员，与桥内置的期望表（`co/bridge/src/SigTable.cs`）比较实参个数、可选尾参数和按引用下标。
-
-只读：不创建对象、不登录 U8、不写注册表；不需要 `config.json`，也不需要停止服务。
-
-输出一行 JSON（非 ASCII 字符写成 `\uXXXX`）：
-
-- `summary`：`ok` 或 `mismatch:<n>`（n 为不通过的功能个数）。
-- `counts`：各状态的行数。
-- `features`：按功能（`login`、`sa`、`pu`、`st`、`arap`、`arc-write`、`wf`、`mo` 等）给出名称 `title`、`status`、受影响的 `routes`，以及不通过或带提示的行（`progid`、`member`、`status`、`detail`、`note`）。
+程序从注册表读取各 ProgID 的类型库并与内置期望表（`co/bridge/src/SigTable.cs`）比对，输出单行 ASCII JSON，包含 `summary`（`ok` 或 `mismatch:<n>`）、`counts` 与按功能分组的 `features`（含 `title`、`status`、`routes` 及不通过项详情）。
 
 | 状态 | 含义 |
 | --- | --- |
-| `ok` | 成员存在，参数个数和按引用方式与桥的调用一致 |
-| `mismatch` | 成员不存在、调用方式不符、实参个数不在类型库允许范围内，或桥按引用传递的槽位在类型库中为按值（桥无法读取写回值） |
-| `missing` | ProgID 未注册、没有登记服务器，或组件文件不存在 |
-| `unknown` | 读不到类型库（.NET 组件通常没有类型库，只确认注册），或读取过程中出错 |
+| `ok` | 成员存在，参数个数与按引用方式一致 |
+| `mismatch` | 成员缺失、调用方式不符、参数个数越界，或桥按引用传递而类型库为按值 |
+| `missing` | ProgID 未注册、无登记服务器或组件文件不存在 |
+| `unknown` | 无类型库（如 .NET 组件，仅确认注册）或读取失败 |
 
-类型库为按引用、桥按值传递的槽位不算问题（VB6 会自行转换，只是桥不读写回值）。
+类型库按引用而桥按值传递不视为问题。已知运行时行为与类型库声明存在差异的接口（采购 `Delete`、`GetDefaultVTID`，调拨 `Verify` 第 9 参数，销售 `VerifyVouch`、`BodyCheck`）仅在 `note` 中提示。
 
-运行时行为与类型库声明不一致、以实际行为为准的几处（采购 `Delete`、采购 `GetDefaultVTID`、调拨 `Verify` 第 9 个参数、销售 `VerifyVouch`、销售 `BodyCheck`）只在 `note` 中提示。
-
-服务启动后在后台线程执行一次自检，不阻塞启动：
-
-- 审计日志写事件行 `"event":"signature_check"`，含摘要、计数和至多 30 条不通过的行。
-- `GET health` 带 `"signatures"`（`pending`、`ok`、`mismatch:<n>`，自检本身失败时为 `unknown`，不含细节）。
-- 完整报告在签名调用的 `meta` 的 `features.signatures` 中。
-
-加载 U8 的 .NET 程序集时，桥按固定顺序查找 `u8Home` 下的 `U8M`、`Interop`、`EAI` 等子目录；
-
-每个实际加载的程序集按完整路径在审计日志中记一次 `"event":"assembly_loaded"`（`name`、`path`、`version`、`file_version`）。打补丁后据此确认使用的是哪一份程序集。
+服务启动后在后台执行一次自检，结果写入审计日志 `"event":"signature_check"`（至多 30 条不通过项）、`GET health` 的 `signatures` 字段及签名 `meta` 的 `features.signatures`。加载 U8 .NET 程序集时按固定顺序搜索 `u8Home` 下的 `U8M`、`Interop`、`EAI` 等目录，并在审计日志记录 `"event":"assembly_loaded"`（`name`、`path`、`version`、`file_version`）。
 
 ### 幂等台账库
 
-带幂等键的写请求会在台账库（缺省 `U8CoLedger`，与账套库同一个 SQL Server 实例）记一行。安装时三选一：
+带幂等键的写请求在台账库（缺省 `U8CoLedger`，与账套库同实例）记录状态，三选一：
 
-- 缺省：不用做任何事，桥第一次用到时建库建表。U8 登录给出的连接没有 `CREATE DATABASE` 权限时，由 DBA 先建库。
-- 用了 `sql.json`：由 DBA 先执行 `u8co-bridge.exe --database script` 生成的脚本（见 [sql.json](configuration.md#sql-json)），其中包括建库和授权。
-- 不用台账：在 `config.json` 写 `"idemLedger": ""` 后重启服务。
+- 缺省：首次使用时自动建库建表；U8 登录连接无 `CREATE DATABASE` 权限时由 DBA 预先建库。
+- 使用 `sql.json`：由 DBA 执行 `u8co-bridge.exe --database script` 生成的脚本（见 [sql.json](configuration.md#sql-json)）。
+- 停用台账：在 `config.json` 中设 `"idemLedger": ""` 并重启服务。
 
-台账库不可用时，带幂等键的写请求返回 503 `ledger_unavailable`、不执行，其他请求不受影响。
+台账库不可用时，带幂等键的写请求返回 503 `ledger_unavailable` 且不执行，其他请求不受影响。
 
 ## 安装 API 服务 {#api}
 
-API 服务（`api/u8co_api/`）对外发布 `/v1/co/*` 和 OpenAPI，校验调用方密钥或 OIDC 令牌，再签名转发给桥。它不连 U8 数据库，只需访问桥的端口（使用 OIDC 时还有身份提供方的 JWKS）。全部环境变量见 [配置参考](configuration.md)「API 服务」。
+API 服务（`api/u8co_api/`）发布 `/v1/co/*` 与 OpenAPI，校验调用方密钥或 OIDC 令牌并签名转发至桥。它不连接 U8 数据库，仅需访问桥端口（使用 OIDC 时另需访问身份提供方 JWKS）。全部环境变量见[配置参考](configuration.md)「API 服务」。
 
 ### 部署位置
 
@@ -157,25 +125,16 @@ API 服务（`api/u8co_api/`）对外发布 `/v1/co/*` 和 OpenAPI，校验调�
                                               +--HTTPS--> 身份提供方（仅 OIDC：JWKS / discovery）
 ```
 
-- API 服务缺省使用 HTTP。对外须设 `U8CO_TLS_CERT_FILE`、`U8CO_TLS_KEY_FILE` 直接用 HTTPS（[配置参考](configuration.md#https)），或放在做 TLS 的反向代理之后。
-- API 服务主机的 IP 须写进桥的 `allowedClients`；经过 NAT 时写桥看到的源地址。
-- 一个容器只运行一个 uvicorn worker：限流计数在进程内，多个 worker 会各自计数。
+- 缺省使用 HTTP。对外提供服务须设置 `U8CO_TLS_CERT_FILE`、`U8CO_TLS_KEY_FILE` 启用 HTTPS（[配置参考](configuration.md#https)），或置于终止 TLS 的反向代理之后。
+- API 服务主机的 IP（经过 NAT 时为桥看到的源地址）须列入桥的 `allowedClients`。
+- 单个容器仅运行一个 uvicorn worker，避免进程内限流各自计数。
 
 ### 准备
 
-1. 桥已安装并通过健康检查。
-2. 桥的共享密钥已存成文件（[分发密钥](#分发密钥)）。
-3. 已选定认证方式（[调用方认证](authentication.md)）。
-4. 已确定开放的账套，先只放测试账套。
+1. U8 连接服务已安装并通过健康检查，连接密钥已保存为文件（[分发密钥](#分发密钥)）。
+2. 已选定认证方式（[调用方认证](authentication.md)）与开放账套（先仅开放测试账套）。
 
-仓库中的样例：
-
-| 文件 | 内容 |
-| --- | --- |
-| `api/.env.example` | 环境变量样例 |
-| `api/trust.example.json` | OIDC 信任配置样例 |
-| `api/compose.example.yml` | Docker Compose 样例 |
-| `api/Dockerfile`、`api/.dockerignore` | 镜像，构建上下文为 `api/` |
+仓库样例：`api/.env.example`（环境变量）、`api/trust.example.json`（OIDC 信任）、`api/compose.example.yml`（Compose）、`api/Dockerfile` 与 `api/.dockerignore`（构建上下文为 `api/`）。
 
 ### 运行
 
@@ -187,18 +146,16 @@ uv sync --frozen
 export U8CO_BRIDGE_URL=http://192.0.2.10:18089/u8co
 export U8CO_BRIDGE_SECRET_FILE=/etc/u8co/bridge.secret   # 0400 或 0600，仅运行用户可读
 export U8CO_ACCOUNTS=801
-export U8CO_KEYS_FILE=/etc/u8co/keys/u8co-keys.json      # 目录须已存在，运行用户可写
-uv run u8co-api keys create --name key-a --accounts 801 --read   # 创建第一把密钥，只显示一次
+export U8CO_KEYS_FILE=/etc/u8co/keys/u8co-keys.json      # 目录须存在且运行用户可写
+uv run u8co-api keys create --name key-a --accounts 801 --read
 uv run u8co-api
 ```
 
-`u8co-api` 按 `U8CO_API_HOST`、`U8CO_API_PORT`（缺省 `0.0.0.0:8080`）启动 uvicorn。
+`u8co-api` 按 `U8CO_API_HOST`、`U8CO_API_PORT`（缺省 `0.0.0.0:8080`）启动 uvicorn。仅使用 HTTP 时也可执行 `uvicorn --factory u8co_api.main:create_app --host 0.0.0.0 --port 8080 --timeout-graceful-shutdown 100 --no-proxy-headers`（启用调用方密钥时须加 `--no-proxy-headers`，见[来源地址](authentication.md#caller-ip)；该方式不读取 `U8CO_TLS_*`）。
 
-只用 HTTP 时也可以直接执行 `uvicorn --factory u8co_api.main:create_app --host 0.0.0.0 --port 8080 --timeout-graceful-shutdown 100 --no-proxy-headers`。其中 `--no-proxy-headers` 是启用调用方密钥时必需的（[来源地址](authentication.md#caller-ip)）。这种启动方式不读 `U8CO_TLS_*`，要 [HTTPS](configuration.md#https) 时用 `u8co-api`。
+**Docker Compose：** 常规部署见 [Linux 部署](linux.md)，自行维护 Compose 文件见[使用 Compose 样例](#compose)。
 
-**Docker Compose：** 使用 `u8co-api setup` 生成部署目录，见 [Linux 部署](linux.md)。自行维护 compose 文件时见 [用 compose 样例手工部署](linux.md#9-用-compose-样例手工部署)。
-
-**按账套分流到多个桥（可选）：** 为个别账套另装一个桥实例时，用 `U8CO_BRIDGE_ROUTES_FILE` 让这些账套走该实例，其余账套仍走 `U8CO_BRIDGE_URL`。不设该变量时行为不变。
+**按账套分流到多个桥（可选）：** 使用 `U8CO_BRIDGE_ROUTES_FILE` 将指定账套路由至其他桥实例，其余账套仍走 `U8CO_BRIDGE_URL`：
 
 ```bash
 mkdir -p secrets config
@@ -209,81 +166,177 @@ cat > config/u8co-bridge-routes.json <<'EOF'
 EOF
 ```
 
-然后在 compose 中挂载分流文件和该密钥（`compose.example.yml` 中有注释掉的样例），`.env` 的 `U8CO_ACCOUNTS` 加上 `802`。
+在 Compose 中挂载分流文件与密钥（见 `compose.example.yml` 注释），并在 `.env` 的 `U8CO_ACCOUNTS` 加入 `802`。路由账套须同时在 `U8CO_ACCOUNTS`、令牌账套声明（如有）与对应桥的 `allowedAccounts` 中；格式与校验见[配置参考](configuration.md)「按账套分流的桥」。启动后通过 `/v1/co/health` 检查 `routes` 各桥状态。
 
-每个分流桥使用各自的连接密钥（与该桥实例的 `secret.hex` 一致）；路由中的账套还须在 `U8CO_ACCOUNTS`、令牌的账套声明（如有）和该桥的 `allowedAccounts` 中。文件格式和校验规则见 [配置参考](configuration.md)「按账套分流的桥」。
+**停机与超时：** 停机时等待在途请求完成（uvicorn `--timeout-graceful-shutdown 100`、Compose `stop_grace_period: 100s`），足以覆盖普通请求（桥等待 75 秒）。强行终止可能导致在途写请求结果未知。长时操作（`ia/post`、`ia/period_end`、`module=ia` 的 `openings/post`，以及 `module=ia` 或 `through=true` 的 `periods/close`）桥端等待 `iaCommandSeconds + 60` 秒（缺省 960 秒），API 端等待 `U8CO_BRIDGE_LONG_TIMEOUT`（缺省 1000 秒）；如需停机等待此类请求，须将 `U8CO_SHUTDOWN_GRACE`（缺省 100 秒）与 `stop_grace_period` 均调至不小于 `U8CO_BRIDGE_LONG_TIMEOUT`，反向代理读超时亦须大于该值。
 
-启动后用 `/v1/co/health` 查看 `routes` 中每个分流桥的 `ok`。
+**启动检查：** 环境变量格式错误、密钥/信任/分流文件无效或 `U8CO_READONLY_ACCOUNTS` 不在 `U8CO_ACCOUNTS` 中时进程启动失败。桥地址或密钥文件缺失、无效、权限过宽，或超时/并发/限流非整数时进程照常启动，但 `/healthz` 返回 `"configured": false`、`/v1/co/*` 返回 503 `unavailable`，日志列出异常变量名。
 
-**停止：** 进程停止时会等待正在执行的请求：uvicorn 使用 `--timeout-graceful-shutdown 100`，compose 的 `stop_grace_period` 也是 100 秒；桥对普通请求最多等 75 秒，足够一次请求完成。
+### 使用连接文件 {#connect-file}
 
-强行终止进程时，已送出的写请求结果未知，调用方看到连接断开。
+两台计算机安装时无法直接通信，或需预先准备安装资料时，使用连接文件（`*.u8co-connect`，含桥地址、连接密钥与账套名单）代替配对码：
 
-长时操作例外（`ia/post`、`ia/period_end`、`module` 为 `ia` 的 `openings/post`，以及 `module` 为 `ia` 或 `through` 为 `true` 的 `periods/close`）：桥对它们等待 `iaCommandSeconds` + 60 秒（缺省 960 秒），API 读桥使用 `U8CO_BRIDGE_LONG_TIMEOUT`（缺省 1000 秒）。
+1. 在 U8 应用服务器上通过管理工具「账套与访问」单击「导出连接文件」，或以管理员身份运行：
 
-如需停机等待此类请求完成，须将 `U8CO_SHUTDOWN_GRACE`（缺省 100 秒）和 compose 的 `stop_grace_period` 一并调至不小于 `U8CO_BRIDGE_LONG_TIMEOUT`；否则停服务前须确认无此类请求在执行。
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy Bypass `
+     -File "$env:ProgramFiles\U8-ERP-CO-API\api\windows\export-connection.ps1" `
+     -ClientAddress 192.0.2.20 -AskPassword -OutFile site.u8co-connect
+   ```
 
-API 前面有反向代理或负载均衡时，这几条路径的读超时也要大于 `U8CO_BRIDGE_LONG_TIMEOUT`。
+   `-ClientAddress` 为目标计算机 IP，同时加入允许访问名单；`-AskPassword` 设置文件口令。
+2. 经安全渠道将文件和 `install.sh` 复制到目标计算机，口令另行传递。
+3. 在 Linux 主机上安装，按提示输入口令：
 
-**启动检查：**
+   ```bash
+   sudo sh install.sh --connect site.u8co-connect
+   ```
 
-- 进程启动失败：环境变量格式错误、密钥文件、信任文件或分流文件有问题、`U8CO_READONLY_ACCOUNTS` 不在 `U8CO_ACCOUNTS` 中。
-- 进程照常启动，但 `/healthz` 返回 `"configured": false`、`/v1/co/*` 返回 503 `unavailable`：桥地址或密钥文件缺失、不合法、权限过宽，或超时、并发、限流变量不是整数。启动日志列出有问题的变量名。
+4. 删除双方的连接文件。
 
-规则见 [配置参考](configuration.md)「API 服务」。
+### 使用 systemd {#systemd}
 
-#### Windows 服务方式 {#api-windows}
+需要 [uv](https://docs.astral.sh/uv/) 和本仓库的 `api/` 目录（下例位于 `/opt/u8co/api`）：
 
-API 服务也可以作为 Windows 服务运行，不需要 Docker，也不需要另装 Python。需要 64 位 Windows Server 2012 R2 及以上（或 Windows 8.1 及以上）和 Windows PowerShell 5.1（2012 R2、8.1 须先装 WMF 5.1）。
+```bash
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin u8co
+cd /opt/u8co/api
+sudo UV_PYTHON_INSTALL_DIR=/opt/u8co/python uv sync --frozen --no-dev --no-editable
+sudo .venv/bin/u8co-api setup --dir /etc/u8co --owner u8co --connect ~/site.u8co-connect
+```
 
-1. 生成离线包（联网的 Windows 10 1803 / Server 2019 以上计算机，需要 `uv` 和 Windows SDK）。将 `co/` 和 `api/windows/`（含 `out\payload`）按原相对位置复制到目标计算机，安装时不联网。发布页的 `u8co-api-windows` 压缩包已按此布局打包，解压后直接执行下一步：
+`/etc/systemd/system/u8co-api.service`：
+
+```ini
+[Unit]
+Description=U8 CO API
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=u8co
+EnvironmentFile=/etc/u8co/.env
+ExecStart=/opt/u8co/api/.venv/bin/u8co-api
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=110
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/etc/u8co/keys /etc/u8co/data
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now u8co-api
+sudo -u u8co /opt/u8co/api/.venv/bin/u8co-api keys list --file /etc/u8co/keys/u8co-keys.json
+sudo -u u8co /opt/u8co/api/.venv/bin/u8co-api setup --dir /etc/u8co --check
+```
+
+服务进程不可写 `config/`。修改写入策略须以服务账户在服务外执行，放宽项须附 `--confirm`：
+
+```bash
+sudo -u u8co /opt/u8co/api/.venv/bin/u8co-api policy set --file /etc/u8co/config/write-policy.json < new.json
+```
+
+### 使用 Compose 样例 {#compose}
+
+不使用 `setup`、自行维护 Compose 文件时，从 `api/compose.example.yml` 和 `api/.env.example` 开始：
+
+```bash
+cd api
+cp compose.example.yml compose.yml
+cp .env.example .env                       # 按实际环境修改
+mkdir -p secrets keys
+printf '%s' '<64 位小写十六进制>' > secrets/bridge.secret
+sudo chown 10001 secrets/bridge.secret && sudo chmod 0400 secrets/bridge.secret
+sudo chown 10001 keys && sudo chmod 0700 keys
+docker compose run --rm u8co-api u8co-api keys create --name key-a --accounts 801 --read
+docker compose up -d
+```
+
+- 样例缺省拉取已发布镜像（`.env` 中以 `U8CO_IMAGE_OWNER` 指定所有者）；源码构建改为 `build: .` 并执行 `docker compose up -d --build`。
+- 容器以 uid 10001 运行，普通密钥文件权限须不宽于 `0600`（否则按未配置处理，`/v1/co/*` 返回 503）；挂载于 `/run/secrets/` 的 Docker/Kubernetes Secret 不检查权限。
+- 样例缺省仅绑定本机、根文件系统只读、移除全部 capability，并内置健康检查（`python -m u8co_api.healthcheck`）。
+- 构建需代理时使用 Docker 代理设置或临时 `--build-arg HTTP_PROXY=…`，切勿写入 Dockerfile、镜像、Compose 文件、`.env` 或仓库。
+
+### Windows 服务方式 {#api-windows}
+
+API 服务可作为 Windows 服务运行，无需 Docker 或另装 Python。需要 64 位 Windows Server 2012 R2 / Windows 8.1 及以上、Windows PowerShell 5.1（2012 R2 与 8.1 须先装 WMF 5.1）。
+
+1. 在联网的 Windows 10 1803 / Server 2019 及以上计算机（需 `uv` 和 Windows SDK）生成离线包，将 `co/` 和 `api/windows/`（含 `out\payload`）按原结构复制到目标计算机；使用发布页 `u8co-api-windows` 压缩包时解压后直接进入第 2 步：
 
    ```powershell
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\api\windows\build-payload.ps1
    ```
 
-2. 以管理员安装。桥在本机时，桥地址、共享密钥和账套名单取自桥的运行目录；桥的 `allowedClients` 要包含 `127.0.0.1`：
+2. 以管理员身份安装。桥位于本机时自动读取桥地址、连接密钥与账套名单（桥的 `allowedClients` 须含 `127.0.0.1`）：
 
    ```powershell
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\api\windows\install-api.ps1 -KeyName app-a -KeyAccounts 801
    ```
 
-   桥位于其他计算机时指定地址和密钥文件：
+   桥位于其他计算机时指定地址与密钥文件：
 
    ```powershell
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\api\windows\install-api.ps1 `
      -BridgeUrl http://192.0.2.10:18089/u8co -BridgeSecretFile D:\transfer\secret.hex -AllowedAccounts 801
    ```
 
-缺省只监听 `127.0.0.1:18090`。供其他计算机调用时要给 HTTPS 证书、`-ListenAddress 0.0.0.0` 和 `-AllowedClients`。参数、目录和其他脚本见 [配置参考](configuration.md)「Windows 服务方式」。
+缺省仅监听 `127.0.0.1:18090`。对外服务须指定 HTTPS 证书、`-ListenAddress 0.0.0.0` 和 `-AllowedClients`。参数、目录与其他脚本见[配置参考](configuration.md)「Windows 服务方式」。
+
+### 事件推送服务（Windows） {#events-windows}
+
+使用程序目录 `api\windows` 中的脚本在 Windows 上安装和维护事件推送服务（与 API 服务共用离线包），须以管理员身份在 64 位 PowerShell 中运行；附加 `-Json` 时最后一行输出 JSON。服务布局与状态地址见 [Windows 安装与运维](windows.md#layout)，事件格式与配置见[单据事件](events.md)。
+
+安装前准备 UTF-8 编码的 JSON 设置文件，安装后删除：
+
+```json
+{
+  "push_url": "https://receiver.example.com/u8co-events",
+  "accounts": [
+    {"acc": "801", "operator": "op001", "password": "<口令>"}
+  ]
+}
+```
+
+操作员使用仅具查询权限的 U8 账号；每个账套还可指定 `year`、`sources`、`types`、`archives`（见[单据事件的配置](events.md#5-配置)）。已有签名密钥时填写 `push_secret`，留空则自动生成并保存至 `config\push.secret`（完成时仅显示一次，不写入日志）。
+
+```powershell
+.\install-events.ps1 -SettingsFile C:\Temp\events.json                          # U8 连接服务在本机
+.\install-events.ps1 -SettingsFile C:\Temp\events.json -BridgeUrl http://192.0.2.10:18089/u8co -BridgeSecretFile C:\Temp\secret.hex
+```
+
+| 脚本 | 作用 |
+| --- | --- |
+| `install-events.ps1` | 安装或更新。已有 `config.json` 时沿用全部设置，忽略 `-HealthPort` 等设置参数（`-HealthPort` 仅首次安装生效）；`-ValidateOnly` 仅核对 |
+| `set-events.ps1` | 修改设置并重启服务：`-PushUrl`、`-SettingsFile`（已有账套更新，新增账套追加）、`-NewPushSecret`（更换签名密钥）、`-RemoveAccounts 802`（停止推送该账套，未送达事件保留于状态库）、`-HealthPort`（修改状态端口） |
+| `uninstall-events.ps1` | 删除服务与程序，保留设置、状态库（`data\state.sqlite3`）和日志 |
+
+- U8 连接服务位于本机且未允许 `127.0.0.1` 时安装中止；附加 `-AllowLocalClient` 确认后自动加入允许名单并重启 U8 连接服务。位于其他计算机时，须先将本机 IP 加入其允许名单。
+- 推送地址含令牌时须写入文件的 `push_url`，切勿通过 `-PushUrl` 命令行参数传递。从标准输入读取设置文件时写作 `-SettingsFile:-`（无空格）。
+- 账套订阅了会计科目或汇率档案时，`set-events.ps1` 不接受新的 `year`，须先执行[换年度重置](events.md#6-运维)。
+- 更新或修改设置失败时自动恢复原程序与设置。安装、更新、还原和卸载均不改动状态库；删除状态库后未送达事件及停机期间变更不再补发（[状态库丢失](events.md#状态库丢失)）。
+- 改用 Redis 等其他配置时直接编辑 `config\config.json` 并重启服务；脚本仅维护其负责的配置项。
 
 ## 升级与卸载 {#upgrade}
 
 ### 升级桥
 
-1. 在服务器上取得新版本，执行 `build.ps1`、`--selftest`。U8 升级或打补丁后，先执行一次 `--check-signatures`。
-2. 备份 `<root>\bin\u8co-bridge.exe` 和 `u8co-bridge.exe.config`（例如复制为同目录的 `.prev`）。
-3. 重新执行 `install.ps1`（`-Root` 和 `-ServiceName` 与原安装相同）。它会停止服务、替换程序、检查配置、启动并做健康检查，同时改写服务的 binPath。`config.json`、`secret.hex`、`sql.json` 和日志保持不变。
-4. 查看 [变更日志](../CHANGELOG.md) 中有无新的配置键或行为变化，并核对下表。
+1. 取得新版本并执行 `build.ps1` 与 `--selftest`；U8 升级或打补丁后先执行 `--check-signatures`。
+2. 备份 `<root>\bin\u8co-bridge.exe` 与 `u8co-bridge.exe.config`（如复制为 `.prev`）。
+3. 以相同的 `-Root` 和 `-ServiceName` 重新运行 `install.ps1`。脚本停止服务、替换程序、核对配置、启动并执行健康检查，`config.json`、`secret.hex`、`sql.json` 与日志保持不变。
+4. 查看[变更日志](../CHANGELOG.md)核对新增配置键。已有安装中缺失 `writePermission` 等效于 `off`，新安装缺省为 `enforce`；建议先设为 `log`，按[配置参考](configuration.md#write-permission)补齐权限后再改为 `enforce`。
+5. 核对非 `U8Co` 分组的旧防火墙入站规则（`Get-NetFirewallRule -Direction Inbound | Where-Object { $_.Group -ne 'U8Co' }`），确认无用后使用 `Remove-NetFirewallRule -Name '<规则名>'` 清理。
 
-   | 配置键 | 已有的安装 | 新安装 | 启用步骤 |
-   | --- | --- | --- | --- |
-   | `writePermission` | 没有这个键，等于 `off`，不检查 | `enforce` | 先设 `log`，用[配置参考](configuration.md#write-permission)中的命令列出审计日志里的 `perm_missing`，补齐授权后改为 `enforce` |
-5. 核对防火墙入站规则：脚本只管理规则名等于服务名、分组为 `U8Co` 的规则；名称不同的其他规则不会被接管或删除，仍按原端口和远程地址放行。
-
-   用 `Get-NetFirewallRule -Direction Inbound | Where-Object { $_.Group -ne 'U8Co' }` 查找，确认后 `Remove-NetFirewallRule -Name '<规则名>'`。
-
-健康检查失败时回滚：停止服务，将两份 `.prev` 复制回原位，启动服务。
-
-停止服务最多约 90 秒：桥在 `OnStop` 中等待工作线程 65 秒，仍有 COM 调用未返回时在 `unhandled.log` 记一行并自行结束进程，90 秒兜底同样如此（[架构](architecture.md)「超时和看门狗」）。
-
-服务已显示「已停止」而替换程序时仍提示文件被占用，说明旧进程尚未退出：用 `Get-CimInstance Win32_Process` 找到 `ExecutablePath` 正好是 `<root>\bin\u8co-bridge.exe` 的进程，按进程号结束，确认退出后再替换文件、启动服务。
-
-不要按进程名结束（同一台机器上可能有其他运行目录的桥）。
+健康检查失败时停止服务并还原两份 `.prev` 文件后重启。停机最多等待约 90 秒（`OnStop` 等待工作线程 65 秒，超时记入 `unhandled.log` 后自终止，见[架构](architecture.md)「超时和看门狗」）。若服务已停止而文件仍被占用，用 `Get-CimInstance Win32_Process` 按精确 `ExecutablePath`（`<root>\bin\u8co-bridge.exe`）定位进程号终止，切勿按进程名结束。
 
 ### 升级 API 服务
 
-Docker 将镜像标签更新为新版本；从源码部署时拉取新版本后重新构建镜像或执行 `uv sync --frozen`，再重启服务。Windows 服务方式：使用新离线包重新运行 `install-api.ps1`，健康检查未通过时自动恢复原程序和设置。启动后检查 `/healthz` 的 `configured` 为 `true`，`/v1/co/health` 中各桥为 `ok`。
+Docker 方式更新镜像标签；源码部署拉取新版本后重建镜像或执行 `uv sync --frozen` 并重启。Windows 服务方式使用新离线包重新运行 `install-api.ps1`，健康检查失败时自动恢复原程序与设置。启动后确认 `/healthz` 的 `configured` 为 `true` 且 `/v1/co/health` 各桥均为 `ok`。
 
 ### 卸载桥
 
@@ -291,17 +344,9 @@ Docker 将镜像标签更新为新版本；从源码部署时拉取新版本后�
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1
 ```
 
-`-Root`、`-ServiceName` 须与安装时相同。脚本停止并删除服务、`bin\` 中的程序和配置、urlacl、防火墙规则（只删除分组为 `U8Co` 的同名规则），日志写在 `results\u8co-uninstall-*.log`。
+`-Root` 与 `-ServiceName` 须与安装时一致。脚本执行与安装相同的目录与服务安全检查，停止并删除服务、`bin\` 下程序与配置、urlacl 及 `U8Co` 分组的同名防火墙规则，日志写入 `results\u8co-uninstall-*.log`。`config.json`、`secret.hex`、`sql.json` 与审计日志保留。
 
-`config.json`、`secret.hex`、`sql.json` 和审计日志保留，以免重新安装后调用方的密钥对不上。
-
-安全检查与安装相同：
-
-- 读取 `config.json` 前核对 `<root>` 的上级目录和其中对象的所有者，不满足时停止（按不可信的 `listenPrefix` 删除 urlacl 可能删掉其他程序的保留）；
-- `<root>` 中存在所有者非 SYSTEM 或 Administrators 的对象时中止，错误信息提供核对后将所有者改回 Administrators 的 `icacls` 命令；
-- 同名服务的可执行文件不是 `<root>\bin\u8co-bridge.exe` 时停止，不删除。
-
-确认不再使用、审计日志已经转存之后，可以手工删除整个运行目录。只删除解析后仍是该目录的路径：
+确认不再使用且日志已转存后，可手工删除运行目录（仅删除解析后仍指向原目录的路径）：
 
 ```powershell
 $expected = Join-Path $env:ProgramData 'U8Co\u8co'
@@ -310,4 +355,4 @@ if ($root -ne $expected) { throw '拒绝删除' }
 Remove-Item -LiteralPath $root -Recurse -Force
 ```
 
-卸载不会冲销业务数据。已在 U8 中审核、新增或删除的单据，须在 U8 客户端中处理。
+卸载不冲销 U8 业务数据，已审核、新增或删除的单据须在 U8 客户端中处理。

@@ -19,20 +19,20 @@
 - 写入经 U8 自身的组件完成，由 U8 校验，并核对写入结果。
 - 每次调用以指定的 U8 操作员登录，沿用该操作员的功能权限和数据权限。
 - 支持预演（`dry_run`）、幂等键、只读账套和按单据、操作放行的写入策略。
-- 部署于内网，无需访问外网。
+- 部署于内网，运行时不访问外网。
 
 适合需要与 U8 实时交换数据的 WMS、MES、CRM 和自建系统。CO 接口的原理以及与官方 OpenAPI、EAI、直写 SQL 的比较见 [CO 接口与集成方式](docs/overview.md)。
 
 > **适用范围**：仅在用友 U8+ V18.0 上开发和验证。其他版本的使用方法和反馈见[版本兼容性](docs/compatibility.md)。
 >
-> **本项目会修改 U8 中的业务数据。** 先在测试账套上验证，再按 [配置参考](docs/configuration.md) 逐步开放正式账套。
+> **本项目会修改 U8 中的业务数据。** 须先在测试账套上验证，再按 [配置参考](docs/configuration.md) 逐步开放正式账套。
 
 ## 快速开始
 
 **Windows 安装程序**
 
 1. 从发布页下载 `U8-ERP-CO-API-setup-<版本>.exe`，按 `SHA256SUMS` 核对。
-2. 在 U8 应用服务器上以管理员身份运行，选择 U8 连接服务、API 服务和管理工具，填写测试账套，保存创建的调用方密钥。
+2. 在 U8 应用服务器上以管理员身份运行，选择 U8 连接服务、API 服务和管理工具，填写测试账套并保存调用方密钥。
 3. 按 [快速开始](docs/guide/quickstart.md) 发送第一个请求。
 
 ```bash
@@ -41,9 +41,17 @@ curl -H "Authorization: Bearer <调用方密钥>" http://127.0.0.1:18090/v1/co/h
 
 ![安装程序的环境检查页](docs/images/setup-check.png)
 
-**Docker**：在 U8 应用服务器上安装 U8 连接服务并导出连接文件，再在 Linux 主机上用 `u8co-api setup` 生成部署目录，见 [Linux 部署](docs/linux.md)。
+**Linux（Docker）**
 
-**没有 U8**：安装 [uv](https://docs.astral.sh/uv/) 后运行 `./dev.sh run`（Windows 为 `dev.ps1`），启动 API 和模拟桥，见 [开发](docs/development.md)。
+U8 连接服务仍安装于 U8 应用服务器，API 服务运行在 Linux 主机上：
+
+1. 在 U8 接口管理工具的「账套与访问」中单击「连接 Linux 主机」，填写 Linux 主机的 IP 地址。
+2. 单击「生成安装命令」，复制命令。
+3. 在 Linux 主机上执行该命令，管理工具显示「连接正常」即完成。
+
+也可以全程使用命令行，见 [Linux 部署](docs/linux.md)。
+
+**无 U8**：安装 [uv](https://docs.astral.sh/uv/) 后执行 `./dev.sh run`（Windows 为 `dev.ps1`），启动 API 服务和模拟桥，见 [开发](docs/development.md)。
 
 ## Windows 客户端
 
@@ -77,7 +85,7 @@ curl -H "Authorization: Bearer <调用方密钥>" http://127.0.0.1:18090/v1/co/h
 | 安装程序、[Windows 客户端](docs/guide/manager.md) | `installer/`、`co/manager` | Windows 安装向导和图形管理界面 |
 | 客户端 | `co/client` | Python SDK 与命令行 |
 | MCP 服务 | `mcp/` | 供 Claude Code、Cursor 等 AI 客户端读写 U8 |
-| 单据事件 | `events/` | 把单据、档案、凭证和现存量的变化写入 Redis Streams 或以 HTTP 推送 |
+| 单据事件 | `events/` | 将单据、票据、应收应付处理、总账凭证、基础档案和现存量的变化写入 Redis Streams 或以 HTTP 推送 |
 
 ## 功能
 
@@ -99,7 +107,7 @@ curl -H "Authorization: Bearer <调用方密钥>" http://127.0.0.1:18090/v1/co/h
 
 | 主题 | 文档 |
 | --- | --- |
-| 部署与运维 | [Windows 客户端](docs/guide/manager.md) · [部署](docs/getting-started.md) · [Windows 安装与运维](docs/windows.md) · [Linux 部署](docs/linux.md) · [用脚本安装](docs/manual-install.md) |
+| 部署与运维 | [Windows 客户端](docs/guide/manager.md) · [部署](docs/getting-started.md) · [Windows 安装与运维](docs/windows.md) · [Linux 部署](docs/linux.md) · [手动安装](docs/manual-install.md) |
 | 配置与安全 | [配置参考](docs/configuration.md) · [调用方认证](docs/authentication.md) · [U8 权限](docs/guide/permissions.md) · [安全](SECURITY.md) |
 | 调用接口 | [快速开始](docs/guide/quickstart.md) · [请求约定](docs/guide/conventions.md) · [写入](docs/guide/writes.md) · [错误码](docs/guide/errors.md) · [业务流程](docs/guide/flows.md) · [接口目录](docs/ref/) |
 | 集成 | [用编码代理对接](docs/guide/agents.md) · [Python 客户端](docs/client.md) · [MCP 服务](docs/mcp.md) · [单据事件](docs/events.md) |
@@ -108,7 +116,7 @@ curl -H "Authorization: Bearer <调用方密钥>" http://127.0.0.1:18090/v1/co/h
 
 ## English
 
-U8-ERP-CO-API exposes Yonyou U8+ business components as an HTTP API (`/v1/co/*`, OpenAPI 3.1) for business systems, integration platforms and AI agents. Writes go through U8's own components and are checked by U8; every call runs with the caller's U8 operator permissions. It ships with a Windows installer and management tool, Docker images, a Python SDK/CLI, an MCP server and an event service (Redis Streams or HTTP push).
+U8-ERP-CO-API exposes Yonyou U8+ business components as an HTTP API (`/v1/co/*`, OpenAPI 3.1) for business systems, integration platforms and AI agents. Writes go through U8's own components and are checked by U8; every call runs with the caller's U8 operator permissions. It ships with a Windows installer and management tool, Docker images, a Python SDK/CLI, an MCP server and an event service (Redis Streams or HTTP push). For Linux, enter the host IP in the management tool to generate a one-line install command.
 
 **It changes business data in U8** — validate on a test account set first. Replicated writes (period close, inventory accounting, openings, etc.) are disabled by default.
 

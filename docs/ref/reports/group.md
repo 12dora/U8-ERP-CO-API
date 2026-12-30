@@ -3,7 +3,7 @@ title: 多账套与公司间
 summary: 同一公司组内多个账套之间的对账、汇总、合并试算和买方生单。
 ---
 
-这组接口面向同组公司之间买卖的多个账套。账套之间的对应关系来自公司间对照，须先配置（见[公司间对照](../../configuration.md)）。
+这组接口面向同组公司之间买卖的多个账套。账套之间的对应关系来自公司间对照，须先配置（见[公司间对照](#ic-map)）。
 
 三条报表（对账、汇总、合并试算）按账套返回金额，要令牌有经营管理权限。买方生单是写接口。
 
@@ -208,6 +208,61 @@ type: purchase_in, arrival
 - 同一个键重发时先查买方桥上 `vouchers/generate` 的幂等记录：已成功的原样重放（响应没有 `plan`）。单据类型、来源或给定的 `po_id` 与第一次不一致 409 `idempotency_mismatch`，第一次结果未知 504 `outcome_unknown`。
 
 **权限**：写令牌；写入策略按买方账套的 `vouchers/generate` 判定（预演也判定），类型为 `type`、操作为 `generate`，见[写入开关](../../guide/writes.md#enable-writes)。
+
+## 公司间对照 {#ic-map}
+
+API 环境变量 `U8CO_IC_MAP_FILE` 指向一份 UTF-8 JSON 文件（上限 256 KiB），说明公司分组、各公司在对方账套中的往来单位编码、存货与科目对照以及合并抵销规则。未配置时返回 404 `ic_not_configured`；文件无效时 API 服务启动失败；修改后须重启 API。
+
+文件含站点的往来单位编码与科目，应置于仓库之外，切勿提交。示例（账套与编码均为占位）：
+
+```json
+{
+  "groups": [
+    {
+      "id": "grp1",
+      "accounts": ["801", "802", "803"],
+      "names": { "801": "甲公司", "802": "乙公司", "803": "丙公司" },
+      "as_customer": { "801": { "802": "C900001", "803": "C900002" }, "802": { "801": "C900003" } },
+      "as_vendor": { "802": { "801": "S900001" }, "803": { "801": "S900002" } },
+      "inventory": [
+        { "id": "inv1", "codes": { "801": "A901", "802": "A901" } },
+        { "id": "inv2", "codes": { "801": "INV0021", "803": "INV0031" }, "match": "qty_date" }
+      ],
+      "gl": [
+        { "logical": "ic_ar", "codes": { "801": "112201" } },
+        { "logical": "ic_ap", "codes": { "802": "220201" } }
+      ],
+      "elim": [
+        { "rule": "ar_ap", "pairs": [ { "ar": ["801", "ic_ar", "C900001"], "ap": ["802", "ic_ap", "S900001"] } ] },
+        { "rule": "rev_cogs", "seller": "801", "buyer": "802", "revenue_source": "sales_to_customer", "cost_source": "ia_to_customer" }
+      ]
+    }
+  ]
+}
+```
+
+| 键 | 说明 |
+| --- | --- |
+| `groups` | 顶层唯一键，非空数组。组 `id` 不可重复，一个账套仅可属于一个组。请求中的账套不在同一组时返回 400 `ic_group_mismatch` |
+| `id` | 组名，`[A-Za-z0-9_-]`，1 到 40 个字符 |
+| `accounts` | 本组账套，至少 2 个三位数字，不可重复 |
+| `names` | 可选，`{账套: 公司名}`（1 到 60 个字符），用于 `accounts[].name` 与 `totals[].name`；省略时使用账套号 |
+| `as_customer` / `as_vendor` | 可选，`{所在账套 x: {公司账套 y: 编码}}`：账套 x 中代表公司 y 的客户（供应商）编码。x、y 须同组且不同，同一 x 下编码不可重复 |
+| `inventory` | 可选，`[{id, codes, match}]`。`codes` 为各账套对应编码；`match` 取 `code`（缺省，同存货同数量按日期窗口配对）或 `qty_date`（仅按数量与同一日期）。`id` 不可重复，同一账套同一编码仅可出现一次 |
+| `gl` | 可选，`[{logical, codes}]`：逻辑科目（`[a-z0-9_]`，1 到 40 个字符）在各账套的科目编码（1 到 20 位数字），精确匹配 |
+| `elim` | 可选，合并抵销规则，见下文 |
+
+抵销规则（`elim`）：
+
+- `{"rule": "ar_ap", "pairs": [{ar, ap}]}`：用于 `reports/consolidation` 往来抵销。`ar`、`ap` 各为 `[账套, 逻辑科目, 往来单位编码]`；逻辑科目须在 `gl` 中存在该账套编码，往来单位编码须与 `as_customer` / `as_vendor` 一致。
+- `{"rule": "rev_cogs", seller, buyer, revenue_source, cost_source}`（全部必填）：经营管理利润表合并时抵销 seller 售予 buyer 的收入与成本。同一对 `seller` → `buyer` 仅可配置一条。
+
+| 字段 | 取值 |
+| --- | --- |
+| `revenue_source` | `sales_to_customer`（按 buyer 客户的销售统计）或 `gl_revenue_all`（seller 全部营业收入） |
+| `cost_source` | `ia_to_customer`（按客户的销售成本）或 `gl_cogs_all`（全部营业成本） |
+
+按客户取数时须配置 `as_customer[seller][buyer]`。对照文件不与 `U8CO_ACCOUNTS` 交叉校验，亦不放宽账套授权：请求中任一账套未通过白名单或令牌账套声明时整体返回 403。
 
 <details markdown="1"><summary>U8 实现</summary>
 

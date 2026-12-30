@@ -35,7 +35,7 @@ printf '%s' '<U8 口令>'   > ~/.config/u8co/mcp-u8-password
 chmod 600 ~/.config/u8co/mcp-client-secret ~/.config/u8co/mcp-u8-password
 ```
 
-键的含义、令牌的三种来源（`client_credentials`、`file`、`env`）和权限要求见 [配置参考](configuration.md) 的 MCP 一节。使用 API 服务签发的调用方密钥时，将密钥存为文件，配置 `"token": {"type": "file", "path": "~/.config/u8co/api-token"}`，无需身份提供方。密钥权限由 API 判定：配置了 `mgmt` 段即列出 `u8_mgmt_*` 工具，密钥无经营管理权限时调用返回 403。口令也可置于环境变量 `U8CO_MCP_PASSWORD`（仅用于 `u8` 段的缺省身份）。只读场景在配置中设 `"read_only": true`，写工具即不出现。存货核算记账、期末处理和经过存货核算的月末结账耗时数分钟，按 `long_timeout_s`（缺省 1000 秒）等待，见配置参考。
+键的含义、令牌来源与权限要求见下文[配置文件 `mcp.json`](#config-ref)。使用 API 服务签发的调用方密钥时，将密钥存为文件，配置 `"token": {"type": "file", "path": "~/.config/u8co/api-token"}`，无需身份提供方。密钥权限由 API 判定：配置了 `mgmt` 段即列出 `u8_mgmt_*` 工具，密钥无经营管理权限时调用返回 403。口令也可置于环境变量 `U8CO_MCP_PASSWORD`（仅用于 `u8` 段的缺省身份）。只读场景在配置中设 `"read_only": true`，写工具即不出现。存货核算记账、期末处理和经过存货核算的月末结账耗时数分钟，按 `long_timeout_s`（缺省 1000 秒）等待。
 
 4. 自检：
 
@@ -59,7 +59,7 @@ u8co-mcp --check
 ]
 ```
 
-键见 [配置参考](configuration.md) 的 MCP 一节。
+键见下文[配置文件 `mcp.json`](#config-ref)。
 
 - 选身份：配了两个及以上身份时，`u8_describe`、`u8_read`、`u8_resolve`、`u8_idempotency_get`、`u8_report_uap`、`u8_write` 多一个可选参数 `as`（取值是身份名称，缺省用 `u8` 段的身份）；参数说明里列出每个身份的名称、说明、账套和操作员，代理按任务选用。只有缺省身份时工具定义不变。`u8_mgmt_*` 不用 `as`，仍按 `mgmt.accounts` 各账套的登录执行。
 - 只读：每个身份各有 `read_only`。`u8_write` 的 `as` 只列可写的身份；用只读身份调写路由返回 `read_only`（「身份 audit 只读，不能调用写路由」）。全部身份只读（或顶层 `read_only` 为 `true`）时不提供 `u8_write`。
@@ -126,7 +126,7 @@ u8co-mcp --http --host 0.0.0.0 --port 8095       # 配置里 token 为 {"type": 
 - 审计：令牌 `sub` 是 UUID 时，调 API 另带 `X-U8co-User`（`http.user_header`）。这个头只记审计，不是授权；授权仍看令牌本身的声明。经营管理查询和通用读取的审计由身份绑定服务和 API 记录（调用者、账套、路由、结果），本服务的日志不写令牌和请求体。
 - 托管方式按令牌的 `sub` 找到用户，只支持 OIDC 令牌，不支持调用方密钥。
 - 平台一侧：每个用户各自授权（按用户的 OAuth 连接），令牌由身份提供方按该用户的权限签发；不要用一个共享令牌加用户头冒充多人。
-- 部署：`mcp/Dockerfile`（只用标准库，构建不联网）、`mcp/compose.example.yml`、`mcp/mcp.http.example.json`。对外放在 TLS 反向代理后面；只给服务端调用时 `http.allowed_origins` 留空，带 `Origin` 头的请求一律拒绝。键的说明见 [配置参考](configuration.md) 的「HTTP 方式」。
+- 部署：`mcp/Dockerfile`（只用标准库，构建不联网）、`mcp/compose.example.yml`、`mcp/mcp.http.example.json`。对外放在 TLS 反向代理后面；只给服务端调用时 `http.allowed_origins` 留空，带 `Origin` 头的请求一律拒绝。键的说明见下文[HTTP 方式配置](#http-config)。
 
 #### 身份绑定服务
 
@@ -248,3 +248,89 @@ python3 -m unittest discover -s mcp/tests -t mcp
 ```
 
 在仓库根目录运行。API 侧另有测试核对 `mcp/u8co_mcp/routes.json` 与 API 的路由表一致（`api/tests`）。
+
+## 8. 配置文件 `mcp.json` {#config-ref}
+
+配置文件缺省路径为 `~/.config/u8co/mcp.json`，可通过环境变量 `U8CO_MCP_CONFIG` 更改，样例见 `mcp/mcp.example.json`。配置文件不存放密钥，仅填写密钥文件路径；切勿提交真实配置。
+
+```json
+{"base_url": "https://u8co.example.com",
+ "token": {"type": "client_credentials", "token_url": "https://auth.example.com/oauth/token",
+           "client_id": "mcp-client", "client_secret_file": "~/.config/u8co/mcp-client-secret", "scope": "openid"},
+ "u8": {"acc": "801", "year": "2026", "operator": "op001", "password_file": "~/.config/u8co/mcp-u8-password"},
+ "read_only": false, "timeout_s": 90, "long_timeout_s": 1000, "ca_file": null}
+```
+
+### 服务与超时
+
+| 键 | 说明 |
+| --- | --- |
+| `base_url` | 必填。API 服务地址，不含 `/v1/co`。须为 `https://`（本机回环 `localhost` / `127.0.0.1` 可用 `http://`），不可含用户名、口令或查询串 |
+| `token` | 必填。Bearer 令牌来源，见下文 |
+| `read_only` | 缺省 `false`。`true` 时不提供 `u8_write` 并拒绝写调用 |
+| `timeout_s` | 调用 API 的超时秒数，1 到 600，缺省 90（须大于桥的 75 秒）。MCP 读 API 的 `reports/uap/run` 时限取 `timeout_s` 与 180 秒中的较大者；API 读桥该路由取 `U8CO_BRIDGE_TIMEOUT` 与 150 秒中的较大者 |
+| `long_timeout_s` | 长时操作（`ia/post`、`ia/period_end`、`openings/post` `module=ia`、`periods/close` `module=ia` 或 `through=true`）超时秒数，不小于 `timeout_s`、不超过 7300；省略时取 1000 与 `timeout_s` 中的较大者。API 的 `U8CO_BRIDGE_LONG_TIMEOUT` 须相应放长 |
+| `ca_file` | 可选，自签证书的 CA 文件（PEM）。TLS 证书校验始终启用 |
+| `timezone` | 可选，缺省登录日期所用时区（写法同 `U8CO_TIMEZONE`），省略时使用本机时区；IANA 时区名须系统或 Python 具备 `tzdata` |
+| `allow_insecure_http` | 缺省 `false`。仅可与 `token.type: incoming` 同时使用，`true` 时允许非回环 `http://` 的 `base_url`（如容器内网），不影响 `token_url` |
+| `http` | 可选，HTTP 方式监听设置，见下文[HTTP 方式配置](#http-config) |
+| `person_proxy` | 可选，身份绑定服务。仅 `token.type: incoming` 可配置；配置 `mgmt` 时必填 |
+| `mgmt` | 可选，经营管理查询（`u8_mgmt_*`），见下文 |
+
+### 缺省 U8 身份（`u8`）与其他身份（`identities`）
+
+| 键 | 说明 |
+| --- | --- |
+| `u8.acc`、`u8.operator` | 必填（`token.type: incoming` 时可省略整个 `u8` 段）。三位账套号与 U8 操作员编码 |
+| `u8.year` | 可选，四位账套年度；省略时由 API 按登录日期确定 |
+| `u8.password_file` | U8 操作员口令文件。亦可由环境变量 `U8CO_MCP_PASSWORD` 提供（优先，仅用于 `u8` 段） |
+| `u8.name`、`u8.label` | 可选。名称缺省 `default`；说明不超过 32 个字符，不含控制字符 |
+| `u8.read_only` | 可选，缺省 `false`。`true` 时禁止该身份调用写路由 |
+
+`identities`（可选，1 到 15 项，与 `u8` 合计最多 16 个，不可与 `token.type: incoming` 共用）：每项含 `name`（必填，`^[a-z][a-z0-9_-]{0,31}$`，全局唯一）、`acc`、`operator`、`password_file`（必填）及可选的 `label`、`year`、`read_only`（缺省 `false`）。存在未知键、名称重复或（账套、操作员、年度）完全相同时启动失败。
+
+### 令牌来源（`token`）
+
+| `token.type` | 键 | 行为 |
+| --- | --- | --- |
+| `client_credentials` | `token_url`、`client_id`、`client_secret_file`（必填），`scope`（可选） | 以 client credentials 换取令牌，缓存至过期前 60 秒；API 返回 401 时丢弃缓存重试一次。`token_url` 地址规则同 `base_url` |
+| `file` | `path` | 每次调用重读文件（调用方密钥或外部刷新的 OIDC 令牌） |
+| `env` | `name` | 每次调用读取该环境变量 |
+| `incoming` | 无 | 仅用于 HTTP 方式：将请求的 `Authorization: Bearer` 原样转给 API 或身份绑定服务，不缓存、不刷新 |
+
+### 经营管理（`mgmt`）
+
+| 键 | 缺省 | 说明 |
+| --- | --- | --- |
+| `accounts` | 必填 | 1 到 32 项，各账套只读登录 `{acc, operator, password_file}`（`incoming` 方式仅写 `{acc}`），账套不可重复 |
+| `claim` | `u8co_mgmt` | 令牌经营管理权限声明名，须与 API 信任项 `mgmt_claim` 一致（API 侧无缺省值） |
+| `scope` | 无 | 经营管理权限 scope 值，须与 API 信任项 `mgmt_scope` 一致，字母或下划线开头，仅含字母、数字与 `_.:/-` |
+| `accounts_claim` | `u8co_accs` | 令牌可用账套声明名，须与 API 信任项一致；无此声明时写 `""` |
+| `enabled` | `true` | 是否启用经营管理工具 |
+
+- JWT 令牌：未传 `accounts` 时取配置账套与 `accounts_claim` 交集（无交集时返回 `bad_arguments`）。`enabled` 为 `true` 且 `claim` 为 `true` 或 `scope`/`scp` 含配置值时列出工具（仅解码载荷，不验签，授权以 API 为准）。
+- 调用方密钥（`u8co_`）：`enabled` 为 `true` 且未配 `person_proxy` 时列出工具，`claim`、`scope`、`accounts_claim` 不生效；未传 `accounts` 时取 `mgmt.accounts` 全部账套。配置 `person_proxy` 时不列出（身份绑定服务依赖令牌 `sub`）。
+- `incoming` 方式：禁止 `u8.password_file` 与 `U8CO_MCP_PASSWORD`；`person_proxy` 须位于顶层。
+
+**密钥文件权限：** 客户端密钥、令牌文件与 U8 口令文件须为普通文件，权限不对属组和其他用户开放（`0600`），去首尾空白后非空；路径中的 `~` 自动展开。工具 `body` 禁止含 `acc`、`operator`、`password`、`password_enc`，`year`、`date` 可覆盖。
+
+### HTTP 方式配置 {#http-config}
+
+`u8co-mcp --http`（或 `http.enabled: true`）须同时满足 `token.type: incoming` 与 `read_only: true`，否则以退出码 2 拒绝启动。样例见 `mcp/mcp.http.example.json`。
+
+| `http` 的键 | 缺省 | 说明 |
+| --- | --- | --- |
+| `enabled` | `false` | `true` 时无需 `--http` 即以 HTTP 方式运行 |
+| `host`、`port` | `127.0.0.1`、`8095` | 监听地址与端口，命令行 `--host` / `--port` 覆盖 |
+| `path` | `/mcp` | 路径 |
+| `user_header` | `X-U8co-User` | 与 API 的 `U8CO_USER_HEADER` 一致 |
+| `allowed_origins` | 空 | 为空时带 `Origin` 头的请求一律 403；浏览器直连时列出允许的来源 |
+
+| `person_proxy` 的键 | 说明 |
+| --- | --- |
+| `url` | 必填。身份绑定服务地址，规则同 `base_url`（受 `allow_insecure_http` 控制） |
+| `token_file` | 必填。服务令牌文件（权限要求同密钥文件），每次调用重读，可在线轮换 |
+| `timeout_s` | 可选，1 到 600 秒，缺省同顶层 `timeout_s` |
+| `accounts` | 可选，通用读取工具可查账套（1 到 32 个三位账套号）；省略时不提供通用读取工具 |
+
+在 API 信任配置中应为托管用户令牌单独配置信任项（`mgmt_claim`、`accounts_claim`），切勿给机器客户端授予 `mgmt_claim`。

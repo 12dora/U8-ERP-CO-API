@@ -346,14 +346,20 @@ GET meta/settings_fingerprint
 
 统计窗口内手工单据的参照视图与目标表各列关系计数（`SAME` / `DIFF` / `TARGET_NULL` / `SOURCE_NULL` / `BOTH_NULL`，`null`、`0`、`''` 视为相同），按下表分类，生成单据画像 JSON。
 
-| 分类 | 条件（非双空样本） | 桥是否复制该列 |
-| --- | --- | --- |
-| `copy` | 样本 ≥ 30 且 `SAME ≥ 99%` | 复制 |
-| `own` | 样本 ≥ 30 且 `SAME ≤ 1%` | 不复制 |
-| `mixed` | 其余 | 复制 |
-| `unknown` | 样本 < 30 | 复制 |
+| 分类 | 条件（非双空样本） | 含义 | 桥是否复制该列 |
+| --- | --- | --- | --- |
+| `copy` | 样本 ≥ 30 且 `SAME ≥ 99%` | 手工照搬 | 复制 |
+| `own` | 样本 ≥ 30 且 `SAME ≤ 1%` | 手工几乎不照搬 | 不复制 |
+| `mixed` | 样本 ≥ 30 的其余列 | 照搬与不照搬均有 | 复制（不告警） |
+| `unknown` | 样本 < 30 | 样本不足 | 复制 |
 
-受保护的列总是复制，见 [配置参考](../../configuration.md) 的 `parityProfile`。
+启用后参照生单（发货单 ← 订单、蓝字销售发票 ← 发货单）仅跳过 `own` 列。以下受保护的列永不跳过：
+
+- 一致性规则 P01–P07 读写的列。
+- 立账字段、本单位开户银行、销售出库关联及含税标志处理读写的列。
+- 表头的键与标识列。
+- 按数量折算金额及表体校验依赖的数量、金额列。
+- 自定义项族（`cdefine*`、`cbdefine*`、`chdefine*`）。
 
 `skipped` 列出画像生效后桥不再复制的列（已排除受保护的列），供确认画像的人核对。
 
@@ -380,3 +386,12 @@ POST meta/parity_profile
 - `exclude_ids` 可选，排除外部系统已生单的目标单据主键（最多 5000 个）。
 - 客户端离线与构建命令：`parity-profile build --acc 801 --operator op001 --route invoice_from_dispatch --from 2026-01-01 --to 2026-06-30 [--exclude-file ids.txt] > invoice_from_dispatch.json`、`parity-profile diff old.json new.json`（纯离线对比，输出分类变更和「生效后停止照搬的列」及其与旧画像的差别）。
 - 桥运行时按 `config.json` 的 `parityProfile` 加载 `<route>.json`（见[配置](../../configuration.md)）。
+
+写入提交之后与 `vouchers/parity` 核对画像，输出以下告警（分别位于写响应 `parity_warnings` 和 `vouchers/parity` 的 `items[].warnings`）。画像告警不阻断写入，不影响一致性规则（P0x）结果；预演不执行画像检查。
+
+| 告警 | 含义 |
+| --- | --- |
+| `profile_copy` | `copy` 列与来源不同 |
+| `profile_own` | 非保护的 `own` 列与来源相同 |
+| `profile_new_column` | 视图中存在画像未包含的新列 |
+| `profile_error` | 画像检查本身出错（此时仅输出本项） |

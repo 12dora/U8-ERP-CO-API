@@ -463,6 +463,41 @@ POST transactions
   - 桥的 SQL 登录需要 `VIEW SERVER STATE`（读事务标识和会话视图）和 `ALTER ANY CONNECTION`（看门狗中止会话）。
   - 看门狗无法启动或缺权限时停用，审计事件 `compose_self_block_unavailable`，组合照常执行。
 
+## 预演检查清单 {#rehearsal-checklist}
+
+在与目标环境同版本 U8、相同账套选项的测试账套上，按拟定配置完整预演。多账套并行写入时，在同等数量的测试账套上预演。
+
+- [ ] 使用独立桥实例：`allowedAccounts` 仅含预演测试账套，`enableReplicatedWrites` 为 `false`，`testAccounts` 为空（第二级写入须返回 403）。
+- [ ] `writePolicyFile` 指向策略草案：`unlisted: "deny"`；各账套 `allow` 仅列实际需要的写入（未确认账套写 `"allow": []`）。
+- [ ] 策略草案的 `windows`、`denyDates`、`defaults`、`quotas`、`maxAmount` 按拟定值配置。
+- [ ] API 的 `U8CO_WRITE_POLICY_FILE` 指向同一份策略，`U8CO_TIMEZONE` 与桥一致；`U8CO_ACCOUNTS` 仅含预演测试账套。
+- [ ] `loginReuse`、`serializeWrites`、`license.maxConcurrentLogins`、`holdWritesWhen` 按拟定值配置；`--check-config` 无警告。
+- [ ] 调用方业务流程以预演（`dry_run`）执行一遍，确认所需写入放行、未列出写入返回 403、第二级写入返回 403 `feature_disabled`。
+- [ ] 冻结演练：配置 `freeze.accounts`，确认写入返回 503 `write_frozen`、读路由正常、在途写入完成；解冻后恢复。
+- [ ] 无效文件演练：写入含未知键的策略文件，确认 `state` 变为 `invalid`、原策略继续生效、审计记录 `write_policy_invalid`；恢复后 `state` 回到 `ok`。
+- [ ] 限额演练：调低 `writesPerMinute`，确认 429 带 `Retry-After`，等待后使用同一幂等键重发成功。
+- [ ] 审计核对：写入行含 `caller`、`operator`、`acc`、`type`、`op`、`policy`、`outcome`；监控告警触发正常。
+- [ ] 启用 `serializeWrites: "account"` 时，在多个测试账套上并行写入（含审批流终审），确认无阻塞、无孤儿任务残留。
+- [ ] 预演完成后，测试账套策略恢复为测试配置或按需保留。
+
+## 开放检查清单 {#rollout-checklist}
+
+每次仅开放一个账套，稳定后再开放下一个。
+
+- [ ] 预演检查清单全部通过，使用同一份策略草案。
+- [ ] 该账套的 `allow` 已由业务负责人确认；首批仅放行最常用、易核对的写入，不使用 `"*"`。
+- [ ] 调用方使用的 U8 操作员仅具备所需功能、数据与字段权限，不使用账套主管；必要时通过 `operators.allow` 限定操作员。
+- [ ] 待开放账套不在任何桥的 `testAccounts` 中，该桥的 `enableReplicatedWrites` 为 `false`。
+- [ ] 只读账套已列入 `readOnlyAccounts` 与 `U8CO_READONLY_ACCOUNTS`。
+- [ ] 使用只读例外窄开放时，`U8CO_READONLY_EXCEPTIONS` 与桥 `readOnlyExceptions` 内容一致；撤回时移除配置并重启。
+- [ ] 桥：`allowedAccounts` 加入该账套并重启，`writePolicyFile` 已配置且健康检查 `write_policy.state` 为 `ok`。
+- [ ] API：`U8CO_ACCOUNTS`、令牌账套声明、信任项 `accounts`、分流桥配置（如有）加入该账套，策略文件同步。
+- [ ] 先将该账套列入 `freeze.accounts`，确认读路由与健康检查正常，再于约定时间解冻。
+- [ ] 明确冻结负责人与操作步骤（修改策略 `freeze`，无需重启）；月末结账、盘点等时段提前写入 `denyDates` 或 `freeze`。
+- [ ] 监控与告警覆盖桥和 API。
+- [ ] 开放后设置观察窗口，到期冻结写入并逐行核对审计：每条 `outcome_unknown` 均须有结论，排查 `write_not_allowed` 中是否存在漏放行项。
+- [ ] 稳定运行后按需逐步扩大 `allow`，每次扩大前先在测试账套预演。
+
 <details markdown="1"><summary>U8 实现</summary>
 
 - 预演的权威模式表在桥的 `DryRunModes`。

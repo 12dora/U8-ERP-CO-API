@@ -1,29 +1,30 @@
 ---
 title: 快速开始
-summary: 完成第一次调用：准备令牌、健康检查、登录检查、读取单据、名称解析、预演、正式新增和出错处理。
+summary: 完成首次调用：准备令牌、健康检查、登录检查、读取单据、预演和正式新增。
 ---
 
-假设 API 服务已部署好，地址是 `https://u8co.example.com`，测试账套是 `801`，U8 操作员是 `op001`。安装桥和 API 服务见 [部署](../getting-started.md)。
+假设 API 服务已部署完成，地址为 `https://u8co.example.com`，测试账套为 `801`，U8 操作员为 `op001`。部署服务见 [部署方式](../getting-started.md)。
 
-**先在测试账套上试。** 第 1 到 6 步不写入 U8，第 7 步新增一张单据。主键、单号和金额均为示意值。
+**须先在测试账套上验证。** 第 1 至 5 步不写入 U8，第 6 步新增一张销售订单。下文主键、单号与金额均为示意值。
 
 约定：
 
-- 请求为 `POST https://u8co.example.com/v1/co/<路由>`，带 `Authorization: Bearer <令牌>` 和 `Content-Type: application/json`。
-- 请求体都带 `acc`、`operator`、`password`，`year`、`date` 可省，见 [请求约定](conventions.md#common-params)。
-- 口令切勿写在命令行中。下文将请求体保存为文件，使用 `curl -d @文件` 发送。
+- 除 `GET /v1/co/health`、`GET /v1/co/meta` 外，业务接口均为 `POST https://u8co.example.com/v1/co/<路由>`。
+- 业务接口均须携带请求头 `Authorization: Bearer <令牌>`；POST 请求携带 `Content-Type: application/json`。
+- POST 请求体均须包含 `acc`、`operator`、`password`，`year` 与 `date` 可省略（[请求约定](conventions.md#common-params)）。
+- 切勿在命令行直接填写口令。下文将请求体保存为 JSON 文件，以 `curl -d @文件` 发送。
 
 ## 1. 准备令牌
 
-令牌为 API 服务管理员签发的调用方密钥（`u8co_` 开头），或身份提供方签发的 OIDC 访问令牌。令牌须具备读权限（只读调用）或写权限，见 [认证与令牌](auth.md)。
+令牌为管理员签发的调用方密钥（`u8co_` 开头），或身份提供方签发的 OIDC 访问令牌（[认证与令牌](auth.md)）。
 
-将调用方密钥保存为仅当前用户可读的文件：
+将调用方密钥保存为仅当前用户可读的文件后读取：
 
 ```bash
 TOKEN=$(cat ~/.config/u8co/api-token)
 ```
 
-使用 OIDC 时，向身份提供方用 client credentials 换一个访问令牌：
+使用 OIDC 时，通过 client credentials 向身份提供方换取访问令牌：
 
 ```bash
 TOKEN=$(curl -s -d grant_type=client_credentials -u "$CLIENT_ID:$CLIENT_SECRET" \
@@ -32,21 +33,24 @@ TOKEN=$(curl -s -d grant_type=client_credentials -u "$CLIENT_ID:$CLIENT_SECRET" 
 
 ## 2. 健康检查
 
-确认 API 服务能连上桥。
+无令牌存活检查：`GET https://u8co.example.com/healthz`。
+
+确认 API 服务可以连接 U8 连接服务（桥）：
 
 ```bash
 curl -s -H "Authorization: Bearer $TOKEN" https://u8co.example.com/v1/co/health
 ```
 
 ```json
-{"ok": true, "version": "1", "license": "ok", "replicated_writes": false}
+{"ok": true, "version": "1", "bridge": "ok", "license": "ok", "replicated_writes": false}
 ```
 
-返回 503 `unavailable` 说明桥未配置、无法连接，或双方密钥不一致。字段说明见 [健康检查](../ref/system/health.md)。
+- 返回 HTTP 503 `unavailable` 表示 U8 连接服务未配置或无法连接；返回 503 `unhealthy` 表示 U8 连接服务自身异常。
+- 连接密钥、来源地址或时钟不符时，返回 HTTP 200 且 `bridge` 为 `refused`。字段说明见 [健康检查](../ref/system/health.md)。
 
 ## 3. 登录检查
 
-确认操作员能登录 U8。`login-check.json`：
+确认操作员可以登录 U8。创建 `login-check.json`：
 
 ```json
 {"acc": "801", "operator": "op001", "password": "…"}
@@ -61,11 +65,11 @@ curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 {"ok": true, "operator": "op001", "operator_name": "示例操作员"}
 ```
 
-失败时查阅 [错误码](errors.md)：422 `login_failed` 表示账套、年度、操作员或口令无效，403 `account_not_allowed` 表示账套不在白名单。
+422 `login_failed` 表示账套、年度、操作员或口令无效；403 `account_not_allowed` 表示账套未开放（[错误码](errors.md)）。
 
-## 4. 读一张单据
+## 4. 读取单据
 
-按类型和主键读。用 `fields` 只取需要的列，`compact=true` 去掉空值，见 [响应裁剪](conventions.md#fields-compact)。`load.json`：
+按单据类型与主键读取。使用 `fields` 限定返回列，`compact=true` 省略空值（[响应裁剪](conventions.md#fields-compact)）。创建 `load.json`：
 
 ```json
 {"acc": "801", "operator": "op001", "password": "…", "type": "sale_order", "id": 1000123}
@@ -83,59 +87,11 @@ curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d
  "state": {"verified": false, "verifier": "", "verified_at": ""}}
 ```
 
-`vouchers/load` 的键是 U8 的列名，值是 U8 存储的字符串。单据通用规则见 [单据通用规则](vouchers.md)，各单据的字段见接口目录。
+需要按名称查找客户、存货编码时，调用 `POST /v1/co/archives/resolve`（[名称解析](../ref/archives/overview.md#resolve)）。需要查询可写字段与模板必填项时，使用 `GET /v1/co/meta`（无需登录）或 `POST /v1/co/meta/fields`（须提供登录参数，见 [字段标签](../ref/system/meta.md#fields)）。
 
-## 5. 查编码和字段
+## 5. 预演新增
 
-为客户「甲公司」新增一张销售订单，存货为「示例存货」（规格 X1）。从这一步起，请求体省略 `acc`、`operator`、`password`。
-
-`archives/resolve`（读权限）将名称转换为编码：
-
-```json
-{"acc": "801", "operator": "op001", "password": "…", "date": "2026-01-15",
- "items": [{"archive": "customer", "q": "甲公司"},
-           {"archive": "inventory", "q": "示例存货X1"},
-           {"archive": "department", "q": "示例车间"}]}
-```
-
-```json
-{"ok": true, "results": [
-  {"archive": "customer", "q": "甲公司", "status": "exact",
-   "match": {"code": "C900001", "name": "甲公司", "match": "abbr"},
-   "candidates": [{"code": "C900001", "name": "甲公司", "match": "abbr", "abbr": "甲公司"}], "more": false},
-  {"archive": "inventory", "q": "示例存货X1", "status": "partial",
-   "match": {"code": "A01", "name": "示例存货", "match": "contains"},
-   "candidates": [{"code": "A01", "name": "示例存货", "match": "contains", "spec": "X1", "unit": "01"}], "more": false},
-  {"archive": "department", "q": "示例车间", "status": "exact",
-   "match": {"code": "D901", "name": "示例车间", "match": "name"},
-   "candidates": [{"code": "D901", "name": "示例车间", "match": "name"}], "more": false}
-]}
-```
-
-- `exact` 可直接使用。
-- `partial`（本例为名称「示例存货」+ 规格「X1」的包含匹配）须先由用户确认。
-- `ambiguous` 时将 `candidates` 交由用户选择，切勿自行决定；`more: true` 表示候选未列全。
-
-`GET /v1/co/meta` 返回每种单据可写的字段、行数上限、字段与档案的对照（`field_refs`）及各操作的预演模式。需展示中文名、必填项和枚举值时，调用 `meta/fields`（按当前账套的单据模板）：
-
-```json
-{"type": "sale_order", "op": "create"}
-```
-
-```json
-{"ok": true, "type": "sale_order", "op": "create", "vt_id": 95, "card": "17", "vt_source": "card_default",
- "head": [{"name": "ccuscode", "label": "客户编码", "type": "string", "required": false, "max_length": 20},
-          {"name": "cbustype", "label": "业务类型", "type": "enum", "required": true,
-           "enum": [{"code": "普通销售", "name": "普通销售"}]}],
- "lines": [{"name": "iquantity", "label": "数量", "type": "decimal", "required": true}],
- "fields_revision": "…"}
-```
-
-模板要求必输的字段 `required` 为 `true`，写入时必须带上。需要避免重复下单时，先用 `vouchers/search` 按客户、存货和日期查询当天是否已有同样的订单。
-
-## 6. 预演新增
-
-附加 `dry_run: true`：桥照常登录、检查、加锁，至写库步骤前中止，回滚后返回预期写入结果。需要令牌具备写权限。`create.json`：
+在写请求中附加 `"dry_run": true`：U8 连接服务照常登录、检查并加锁，写库前回滚并返回预期结果。令牌须具备写权限，预演不可携带 `Idempotency-Key`。创建 `create.json`：
 
 ```json
 {"acc": "801", "operator": "op001", "password": "…", "type": "sale_order", "dry_run": true,
@@ -158,17 +114,12 @@ curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
  "message": "预演完成，已回滚，未写入"}
 ```
 
-核对 `docs` 里的客户、存货、数量和价税合计。
+- 程序仅依据 `ok`、`dry_run`、`mode`、`docs`、`warnings` 判断，`message` 供人工阅读。
+- `number_may_skip` 表示 U8 已分配的单号和主键不会退回，正式新增时编号将不同。
 
-- 程序只按 `ok`、`dry_run`、`mode`、`docs`、`warnings` 判断，`message` 供人阅读。
-- `number_may_skip`：预演中 U8 取过的单号、主键不退回，正式执行时的号会不同。
-- 预演响应的 `head`、`lines` 是表列（列名小写、值为 JSON 数字），与 `vouchers/load` 的写法不同。
-- 预演失败就是正式执行时会遇到的错误，例如 409 `u8_rejected`，或 400 `bad_request` 带 `field`。
-- 预演不能带 `Idempotency-Key`。
+## 6. 正式新增并读回
 
-## 7. 正式新增并读回
-
-从 `create.json` 去掉 `dry_run`，加请求头 `Idempotency-Key`：每次写入一个新的随机值，重试时保持不变。
+从 `create.json` 移除 `dry_run`，添加请求头 `Idempotency-Key`（每次新写入使用新的随机值，重试时保持不变）：
 
 ```bash
 curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
@@ -181,27 +132,24 @@ curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
  "state": {"verified": false, "verifier": "", "verified_at": ""}}
 ```
 
-按第 4 步用返回的 `id` 读回，并在 U8 客户端中核对这张订单。审核（`vouchers/verify`）、参照生单（`vouchers/generate`）等后续写入按同样的方式先预演、再带新的幂等键执行。完整规则见 [写入](writes.md)。
+按第 4 步使用返回的 `id` 读回单据，并在 U8 客户端核对。审核、参照生单等后续写入遵循相同的「先预演、后带幂等键执行」流程（[写入](writes.md)）。
 
-## 出错时 {#errors}
+## 出错处理 {#errors}
 
 | 情况 | 处理 |
 | --- | --- |
-| `retryable: true`（如 429 `busy`、`rate_limited`，503 `busy_timeout`、`u8_license_full`） | 请求未执行。按 `Retry-After` 等待后原样重发，写请求沿用同一个幂等键；设置重试上限 |
-| 504 `outcome_unknown`、网络中断 | 写入可能已生效，不要直接重发。用 `idempotency/get`（`{"path": "/v1/co/vouchers/create", "key": "<原键>"}`）查询首次结果：`state: "ok"` 即已成功；`in_flight` 稍后再查；`found: false` 先按业务内容核对，确认未生效后用同一个键重发 |
-| 400 | 按 `field` 和 `message` 修正请求后重发（4xx 不占用幂等键） |
-| 409 | 业务状态不符（`state_mismatch`、`u8_rejected`、`workflow_enabled`、`stock_shortage` 等）。先读取现状，将 `message` 反馈给用户，切勿原样重发 |
-| 同一个键、请求内容不同 | 409 `idempotency_mismatch`：恢复原内容，或确认首次未生效后换新键 |
+| `retryable: true`（如 429、503 `busy_timeout`） | 请求未执行。按 `Retry-After` 等待后原样重发，写请求沿用原幂等键 |
+| 504 `outcome_unknown` 或网络中断 | 写入可能已生效，切勿直接重发。先以相同调用方和操作员调用 `idempotency/get` 查询首次结果 |
+| 400 / 409 | 修正参数（400）或读取现状后处理业务冲突（409），切勿原样重发 |
 
-`idempotency/get` 须使用与首次请求相同的调用方和 U8 操作员。完整的错误码与重试规则见 [错误码](errors.md#retry)、[幂等键](writes.md#idempotency)。
+完整错误码与重试规则见 [错误码](errors.md#retry) 与 [幂等键](writes.md#idempotency)。
 
 ## 后续参考
 
 | 目标 | 文档 |
 | --- | --- |
 | 查询各单据支持的操作 | [支持总览](matrix.md) |
-| 串联采购、生产、仓储单据流程 | [采购、生产与仓储流程](flows.md) |
-| 名称转编码、字段中文名、必填项 | `archives/resolve`、[字段标签](../ref/system/meta.md#fields) |
+| 单据读取与写入通用规则 | [单据通用规则](vouchers.md)、[写入](writes.md) |
+| 串联采购、生产与仓储流程 | [采购、生产与仓储流程](flows.md) |
+| 名称转编码、字段中文名与必填项 | [名称解析](../ref/archives/overview.md#resolve)、[字段标签](../ref/system/meta.md#fields) |
 | 错误处理与重试规则 | [错误码](errors.md) |
-| 从命令行或 Python 直接调用桥 | [Python 客户端](../client.md) |
-| 供 AI 代理调用 | [MCP 服务](../mcp.md) |

@@ -15,6 +15,7 @@
 - 读取按登录操作员的权限过滤，被遮蔽的字段为 `null` 并列在 `masked_fields`；`perm/snapshot` 查看当前操作员的有效权限。
 - 新账套写入大面积失败时先调用 `reports/account_readiness`（账套体检，只读），查看 `checks` 中 `fail` 的项和 `fix_hint`。
 - 找单据用 `vouchers/search`，一次读多张用 `vouchers/load_many`（最多 20，经 U8 组件读取的类型最多 5）、`archives/get_many`；读路由可用查询参数 `fields`、`compact` 缩小响应。
+- 代理部署 Linux API 服务：由管理员提供 Linux IP 并在 U8 服务器运行 `pair-connection.ps1 -ClientAddress <IP> -Json`，代理执行生成的安装命令并以 `u8co status --json` 验证；禁止打印密钥，未经要求不得对外开放接口或启用写入（`docs/guide/agents.md#deploy`、`docs/linux.md#agent`）。
 
 ## 入门
 
@@ -22,9 +23,9 @@
 - [CO 接口与集成方式](docs/overview.md): CO 接口的原理，与官方 OpenAPI、EAI、直写 SQL 的比较
 - [部署](docs/getting-started.md): 部署方式的选择、环境要求、部署后核对、开放账套、账套准备（体检各检查项）
 - [Windows 安装与运维](docs/windows.md): 安装程序、无人值守安装、服务与目录、监控、更新、卸载、故障排查
-- [用脚本安装](docs/manual-install.md): 编译和安装桥、签名自检、运行 API 服务、按账套分流、升级与卸载
-- [Linux 部署](docs/linux.md): 连接文件、u8co-api setup 生成部署目录、检查与排错、事件服务、离线安装、systemd、升级与备份
-- [用编码代理对接](docs/guide/agents.md): 编码代理技能 skills/u8co-api 的安装、测试环境和结果检查
+- [手动安装](docs/manual-install.md): 编译和安装桥、签名自检、连接文件、运行 API 服务、按账套分流、升级与卸载
+- [Linux 部署](docs/linux.md): 配对安装命令（`install.sh`）、`u8co` 管理命令、对外开放 HTTPS、事件服务、离线安装、代理部署（`#agent`）
+- [用编码代理对接](docs/guide/agents.md): 让代理部署（`#deploy`）、编码代理技能 `skills/u8co-api` 的安装、测试环境和结果检查
 - [MCP 服务](docs/mcp.md): 本地 MCP 服务的安装、配置，接入 Claude Code、Claude Desktop、Cursor，工具说明
 
 ## 接口

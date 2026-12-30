@@ -117,3 +117,41 @@ POST idempotency/status
 - 与同键写请求互斥：判定期间到达的写请求等判定结束（不超过它的截止时间，超时 503）。
 - 台账行保留 `idemLedgerKeepDays` 天（缺省 180）。
 - 台账不可用时带幂等键的写请求返回 503 `ledger_unavailable`、不执行。
+
+## 台账排序规则迁移 {#ledger-migration}
+
+台账表 `dbo.co_idem_mark` 的主键三列须为 `Latin1_General_BIN2` 排序规则（幂等键区分大小写）。已有表的排序规则不符时，桥按台账不可用处理。台账是判定原请求是否已执行的依据，禁止删除或清空，须按以下步骤迁移：
+
+1. 停止使用该台账库的全部 U8 连接服务。
+2. 备份台账库并校验备份：
+   - `BACKUP DATABASE [U8CoLedger] TO DISK = N'<备份文件>' WITH COPY_ONLY, CHECKSUM;`
+   - `RESTORE VERIFYONLY FROM DISK = N'<备份文件>' WITH CHECKSUM;`
+3. 由 DBA 执行以下脚本，在单事务内复制全部行至新表，核对行数一致后改名，原表保留为 `co_idem_mark_old`（任一步失败即整体回滚）：
+
+```sql
+USE [U8CoLedger];
+SET XACT_ABORT ON;
+BEGIN TRANSACTION;
+CREATE TABLE dbo.co_idem_mark_new (
+  caller nvarchar(200) COLLATE Latin1_General_BIN2 NOT NULL, acc nvarchar(16) COLLATE Latin1_General_BIN2 NOT NULL,
+  idem_key nvarchar(128) COLLATE Latin1_General_BIN2 NOT NULL, state varchar(16) NOT NULL, route nvarchar(64) NULL,
+  body_sha char(64) NULL, doc_kind nvarchar(32) NULL, doc_id nvarchar(64) NULL, doc_code nvarchar(64) NULL,
+  created_utc datetime2 NOT NULL, CONSTRAINT pk_co_idem_mark_bin2 PRIMARY KEY (caller, acc, idem_key));
+INSERT INTO dbo.co_idem_mark_new (caller, acc, idem_key, state, route, body_sha, doc_kind, doc_id, doc_code, created_utc)
+SELECT caller, acc, idem_key, state, route, body_sha, doc_kind, doc_id, doc_code, created_utc
+  FROM dbo.co_idem_mark WITH (TABLOCKX, HOLDLOCK);
+IF (SELECT COUNT_BIG(*) FROM dbo.co_idem_mark_new) <> (SELECT COUNT_BIG(*) FROM dbo.co_idem_mark)
+BEGIN
+  ROLLBACK TRANSACTION;
+  RAISERROR(N'行数不一致，没有做任何改动', 16, 1);
+  RETURN;
+END;
+EXEC sp_rename N'dbo.co_idem_mark', N'co_idem_mark_old';
+EXEC sp_rename N'dbo.co_idem_mark_new', N'co_idem_mark';
+CREATE INDEX ix_co_idem_mark_created ON dbo.co_idem_mark (created_utc);
+COMMIT TRANSACTION;
+SELECT (SELECT COUNT_BIG(*) FROM dbo.co_idem_mark) AS new_rows, (SELECT COUNT_BIG(*) FROM dbo.co_idem_mark_old) AS old_rows;
+```
+
+4. 配置了 `sql.json` 时，对新表重新授权：`GRANT SELECT, INSERT, UPDATE, DELETE, VIEW DEFINITION ON dbo.co_idem_mark TO [<login>];`。
+5. 确认 `new_rows` 与 `old_rows` 一致后启动服务。`co_idem_mark_old` 与备份至少保留 `idemLedgerKeepDays` 天。

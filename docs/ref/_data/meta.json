@@ -3627,6 +3627,7 @@
        "exact": [
         "cbatch",
         "cmemo",
+        "cunitid",
         "cwhcode",
         "dmadedate",
         "dvdate",
@@ -3701,6 +3702,7 @@
       "exact": [
        "cbatch",
        "cmemo",
+       "cunitid",
        "cwhcode",
        "idiscount",
        "iquantity",

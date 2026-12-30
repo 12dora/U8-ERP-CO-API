@@ -1,19 +1,14 @@
-# u8co-events 的 Docker Compose 示例。复制为 compose.yml，按实际环境修改。
-# 在 events/ 目录下执行 docker compose up -d。缺省用已发布的镜像；从源码构建时构建上下文是仓库根目录。
-# 需要的本地文件（容器以 uid 10001 运行：chown 10001 并 chmod 0600 / 0400）：
-#   ./secrets/bridge.secret        一行 64 位小写十六进制，与桥的共享密钥相同
-#   ./secrets/operator-999.json    {"acc": "999", "operator": "...", "password": "..."}
-#   ./config/config.json           从 config.example.json 复制
-# 事件改用 HTTP 推送时（config.json 里 publisher.kind = "http"，见 docs/events.md）不需要 Redis。
-# 推送需要 0.3.0 或更高版本的镜像。
-# 删掉下面的 depends_on、redis 服务和 redis-data 卷，取消两处 u8co_push_secret 的注释，并放好
-#   ./secrets/push.secret          一行 whsec_ 加 32 个随机字节的 base64，接收方用同一个值核对签名
-#                                  （config.json 的 push.secret_file 写 /run/secrets/u8co_push_secret）
+# u8co-events 的 Docker Compose 样例。复制为 compose.yml，在 events/ 目录下执行 docker compose up -d。
+# 必需文件（容器以 uid 10001 运行，chown 10001 并 chmod 0600 或 0400）：
+#   ./secrets/bridge.secret      64 位小写十六进制连接密钥
+#   ./secrets/operator-999.json  {"acc": "999", "operator": "...", "password": "..."}（账套号与文件名自定，须与 config.json 一致）
+#   ./config/config.json         由 config.example.json 复制
+# HTTP 推送模式（publisher.kind = "http"，见 docs/events.md）：删除 depends_on、redis 服务与 redis-data 卷，
+# 取消两处 u8co_push_secret 注释，并准备 ./secrets/push.secret（whsec_ 加 24-64 字节随机 base64，缺省生成 32 字节）。
 services:
   u8co-events:
-    # 已发布的镜像，U8CO_IMAGE_OWNER 是发布仓库的 GitHub 所有者（小写），写在本目录的 .env 或环境变量里。
-    # 从源码构建时删掉这一行，改用下面几行（docker compose up -d --build）。
-    image: ghcr.io/${U8CO_IMAGE_OWNER:?未设置 U8CO_IMAGE_OWNER}/u8-erp-co-events:0.7.0
+    # 使用发布镜像时在 .env 设置 U8CO_IMAGE_OWNER（小写）；从源码构建时改用下方 build/image。
+    image: ghcr.io/${U8CO_IMAGE_OWNER:?未设置 U8CO_IMAGE_OWNER}/u8-erp-co-events:0.8.0
     # build:
     #   context: ..
     #   dockerfile: events/Dockerfile
@@ -28,13 +23,10 @@ services:
       # - u8co_push_secret
     volumes:
       - ./config/config.json:/etc/u8co-events/config.json:ro
-      # 状态库（水位、快照、出箱）。删掉这个卷等于从头回填，并丢掉还没发出的事件。
-      # 卷丢了而 Redis 里已有 stream 时服务拒绝启动（退出码 4）；确认要重新开始，临时把 command 改成
-      # ["u8co-events", "run", "--init"] 启动一次，再改回来。
+      # 状态库（水位、快照、出箱）。卷丢失且 Redis 已有 stream 时拒绝启动（退出码 4）；重置须临时使用 ["u8co-events", "run", "--init"]。
       - events-state:/var/lib/u8co-events
     networks:
       - events
-      # 还要能访问桥：桥在别的主机上时，本服务走默认网络出去即可（桥的 allowedClients 要写本机地址）。
       - egress
     read_only: true
     tmpfs:
@@ -43,15 +35,13 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    # 在途的桥调用最长 bridge.timeout_seconds（缺省 60 秒）。
+    # 在途连接服务调用最长 bridge.timeout_seconds（缺省 60 秒）。
     stop_grace_period: 75s
 
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    # 断电不丢：每次写入都 fsync AOF 后才回复（appendfsync always）。
-    # 不设 maxmemory，淘汰策略保持 noeviction，stream 不会被挤掉。
-    # 服务启动时会用 CONFIG GET 核对这几项，不合格就拒绝启动（除非 allow_nondurable_redis=true）。
+    # 持久化与淘汰策略由 u8co-events 启动时核对，详见 docs/events.md。
     command:
       - redis-server
       - --appendonly
@@ -66,8 +56,7 @@ services:
       - redis-data:/data
     networks:
       - events
-    # 不映射端口。消费方加入 events 网络，或按需改成只绑本机：- "127.0.0.1:6379:6379"
-    # 需要口令时用 ACL 文件（--aclfile），并在 config.json 里设 redis.password_file。
+    # 缺省不映射端口；消费方加入 events 网络或按需绑定 127.0.0.1:6379。
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s

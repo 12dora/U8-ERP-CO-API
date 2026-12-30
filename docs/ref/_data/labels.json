@@ -4827,6 +4827,11 @@
       "max_length": 255,
       "type": "string"
      },
+     "cunitid": {
+      "label": "销售单位编码",
+      "max_length": 35,
+      "type": "string"
+     },
      "cwhcode": {
       "label": "仓库编码",
       "max_length": 10,
@@ -4884,6 +4889,11 @@
      "cmemo": {
       "label": "备注",
       "max_length": 255,
+      "type": "string"
+     },
+     "cunitid": {
+      "label": "销售单位编码",
+      "max_length": 35,
       "type": "string"
      },
      "cwhcode": {

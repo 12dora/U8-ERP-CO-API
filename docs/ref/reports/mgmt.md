@@ -7,7 +7,7 @@ summary: 面向经营者的汇总查询：利润表、资产负债表、销售�
 
 调用要令牌有经营管理权限（读、写权限不能代替），再按账套白名单和令牌的账套声明逐个检查，全有或全无。OpenAPI 中这些路由的 `x-u8co-access` 为 `mgmt`。本地 MCP 服务有对应的 `u8_mgmt_*` 工具，见 [MCP 服务](../../mcp.md)。
 
-合并需要公司间对照，见[配置](../../configuration.md)。对账、汇总和合并试算见[多账套与公司间](group.md)。
+合并需要[公司间对照](group.md#ic-map)。对账、汇总和合并试算见[多账套与公司间](group.md)。
 
 ## 通用规则 {#common}
 
@@ -130,7 +130,7 @@ summary: 面向经营者的汇总查询：利润表、资产负债表、销售�
 - 生产成本、制造费用、劳务成本、工程施工归存货，研发支出归开发支出。
 - 未分配利润含本年利润、利润分配和全部损益科目，期末未结转的本年损益也在其中，结转前报表同样平衡。
 
-行定义之外、有余额的科目按科目编码首位归入未归类行，报表仍平衡。缺省对应关系如下，可用行定义文件的 `unclassified` 改写（见[资产负债表行定义](../../configuration.md)）：
+行定义之外、有余额的科目按科目编码首位归入未归类行，报表仍平衡。缺省对应关系如下，可用行定义文件的 `unclassified` 改写（见[资产负债表行定义](#bs-line-defs)）：
 
 | 首位 | 归入 |
 | --- | --- |
@@ -216,7 +216,7 @@ POST mgmt/pnl
 ```
 
 - 缺省只含已记账凭证；不含作废凭证和期末结转本年利润的凭证（「结转销售成本」「结转制造费用」「汇兑损益」等不排除）。`include_unposted` 时含未记账。
-- 按利润表行定义将损益科目归行（前缀匹配），缺省为新会计准则一级科目，可由部署配置改（见[利润表行定义](../../configuration.md)）。收入类为贷减借，费用类为借减贷。派生行和比率按合计重算。
+- 按利润表行定义将损益科目归行（前缀匹配），缺省为新会计准则一级科目，可由部署配置改（见[利润表行定义](#pnl-lines)）。收入类为贷减借，费用类为借减贷。派生行和比率按合计重算。
 - 合并：各账套相加，再按对照中 `rule: rev_cogs` 的规则，从营业收入、营业成本中减去卖方卖给买方的部分（按客户逐期间读卖方的销售统计）。
   - 某期客户超过 500 个、内部客户没有列出时，按该客户单独读取（桥请求带 `ic_customers`，取 `ic_totals`）。
   - 卖方销售统计读不到，或桥不认识 `ic_customers` 而内部客户可能并在 `others` 里时，不出合并数（`consolidated: null`、`complete: false`）。
@@ -476,7 +476,7 @@ POST mgmt/bs
 ```
 
 - 取数：每个账套读一次[科目余额表](gl.md#gl_balance)（`nonzero`，每个账套最多 2 万行）。缺省只含已记账凭证，`include_unposted: true` 时含未记账凭证。不含时截至 `period_to` 的未记账凭证张数记入 `warnings`。
-- 归行：科目按前缀落到一行，缺省行定义为新会计准则一级科目，可由部署配置改（见[资产负债表行定义](../../configuration.md)）。归行规则和未归类科目见[资产负债表归行](#bs-lines)。
+- 归行：科目按前缀落到一行，缺省行定义为新会计准则一级科目，可由部署配置改（见[资产负债表行定义](#bs-line-defs)）。归行规则和未归类科目见[资产负债表归行](#bs-lines)。
 - 字段权限将余额置为 null 时，期初或期末有遮蔽的那一列，全部行、合计、`difference` 和 `balanced` 都为 null，比率随之为 null，字段名列在 `masked_fields`。
 - 合并：各账套各行相加，再按对照的往来单位抵销内部往来（`rule: ic_arap`，同[应收应付与账期](#mgmt-arap)）：往来单位是本次所选其他公司的余额，从合并的应收账款、应付账款中减去。
 - 取数日：期初按 `period_from` 前一日，期末按 `period_to` 的自然月末（晚于今天时取今天），各读一次。
@@ -617,6 +617,167 @@ POST mgmt/ops
   - 入库单张数按存货分别计，仅供参考。
 
 **权限**：经营管理令牌；每段按所读报表自身的功能权限和数据权限过滤（`stock_age` 的金额另须存货核算金额权限），无须总账权限。
+
+## 行定义配置 {#line-definitions}
+
+未设置环境变量时使用内置的 2007 年企业会计准则一级科目前缀。科目表与此不同的账套须在站点文件中自定义；文件上限 64 KiB，UTF-8，格式或内容无效时 API 服务启动失败，修改后须重启 API。
+
+### 利润表行定义 {#pnl-lines}
+
+环境变量 `U8CO_MGMT_LINES_FILE` 用于 `/v1/co/mgmt/pnl`。内置通用定义如下：
+
+| `id` | 行 | 科目前缀 | 方向 |
+| --- | --- | --- | --- |
+| `revenue` | 营业收入 | 6001、6051 | 收入（贷减借） |
+| `cogs` | 营业成本 | 6401、6402 | 费用（借减贷） |
+| `tax` | 税金及附加 | 6403 | 费用 |
+| `selling` | 销售费用 | 6601 | 费用 |
+| `admin` | 管理费用 | 6602 | 费用 |
+| `finance` | 财务费用 | 6603 | 费用 |
+| `impairment` | 资产减值损失 | 6701、6702 | 费用 |
+| `fair_value` | 公允价值变动收益 | 6101 | 收入 |
+| `invest` | 投资收益 | 6111 | 收入 |
+| `other_gain` | 其他收益 | 6117、6115 | 收入 |
+| `nonop_in` | 营业外收入 | 6301 | 收入 |
+| `nonop_out` | 营业外支出 | 6711 | 费用 |
+| `income_tax` | 所得税费用 | 6801 | 费用 |
+
+派生行按下列公式计算：
+
+| `id` | 行 | 公式 |
+| --- | --- | --- |
+| `gross_profit` | 毛利 | 营业收入 − 营业成本 |
+| `operating_profit` | 营业利润 | 毛利 + 公允价值变动收益 + 投资收益 + 其他收益 − 税金及附加 − 销售费用 − 管理费用 − 财务费用 − 资产减值损失 |
+| `total_profit` | 利润总额 | 营业利润 + 营业外收入 − 营业外支出 |
+| `net_profit` | 净利润 | 利润总额 − 所得税费用 |
+
+自定义文件示例（如在 6602 下级自设研发费用、财务费用，或使用小企业会计准则的 5 字头科目）：
+
+```json
+{
+  "version": 1,
+  "lines": [
+    { "id": "revenue", "name": "营业收入", "codes": { "*": ["6001", "6051"] }, "sign": "income" },
+    { "id": "cogs", "name": "营业成本", "codes": { "*": ["6401", "6402"] }, "sign": "expense" },
+    { "id": "rd", "name": "研发费用", "codes": { "*": ["660201"], "803": ["66029001"] }, "sign": "expense" },
+    { "id": "finance", "name": "财务费用", "codes": { "*": ["660202"] }, "sign": "expense" }
+  ],
+  "derived": [
+    { "id": "gross_profit", "name": "毛利", "plus": ["revenue"], "minus": ["cogs"] },
+    { "id": "net_profit", "name": "净利润", "plus": ["gross_profit"], "minus": ["rd", "finance"] }
+  ]
+}
+```
+
+顶层仅接受 `version`（`1`）、`lines`、`derived`（必填）和可选的 `first_level`。`lines` 含 1 到 60 项，每项为 `{id, name, codes, sign}`：
+
+| 字段 | 规则 |
+| --- | --- |
+| `id` | `[a-z][a-z0-9_]`（最多 40 个字符），不可重复；须含 `revenue` 与 `cogs` |
+| `name` | 1 到 40 个字符 |
+| `sign` | `income`（贷减借）或 `expense`（借减贷） |
+| `codes` | 键为 `"*"`（缺省）或三位账套号，值为科目前缀（1 到 20 位数字）列表；指定账套的列表整体替换 `"*"` |
+
+- 科目按前缀匹配（`6001` 匹配 `600101`）；同一科目命中多行时每行均计入。未命中任何行的损益科目列于 `unmapped`。
+- `derived` 含 0 到 60 项 `{id, name, plus, minus}`，`plus` 非空，仅可引用前面已定义的行，按顺序计算。毛利率、净利率依赖 `gross_profit`、`net_profit`，缺少时为 null。
+- `first_level` 为一级科目编码长度（1 到 10 的整数，缺省 4）。`first_level` 为 4 且所有前缀不超过 4 位时按一级科目（`prefix4`）取数，否则按末级科目（`leaf`）取数。
+
+### 资产负债表行定义 {#bs-line-defs}
+
+环境变量 `U8CO_MGMT_BS_LINES_FILE` 用于 `/v1/co/mgmt/bs` 与 `mgmt/ratios`。内置通用定义如下（资产类借减贷，负债与所有者权益类贷减借）：
+
+**流动资产 `current_asset`**
+
+| `id` | 行 | 科目前缀 |
+| --- | --- | --- |
+| `cash` | 货币资金 | 1001、1002、1012 |
+| `trading_assets` | 交易性金融资产 | 1101 |
+| `notes_receivable` | 应收票据 | 1121 |
+| `accounts_receivable` | 应收账款 | 1122、1231 |
+| `prepayments` | 预付款项 | 1123 |
+| `other_receivables` | 其他应收款 | 1221、1131、1132 |
+| `inventory` | 存货 | 1401–1408、1411、1421、1471、5001、5101、5201、5401、5402、5403 |
+| `other_current_assets` | 其他流动资产 | 1901 |
+
+**非流动资产 `noncurrent_asset`**
+
+| `id` | 行 | 科目前缀 |
+| --- | --- | --- |
+| `held_to_maturity` | 持有至到期投资 | 1501、1502 |
+| `available_for_sale` | 可供出售金融资产 | 1503 |
+| `long_term_receivables` | 长期应收款 | 1531、1532 |
+| `long_term_equity_investment` | 长期股权投资 | 1511、1512 |
+| `investment_property` | 投资性房地产 | 1521 |
+| `fixed_assets` | 固定资产 | 1601、1602、1603、1606 |
+| `construction_in_progress` | 在建工程 | 1604、1605 |
+| `biological_assets` | 生产性生物资产 | 1621、1622 |
+| `intangible_assets` | 无形资产 | 1701、1702、1703 |
+| `development` | 开发支出 | 5301 |
+| `goodwill` | 商誉 | 1711 |
+| `long_term_prepaid` | 长期待摊费用 | 1801 |
+| `deferred_tax_assets` | 递延所得税资产 | 1811 |
+
+**流动负债 `current_liability`**
+
+| `id` | 行 | 科目前缀 |
+| --- | --- | --- |
+| `short_term_loans` | 短期借款 | 2001 |
+| `trading_liabilities` | 交易性金融负债 | 2101 |
+| `notes_payable` | 应付票据 | 2201 |
+| `accounts_payable` | 应付账款 | 2202 |
+| `advances_from_customers` | 预收款项 | 2203 |
+| `payroll_payable` | 应付职工薪酬 | 2211 |
+| `taxes_payable` | 应交税费 | 2221 |
+| `other_payables` | 其他应付款 | 2241、2231、2232 |
+
+**非流动负债 `noncurrent_liability`**
+
+| `id` | 行 | 科目前缀 |
+| --- | --- | --- |
+| `long_term_loans` | 长期借款 | 2501 |
+| `bonds_payable` | 应付债券 | 2502 |
+| `long_term_payables` | 长期应付款 | 2701、2702、2711 |
+| `provisions` | 预计负债 | 2801 |
+| `deferred_income` | 递延收益 | 2401 |
+| `deferred_tax_liabilities` | 递延所得税负债 | 2901 |
+
+**所有者权益 `equity`**
+
+| `id` | 行 | 科目前缀 |
+| --- | --- | --- |
+| `paid_in_capital` | 实收资本（或股本） | 4001 |
+| `capital_reserve` | 资本公积 | 4002 |
+| `treasury_stock` | 库存股（贷减借，通常为负数） | 4201 |
+| `surplus_reserve` | 盈余公积 | 4101、4102 |
+| `retained` | 未分配利润 | 4103、4104、6 |
+
+自定义文件整体替换内置定义，须写全所有行（下例仅示意格式）：
+
+```json
+{
+  "version": 1,
+  "lines": [
+    { "id": "cash", "name": "货币资金", "group": "current_asset", "codes": { "*": ["1001", "1002", "1012"], "801": ["100201"] }, "sign": "debit" },
+    { "id": "accounts_receivable", "name": "应收账款", "group": "current_asset", "codes": { "*": ["1122", "1231"] }, "sign": "debit" },
+    { "id": "accounts_payable", "name": "应付账款", "group": "current_liability", "codes": { "*": ["2202"] }, "sign": "credit" },
+    { "id": "retained", "name": "未分配利润", "group": "equity", "codes": { "*": ["4103", "4104", "6"] }, "sign": "credit" }
+  ]
+}
+```
+
+顶层仅接受 `version`（`1`）、`lines`（必填）和可选的 `first_level`、`unclassified`。`lines` 含 1 到 80 项，每项为 `{id, name, group, codes, sign}`：
+
+| 字段 | 规则 |
+| --- | --- |
+| `id` | `[a-z][a-z0-9_]`（最多 40 个字符），不可重复，不可使用合计行或未归类行的 `id` |
+| `group` | 上表五类之一 |
+| `sign` | 资产类为 `debit`，负债与所有者权益类为 `credit`，须与 `group` 一致 |
+| `codes` | 规则同利润表行定义；同一账套（含 `"*"`）内不同行的前缀不可互为前缀 |
+
+- 保留的合计行 `id`：`current_assets`、`noncurrent_assets`、`total_assets`、`current_liabilities`、`noncurrent_liabilities`、`total_liabilities`、`total_equity`、`total_liabilities_equity`。未归类行 `id`：`unclassified_assets`、`unclassified_liabilities`、`unclassified_equity`。
+- 必须包含的行（无对应科目时前缀写 `[]`）：流动资产 `cash`、`notes_receivable`、`accounts_receivable`、`prepayments`、`other_receivables`、`inventory`；流动负债 `notes_payable`、`accounts_payable`、`advances_from_customers`；所有者权益 `retained`。
+- `unclassified` 键为科目编码首位（一位数字），值为 `asset`、`liability`、`equity` 或 `common`。缺省为 `{"1": "asset", "2": "liability", "3": "common", "4": "equity", "5": "asset"}`；配置后整体替换缺省值，未列出的首位不归类。
+- 合计行按 `group` 相加，不在文件中配置。某账套的前缀均不超过 `first_level` 时仅读取一级科目，否则读取末级科目。
 
 <details markdown="1"><summary>U8 实现</summary>
 

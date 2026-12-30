@@ -7,6 +7,16 @@ summary: 使用 Claude Code、Cursor 等编码代理编写接口调用程序：�
 
 让代理直接读写 U8（不写程序）用 [MCP 服务](../mcp.md)。
 
+## 让代理部署 {#deploy}
+
+编码代理可在 Linux 主机上无交互完成 API 服务部署，详见 [Linux 部署 — 由脚本或编码代理安装](../linux.md#agent)。
+
+1. **管理员准备：** 提供 Linux 主机 IP 地址，在 U8 应用服务器上运行（或授权代理运行）`pair-connection.ps1 -ClientAddress <IP> -Json`，取得输出中的 `command` 字段。
+2. **代理执行：** 在 Linux 主机上执行该安装命令（可附加 `--json`）。非终端输出时，调用方密钥自动保存至部署目录的 `app.key`，不在标准输出显示。
+3. **验证结果：** 执行 `u8co status --json`，确认 `ok` 为 `true` 且 `bridge` 为 `ok`；异常时执行 `u8co check --json` 查看原因。
+
+**代理约束：** 禁止在输出或对话中打印调用方密钥或连接密钥；未经明确要求，不得执行 `u8co open` 对外开放接口，不得启用写入或开放正式账套。
+
 ## 安装技能 {#install}
 
 ### Claude Code
@@ -36,9 +46,9 @@ summary: 使用 Claude Code、Cursor 等编码代理编写接口调用程序：�
 
 ## 给代理一个测试环境 {#environment}
 
-### 没有 U8
+### 无 U8
 
-克隆仓库运行 `./dev.sh run`（Windows 为 `dev.ps1`），将输出中的地址和密钥提供给程序，账套 `801`、操作员 `op001`、口令 `demo`。[模拟桥](../development.md#simbridge)仅模拟协议与少数单据，通过模拟测试不代表在 U8 上可行。
+克隆仓库执行 `./dev.sh run`（Windows 为 `dev.ps1`），将输出中的地址和密钥提供给程序，账套 `801`、操作员 `op001`、口令 `demo`。[模拟桥](../development.md#simbridge)仅模拟协议与少数单据，通过模拟测试不代表在 U8 上可行。
 
 ### 测试账套
 
