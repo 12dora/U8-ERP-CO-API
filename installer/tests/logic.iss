@@ -73,6 +73,9 @@ begin
   Equal('应答文件', Param('KEYNAME', ''), '示例=名称');
   Equal('缺省值', Param('PFX', 'none'), 'none');
   Equal('缺省服务的 AppId', GetAppId(''), 'U8-ERP-CO-API');
+  Equal('首个地址', FirstItem(' 192.0.2.20，192.0.2.21 '), '192.0.2.20');
+  Equal('单个地址', FirstItem('192.0.2.20'), '192.0.2.20');
+  Equal('空地址', FirstItem(' , '), '');
 end;
 
 procedure TestTools;

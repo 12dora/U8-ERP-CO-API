@@ -30,16 +30,28 @@ namespace U8CoManager
 
         static string Window(params string[] args)
         {
-            bool guide;
-            string service;
-            return CommandLine.Window(args, out guide, out service) ? guide + "|" + service : "用法";
+            WindowOptions options = CommandLine.Window(args);
+            if (options == null)
+            {
+                return "用法";
+            }
+            return options.Guide + "|" + options.ConnectLinux + "|" + options.ConnectAddress + "|" + options.Service;
         }
 
         static void ReadsWindowArguments()
         {
-            Same("False| True| True|u8co False|demo", Window() + " " + Window("--guide") + " " + Window("--guide", "u8co") + " " + Window("--installation", "demo"));
-            Same("True|demo True|demo", Window("--guide", "--installation", "demo") + " " + Window("--installation", "demo", "--guide"));
-            Same("用法 用法 用法 用法", Window("--installation") + " " + Window("demo") + " " + Window("--guide", "a", "--installation", "b") + " " + Window("--guide", "--render"));
+            Same("False|False|| True|False|| True|False||u8co False|False||demo",
+                Window() + " " + Window("--guide") + " " + Window("--guide", "u8co") + " " + Window("--installation", "demo"));
+            Same("True|False||demo True|False||demo",
+                Window("--guide", "--installation", "demo") + " " + Window("--installation", "demo", "--guide"));
+            Same("False|True|| False|True|192.0.2.20| False|True|192.0.2.20|u8co False|True|192.0.2.20|u8co False|True||u8co",
+                Window("--connect-linux") + " " + Window("--connect-linux", "192.0.2.20") + " "
+                + Window("--installation", "u8co", "--connect-linux", "192.0.2.20") + " "
+                + Window("--connect-linux", "192.0.2.20", "--installation", "u8co") + " "
+                + Window("--connect-linux", "--installation", "u8co"));
+            Same("用法 用法 用法 用法 用法 用法",
+                Window("--installation") + " " + Window("demo") + " " + Window("--guide", "a", "--installation", "b") + " "
+                + Window("--guide", "--render") + " " + Window("--guide", "--connect-linux") + " " + Window("--connect-linux", "192.0.2.20", "extra"));
         }
 
         static void OffersEventsPage()

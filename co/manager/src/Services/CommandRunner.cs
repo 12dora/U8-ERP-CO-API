@@ -32,14 +32,7 @@ namespace U8CoManager
         /// <summary>命令的非 JSON 文字用系统代码页输出时，由调用方给出编码。</summary>
         public static CommandResult Run(string exe, IEnumerable<string> args, string input, int seconds, Encoding encoding)
         {
-            ProcessStartInfo info = new ProcessStartInfo(exe, CommandLine.Join(args))
-            {
-                UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-                StandardOutputEncoding = encoding, StandardErrorEncoding = encoding
-            };
-            // 从 PowerShell 7 启动本工具时，它的模块路径会传下来，系统自带的 5.1 加载不了那些模块。
-            info.EnvironmentVariables.Remove("PSModulePath");
-            using (Process process = Start(info))
+            using (Process process = Start(Prepare(exe, args, encoding)))
             {
                 Task<string> output = process.StandardOutput.ReadToEndAsync();
                 Task<string> error = process.StandardError.ReadToEndAsync();
@@ -51,6 +44,59 @@ namespace U8CoManager
                 }
                 return new CommandResult { ExitCode = process.ExitCode, Output = output.Result, Error = error.Result };
             }
+        }
+
+        /// <summary>逐行读取标准输出；取消时终止进程并抛出 OperationCanceledException。</summary>
+        public static CommandResult Stream(string exe, IEnumerable<string> args, string input, Action<string> onLine, CancellationToken cancel)
+        {
+            cancel.ThrowIfCancellationRequested();
+            using (Process process = Start(Prepare(exe, args, new UTF8Encoding(false))))
+            using (cancel.Register(delegate { Kill(process); }))
+            {
+                Task<string> error = process.StandardError.ReadToEndAsync();
+                Send(process, input);
+                string output = ReadLines(process, onLine, cancel);
+                process.WaitForExit();
+                cancel.ThrowIfCancellationRequested();
+                return new CommandResult { ExitCode = process.ExitCode, Output = output, Error = error.Result };
+            }
+        }
+
+        static ProcessStartInfo Prepare(string exe, IEnumerable<string> args, Encoding encoding)
+        {
+            ProcessStartInfo info = new ProcessStartInfo(exe, CommandLine.Join(args))
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                StandardOutputEncoding = encoding, StandardErrorEncoding = encoding
+            };
+            // 从 PowerShell 7 启动本工具时，它的模块路径会传下来，系统自带的 5.1 加载不了那些模块。
+            info.EnvironmentVariables.Remove("PSModulePath");
+            return info;
+        }
+
+        static string ReadLines(Process process, Action<string> onLine, CancellationToken cancel)
+        {
+            StringBuilder output = new StringBuilder();
+            try
+            {
+                string line;
+                while ((line = process.StandardOutput.ReadLine()) != null)
+                {
+                    output.AppendLine(line);
+                    if (onLine != null && !cancel.IsCancellationRequested)
+                    {
+                        onLine(line);
+                    }
+                }
+            }
+            catch (IOException)
+            {
+                if (!cancel.IsCancellationRequested)
+                {
+                    throw;
+                }
+            }
+            return output.ToString();
         }
 
         static Process Start(ProcessStartInfo info)

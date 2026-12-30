@@ -291,9 +291,15 @@ namespace U8CoManager
             return settings;
         }
 
+        public Action<AccessSettings, AccessSettings> AccessSaveAction;
+
         public void Save(AccessSettings before, AccessSettings after)
         {
             Check();
+            if (AccessSaveAction != null)
+            {
+                AccessSaveAction(before, after);
+            }
         }
 
         public IList<CheckItem> CheckHost()

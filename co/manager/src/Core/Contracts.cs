@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading;
 
@@ -37,6 +38,9 @@ namespace U8CoManager
         /// <summary>生成可公开提交的兼容报告；版本号没有时传 null。</summary>
         void CompatReport(string file, string apiVersion, string managerVersion);
         void ExportConnection(ConnectionRequest request);
+
+        /// <summary>配对连接 Linux 主机；testOnly 为真时只检查不启动监听。取消时终止进程并抛出 OperationCanceledException。</summary>
+        void PairConnection(string clientAddress, bool testOnly, Action<PairEvent> onEvent, CancellationToken cancel);
     }
 
     /// <summary>账套、来源计算机和监听范围。两个服务的设置由同一个脚本一起改。</summary>

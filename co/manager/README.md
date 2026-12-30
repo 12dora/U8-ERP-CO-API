@@ -19,6 +19,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Version 0.2.0
 | 无 | 打开窗口，需要管理员身份 |
 | `--installation <服务名>` | 打开窗口，有多套安装时选择对应安装（如 `u8co`）；未找到该名称时选择第一套 |
 | `--guide [服务名]` | 打开窗口和「开始使用」；可以与 `--installation` 一起使用 |
+| `--connect-linux [IP]` | 打开窗口和「连接 Linux 主机」；给出 IP 时预先填入。可以与 `--installation` 一起使用 |
 | `--render <目录> [名称开头,…]` | 使用虚构数据将页面、对话框和状态绘制为 PNG，并生成图标 `app.ico`；缺省绘制全部画面。不读取、不修改本机的服务和配置 |
 | `--selftest` | 检查纯逻辑，退出码 0 通过、1 有失败 |
 
@@ -34,4 +35,4 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Version 0.2.0
 
 - 工具不重复校验规则，错误说明取自命令的返回；只有新建密钥的调用方名称在对话框里先核对一次。密码只经标准输入传递，新密钥只经标准输出读取，不进参数、日志和临时文件。
 - 图标是主题里的矢量图形，不依赖图标字体。改动程序图标后用 `--render` 生成的 `app.ico` 替换本目录的同名文件；安装程序也用这个文件。
-- 更改 U8 应用服务器（`--app-server`）与数据库连接（`--database`）直接调用 `u8co-bridge.exe`；保存访问设置和写入规则、导入证书、导出连接文件、更换连接密钥、备份和恢复、修改事件推送的设置运行 `api\windows` 下的 `set-access.ps1`、`set-policy.ps1`、`install-api.ps1`、`export-connection.ps1`、`rotate-secret.ps1`、`backup-config.ps1`、`restore-config.ps1`、`set-events.ps1`，从程序所在目录逐级向上（至多四级）查找。安装目录要保持仓库的相对位置；导入证书还需要 `api\windows\out\payload`。
+- 更改 U8 应用服务器（`--app-server`）与数据库连接（`--database`）直接调用 `u8co-bridge.exe`；保存访问设置和写入规则、导入证书、连接 Linux 主机、导出连接文件、更换连接密钥、备份和恢复、修改事件推送的设置运行 `api\windows` 下的 `set-access.ps1`、`set-policy.ps1`、`install-api.ps1`、`pair-connection.ps1`、`export-connection.ps1`、`rotate-secret.ps1`、`backup-config.ps1`、`restore-config.ps1`、`set-events.ps1`，从程序所在目录逐级向上（至多四级）查找。安装目录要保持仓库的相对位置；导入证书还需要 `api\windows\out\payload`。

@@ -111,17 +111,26 @@ namespace U8CoManager
             }
         }
 
-        public void Put(string address)
+        public bool Include(string address)
         {
             foreach (ClientRow row in Rows)
             {
-                if (row.Address == address)
+                if (string.Equals(row.Address, address, StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new ToolException(address + " 已在清单中。");
+                    return false;
                 }
             }
             Rows.Add(new ClientRow(address, Remove));
             Changed("Empty");
+            return true;
+        }
+
+        public void Put(string address)
+        {
+            if (!Include(address))
+            {
+                throw new ToolException(address + " 已在清单中。");
+            }
             _changed();
         }
 
@@ -135,8 +144,10 @@ namespace U8CoManager
 
     public sealed class AccessViewModel : PageViewModel
     {
+        readonly List<string> _allowedWhileLoading = new List<string>();
         AccessSettings _saved;
         ListenInfo _listen;
+        int _loads;
         bool _dirty;
         bool _network;
         string _writePermission;
@@ -152,6 +163,7 @@ namespace U8CoManager
             Save = new Command(AskSave, dirty);
             Undo = new Command(delegate { Fill(_saved); }, dirty);
             ImportCertificate = new Command(delegate { Shell.Open(new CertificateDialog(Shell, Backend.Api, InstallCertificate)); }, idle);
+            ConnectLinux = new Command(delegate { OpenLinuxConnect(null); }, idle);
             ExportConnection = new Command(delegate { Shell.Open(new ConnectionDialog(Shell, Export)); }, idle);
             AddAccount = new Command(delegate { Shell.Open(new AddAccountDialog(Shell, PutAccount)); }, idle);
         }
@@ -163,6 +175,7 @@ namespace U8CoManager
         public ICommand Undo { get; private set; }
         public ICommand AddAccount { get; private set; }
         public ICommand ImportCertificate { get; private set; }
+        public ICommand ConnectLinux { get; private set; }
         public ICommand ExportConnection { get; private set; }
 
         public ListenInfo Listen
@@ -232,6 +245,8 @@ namespace U8CoManager
             base.Reset();
             _saved = null;
             _listen = null;
+            _loads = 0;
+            _allowedWhileLoading.Clear();
             SetDirty(false);
         }
 
@@ -244,16 +259,28 @@ namespace U8CoManager
             Backend backend = Backend;
             AccessSettings settings = null;
             ListenInfo listen = null;
-            await Shell.Jobs.Run<object>(delegate
+            _loads++;
+            try
             {
-                settings = backend.Access.Read();
-                listen = backend.Installation.HasApi ? backend.Api.Listen() : null;
-                return null;
-            });
+                await Shell.Jobs.Run<object>(delegate
+                {
+                    settings = backend.Access.Read();
+                    listen = backend.Installation.HasApi ? backend.Api.Listen() : null;
+                    return null;
+                });
+            }
+            finally
+            {
+                if (backend == Backend)
+                {
+                    _loads--;
+                }
+            }
             if (backend != Backend)
             {
                 return;
             }
+            MergeAllowedWhileLoading(settings);
             _saved = settings;
             _listen = listen;
             Fill(settings);
@@ -336,6 +363,56 @@ namespace U8CoManager
         {
             IApiInfo api = Backend.Api;
             Forget(Change("正在导入证书并重新启动 API 服务", delegate { api.ImportCertificate(file, password); }, "证书已导入并生效。"));
+        }
+
+        /// <summary>打开「连接 Linux 主机」对话框，配对允许的地址同步写入已保存和编辑中的来源清单。</summary>
+        public void OpenLinuxConnect(string initialAddress)
+        {
+            Backend backend = Backend;
+            Shell.Open(new LinuxConnectDialog(Shell, backend, initialAddress, delegate(string address)
+            {
+                RecordBridgeClient(backend, address);
+            }));
+        }
+
+        void RecordBridgeClient(Backend backend, string address)
+        {
+            if (backend != Backend || string.IsNullOrWhiteSpace(address))
+            {
+                return;
+            }
+            string client = address.Trim();
+            if (_loads > 0)
+            {
+                AddMissing(_allowedWhileLoading, client);
+            }
+            if (_saved == null)
+            {
+                return;
+            }
+            AddMissing(_saved.BridgeClients, client);
+            BridgeClients.Include(client);
+            Touch();
+        }
+
+        void MergeAllowedWhileLoading(AccessSettings settings)
+        {
+            foreach (string client in _allowedWhileLoading)
+            {
+                AddMissing(settings.BridgeClients, client);
+            }
+            if (_loads == 0)
+            {
+                _allowedWhileLoading.Clear();
+            }
+        }
+
+        static void AddMissing(List<string> list, string address)
+        {
+            if (!list.Exists(delegate(string item) { return string.Equals(item, address, StringComparison.OrdinalIgnoreCase); }))
+            {
+                list.Add(address);
+            }
         }
 
         public void Export(ConnectionRequest request)

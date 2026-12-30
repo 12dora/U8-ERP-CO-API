@@ -118,6 +118,11 @@ namespace U8CoManager
             Shell.CloseDialog();
         }
 
+        /// <summary>对话框打开期间每秒调用一次。</summary>
+        public virtual void Tick()
+        {
+        }
+
         /// <summary>对话框关闭后调用，清除密码和令牌。</summary>
         public virtual void Closed()
         {

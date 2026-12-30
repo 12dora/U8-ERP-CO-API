@@ -4,6 +4,15 @@ using System.Text;
 
 namespace U8CoManager
 {
+    /// <summary>窗口启动开关的解析结果。</summary>
+    public sealed class WindowOptions
+    {
+        public bool Guide { get; set; }
+        public bool ConnectLinux { get; set; }
+        public string ConnectAddress { get; set; }
+        public string Service { get; set; }
+    }
+
     /// <summary>Windows 命令行参数的拼接与拆分（CommandLineToArgvW 规则），纯函数。</summary>
     public static class CommandLine
     {
@@ -103,14 +112,88 @@ namespace U8CoManager
             return args.ToArray();
         }
 
-        /// <summary>打开窗口的参数：--guide 打开「开始使用」，--installation 选择一套安装；服务名至多一个，写在任何一个后面。不是这种写法时返回 false。</summary>
-        public static bool Window(string[] args, out bool guide, out string service)
+        /// <summary>打开窗口的参数：--installation 选择一套安装；--guide 打开「开始使用」；--connect-linux 打开「连接 Linux 主机」。不是这些写法时返回 null。</summary>
+        public static WindowOptions Window(string[] args)
         {
-            List<string> rest = new List<string>(args);
-            guide = rest.Remove("--guide");
-            bool named = rest.Remove("--installation");
-            service = rest.Count == 1 && !rest[0].StartsWith("--", StringComparison.Ordinal) ? rest[0] : null;
-            return service == null ? rest.Count == 0 && !named : guide || named;
+            WindowOptions options = new WindowOptions();
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (!TakeWindowOption(options, args, ref i))
+                {
+                    return null;
+                }
+            }
+            return options;
+        }
+
+        static bool TakeWindowOption(WindowOptions options, string[] args, ref int i)
+        {
+            string arg = args[i];
+            if (arg == "--installation")
+            {
+                return TakeInstallation(options, args, ref i);
+            }
+            if (arg == "--guide")
+            {
+                return TakeGuide(options, args, ref i);
+            }
+            if (arg == "--connect-linux")
+            {
+                return TakeConnectLinux(options, args, ref i);
+            }
+            return false;
+        }
+
+        static bool TakeInstallation(WindowOptions options, string[] args, ref int i)
+        {
+            string value = TakeValue(args, ref i);
+            if (options.Service != null || value == null)
+            {
+                return false;
+            }
+            options.Service = value;
+            return true;
+        }
+
+        static bool TakeGuide(WindowOptions options, string[] args, ref int i)
+        {
+            if (options.Guide || options.ConnectLinux)
+            {
+                return false;
+            }
+            options.Guide = true;
+            string value = TakeValue(args, ref i);
+            if (value == null)
+            {
+                return true;
+            }
+            if (options.Service != null)
+            {
+                return false;
+            }
+            options.Service = value;
+            return true;
+        }
+
+        static bool TakeConnectLinux(WindowOptions options, string[] args, ref int i)
+        {
+            if (options.ConnectLinux || options.Guide)
+            {
+                return false;
+            }
+            options.ConnectLinux = true;
+            options.ConnectAddress = TakeValue(args, ref i);
+            return true;
+        }
+
+        static string TakeValue(string[] args, ref int i)
+        {
+            if (i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal))
+            {
+                return null;
+            }
+            i++;
+            return args[i];
         }
 
         /// <summary>取 name 后面的值，没有返回 null。开关名不分大小写，与服务程序一致。</summary>

@@ -211,11 +211,11 @@ namespace U8CoManager
             bool both = Backend.Installation.HasApi;
             string restarted = "U8 连接服务" + (both ? "和 API 服务" : "") + (Backend.Installation.HasEvents ? "以及事件推送服务" : "");
             string text = both ? "生成新的连接密钥，并重新启动" + restarted + "，期间调用会失败。调用方密钥保持不变。直接连接 U8 连接服务的其他程序须更新为新密钥，否则无法连接。"
-                : "生成新的连接密钥，并重新启动" + restarted + "。其他计算机上的 API 服务及直接连接的其他程序，在更新为新密钥前无法连接；更换后请在「账套与访问」重新导出连接文件。";
+                : "生成新的连接密钥，并重新启动" + restarted + "。其他计算机上的 API 服务及直接连接的其他程序，在更新为新密钥前无法连接；更换后请在「账套与访问」重新连接 Linux 主机或重新导出连接文件。";
             Shell.Open(new ConfirmDialog(Shell, "更换连接密钥", "更换并重新启动", text, delegate
             {
                 Forget(Change("正在更换连接密钥并重新启动服务", delegate { return maintenance.RotateSecret(); },
-                    both ? "连接密钥已更换。" : "连接密钥已更换。请重新导出连接文件，并在运行 API 服务的计算机上导入。"));
+                    both ? "连接密钥已更换。" : "连接密钥已更换。请在「账套与访问」重新连接 Linux 主机，或重新导出连接文件并在运行 API 服务的计算机上导入。"));
             }) { Danger = true });
         }
 

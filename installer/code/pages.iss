@@ -473,7 +473,7 @@ begin
   if not NeedRebuild(AccessPage, AccessVariant, Variant) then Exit;
   Top := 0;
   if not NewApi then begin
-    Text := 'API 服务或事件推送服务所在计算机的 IP 地址（多个用逗号分隔）';
+    Text := 'API 服务或事件推送服务所在计算机的 IP 地址（多个用逗号分隔；安装后连接 Linux 主机时可留空）';
     if LocalClients then Text := '其他需访问 U8 连接服务的计算机 IP 地址（多个用逗号分隔，无则留空）';
     BridgeClientsEdit := AddEdit(AccessPage, 0, Top, Text, False);
     BridgeClientsEdit.Text := Opt.BridgeClients;

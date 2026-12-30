@@ -354,9 +354,7 @@ begin
   Result := '';
   Opt.BridgeClients := CommaList(Opt.BridgeClients);
   Opt.ApiClients := CommaList(Opt.ApiClients);
-  if NewBridge and not LocalClients and (Opt.BridgeClients = '') then
-    Result := '请填写 API 服务或事件推送服务所在计算机的 IP 地址。'
-  else if NewApi and (Opt.ApiClients <> '') and (Opt.Pfx = '') then
+  if NewApi and (Opt.ApiClients <> '') and (Opt.Pfx = '') then
     Result := '允许其他计算机访问时，请选择 HTTPS 证书。'
   else if NewApi and (Opt.Pfx <> '') and not FileExists(Opt.Pfx) then
     Result := '未找到证书文件：' + Opt.Pfx

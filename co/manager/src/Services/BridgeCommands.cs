@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading;
 
 namespace U8CoManager
 {
@@ -149,6 +150,18 @@ namespace U8CoManager
                 args.AddRange(new string[] { "-PasswordFile", "-" });
             }
             Scripts.Run("api\\windows\\export-connection.ps1", args, locked ? request.Password + "\n" : null);
+        }
+
+        public void PairConnection(string clientAddress, bool testOnly, Action<PairEvent> onEvent, CancellationToken cancel)
+        {
+            Scripts.Stream("api\\windows\\pair-connection.ps1", PairJson.Parameters(_place, clientAddress, testOnly), delegate(JsonMap item)
+            {
+                PairEvent ev = PairJson.ReadEvent(item);
+                if (ev != null && onEvent != null)
+                {
+                    onEvent(ev);
+                }
+            }, cancel);
         }
 
         public void Diagnose(string file)

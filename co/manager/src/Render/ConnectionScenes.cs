@@ -30,8 +30,14 @@ namespace U8CoManager
         /// <summary>只装 API 服务时与 U8 连接服务的连接，取值同 /healthz；stopped 表示 API 服务没有应答。</summary>
         public string Link = "ok";
 
+        public Func<PeerReport> PeersAction;
+
         public PeerReport Peers()
         {
+            if (PeersAction != null)
+            {
+                return PeersAction();
+            }
             List<PeerInfo> peers = new List<PeerInfo>();
             PeerReport report = new PeerReport { Now = Clock, Peers = peers };
             if (Remote == "failed")
@@ -55,10 +61,12 @@ namespace U8CoManager
                 peers.Add(Refused("192.0.2.13", "clock", -312));
                 peers.Add(Peer("192.0.2.14", 9000));
                 peers[peers.Count - 1].Client = null;
+                peers[peers.Count - 1].Probe = null;
                 peers.Add(Peer("192.0.2.15", null));
                 peers.Add(Peer("192.0.2.16", 25));
                 peers[peers.Count - 1].Client = null;
                 peers[peers.Count - 1].Accepted = null;
+                peers[peers.Count - 1].Probe = null;
                 peers.Add(Refused("192.0.2.50", "address", null));
                 peers[peers.Count - 1].Allowed = false;
             }
@@ -68,7 +76,7 @@ namespace U8CoManager
         static PeerInfo Peer(string address, int? seconds)
         {
             DateTime? time = seconds == null ? (DateTime?)null : Clock.AddSeconds(-seconds.Value);
-            return new PeerInfo { Address = address, Allowed = true, Contact = time, Accepted = time, Client = time == null ? null : "u8co-api/" + Sample.Release };
+            return new PeerInfo { Address = address, Allowed = true, Contact = time, Accepted = time, Probe = time, Client = time == null ? null : "u8co-api/" + Sample.Release };
         }
 
         static PeerInfo Refused(string address, string kind, int? skew)

@@ -279,3 +279,13 @@ function ReadOnlyAccounts: String;
 begin
   Result := ListWithout(Opt.Accounts, Opt.WritableAccounts);
 end;
+
+{ 逗号分隔名单里的第一项；为空时返回空串。 }
+function FirstItem(const List: String): String;
+var
+  P: Integer;
+begin
+  Result := CommaList(List);
+  P := Pos(',', Result);
+  if P > 0 then Result := Copy(Result, 1, P - 1);
+end;

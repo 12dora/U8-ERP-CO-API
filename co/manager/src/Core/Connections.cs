@@ -104,6 +104,52 @@ namespace U8CoManager
                 : new BridgeLink { Answered = true, State = map.Flag("configured") ? map.Text("bridge") : null, Checked = map.Time("bridge_checked_at") };
         }
 
+        /// <summary>某台计算机的连接状态；不在报告中时返回 null。</summary>
+        public static ConnectionRow ForClient(PeerReport report, string address)
+        {
+            return ForClient(report, address, null);
+        }
+
+        /// <summary>某台计算机的连接状态；指定 probeAfter 时，须在该时间之后收到 API 服务的正常定时检查才视为正常。</summary>
+        public static ConnectionRow ForClient(PeerReport report, string address, DateTime? probeAfter)
+        {
+            PeerInfo peer = Find(report, address);
+            if (peer == null)
+            {
+                return null;
+            }
+            ConnectionRow row = Row(peer, report.Now);
+            if (probeAfter == null || row.Level != Level.Good)
+            {
+                return row;
+            }
+            return HasFreshProbe(peer, probeAfter.Value) ? row : Refused(peer, row.Name, Detail(peer));
+        }
+
+        static PeerInfo Find(PeerReport report, string address)
+        {
+            if (report == null || report.Peers == null || string.IsNullOrEmpty(address))
+            {
+                return null;
+            }
+            foreach (PeerInfo peer in report.Peers)
+            {
+                if (string.Equals(peer.Address, address, StringComparison.OrdinalIgnoreCase))
+                {
+                    return peer;
+                }
+            }
+            return null;
+        }
+
+        // 定时检查的时间不表示是否通过：同一时间或之后有被拒绝的请求时，不能据此判断连接正常。
+        static bool HasFreshProbe(PeerInfo peer, DateTime after)
+        {
+            return peer.Probe != null && peer.Probe.Value > after
+                && peer.Accepted != null && peer.Accepted.Value >= peer.Probe.Value
+                && (peer.ProblemTime == null || peer.ProblemTime.Value < peer.Probe.Value);
+        }
+
         /// <summary>每台计算机一行，本机的多个地址合成一行。本机没有 API 服务、也没有程序连接过时不列本机。</summary>
         public static List<ConnectionRow> Rows(PeerReport report, bool hasApi)
         {
@@ -171,7 +217,7 @@ namespace U8CoManager
                 case "signature":
                     return new ConnectionRow(name, Level.Bad, "连接密钥不一致", detail, peer.Local
                         ? "请在「诊断」页更换连接密钥，本机的两个服务将同步使用新密钥。"
-                        : "请在「账套与访问」中重新导出连接文件，并在目标计算机上导入。");
+                        : "请在「账套与访问」中重新连接 Linux 主机，或重新导出连接文件并在目标计算机上导入。");
                 case "clock":
                     return new ConnectionRow(name, Level.Bad, "时间偏差 " + Math.Abs(peer.Skew ?? 0) + " 秒", detail,
                         "请校对双方计算机的系统时间，偏差超过 120 秒的请求将被拒绝。");

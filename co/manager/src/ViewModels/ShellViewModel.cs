@@ -148,6 +148,10 @@ namespace U8CoManager
                 _seconds++;
                 Changed("ActivityTime");
             }
+            if (_dialog != null)
+            {
+                _dialog.Tick();
+            }
         }
 
         public void Open(DialogViewModel dialog)

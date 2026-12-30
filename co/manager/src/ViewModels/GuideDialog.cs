@@ -60,6 +60,7 @@ namespace U8CoManager
             Login = LoginRequest.Today();
             Back = new Command(delegate { Go(_step - 1); }, delegate { return !Working; });
             Keys = new Command(delegate { Shell.Show<KeysViewModel>(); }, delegate { return !Working; });
+            ConnectLinux = new Command(delegate { Shell.Show<AccessViewModel>().OpenLinuxConnect(null); }, delegate { return !Working && !Shell.Busy; });
             Export = new Command(delegate { Shell.Show<AccessViewModel>().ExportConnection.Execute(null); }, delegate { return !Working && !Shell.Busy; });
             Docs = new Command(OpenDocs);
             SetAcceptText(StepText());
@@ -70,6 +71,7 @@ namespace U8CoManager
         public GuideType[] Types { get; private set; }
         public ICommand Back { get; private set; }
         public ICommand Keys { get; private set; }
+        public ICommand ConnectLinux { get; private set; }
         public ICommand Export { get; private set; }
         public ICommand Docs { get; private set; }
 

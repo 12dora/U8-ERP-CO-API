@@ -83,7 +83,11 @@
             </ComboBox>
           </local:SettingRow>
           <Border Style="{StaticResource RowLine}"/>
-          <local:SettingRow Title="连接文件" Text="API 服务安装于其他计算机时，导出后在目标计算机上导入">
+          <local:SettingRow Title="Linux 主机" Text="生成安装命令，在目标 Linux 主机上自动部署并连接 API 服务">
+            <Button Content="连接 Linux 主机" Command="{Binding ConnectLinux}"/>
+          </local:SettingRow>
+          <Border Style="{StaticResource RowLine}"/>
+          <local:SettingRow Title="连接文件" Text="导出后在目标计算机上导入，适用于其他 Windows 计算机或离线部署">
             <Button Content="导出连接文件" Command="{Binding ExportConnection}"/>
           </local:SettingRow>
         </StackPanel>

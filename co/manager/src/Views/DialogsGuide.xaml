@@ -76,8 +76,11 @@
       <StackPanel Style="{StaticResource GuidePanel}" Visibility="{Binding OnRead, Converter={StaticResource Show}}">
         <ContentControl Content="{Binding LoginText}" ContentTemplate="{StaticResource GuideGood}" Focusable="False"/>
         <StackPanel Margin="0,0,0,16" Visibility="{Binding NoApi, Converter={StaticResource Show}}">
-          <TextBlock Style="{StaticResource Para}" Text="API 服务运行于其他计算机时：先导出连接文件，在目标计算机安装 API 服务时导入，再填写其地址。"/>
-          <Button Content="导出连接文件" Command="{Binding Export}" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+          <TextBlock Style="{StaticResource Para}" Text="API 服务运行于其他计算机时：先连接 Linux 主机或导出连接文件完成部署，再填写其地址。"/>
+          <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+            <Button Content="连接 Linux 主机" Command="{Binding ConnectLinux}" Margin="0,0,8,0"/>
+            <Button Content="导出连接文件" Command="{Binding Export}"/>
+          </StackPanel>
         </StackPanel>
         <local:Field Label="单据类型"><ComboBox ItemsSource="{Binding Types}" SelectedItem="{Binding Type}"/></local:Field>
         <local:Field Label="API 服务地址" Hint="{Binding AddressHint}"><TextBox Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" Tag="例如 https://u8co.example.com"/></local:Field>

@@ -114,4 +114,59 @@
       <TextBlock Style="{StaticResource Para}" Foreground="{StaticResource Warn}" Text="文件包含连接密钥，导入后请删除。"/>
     </StackPanel>
   </DataTemplate>
+
+  <DataTemplate DataType="{x:Type local:LinuxConnectDialog}">
+    <StackPanel>
+      <TextBlock Style="{StaticResource Para}" Text="{Binding Intro}" Margin="0,0,0,16"/>
+      <local:Field Label="Linux 主机地址" Margin="0">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="测试连接" Command="{Binding Test}" MinWidth="96" Margin="8,0,0,0"/>
+          <TextBox Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditAddress}" Tag="例如 192.0.2.20"/>
+        </DockPanel>
+      </local:Field>
+
+      <Border x:Name="StateBox" Background="{StaticResource SurfacePressed}" CornerRadius="{StaticResource Radius}" Padding="12,10" Margin="0,16,0,0"
+              Visibility="{Binding HasState, Converter={StaticResource Show}}">
+        <StackPanel>
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Small}" Text="{Binding RemainingText}" VerticalAlignment="Center"
+                       Visibility="{Binding ShowRemaining, Converter={StaticResource Show}}"/>
+            <local:Badge Level="{Binding StateLevel}" Text="{Binding StateText}"/>
+          </DockPanel>
+          <TextBlock x:Name="Detail" Style="{StaticResource Para}" Text="{Binding StateDetail}" Margin="0,6,0,0"/>
+        </StackPanel>
+      </Border>
+
+      <StackPanel Margin="0,16,0,0" Visibility="{Binding HasCommand, Converter={StaticResource Show}}">
+        <TextBlock Style="{StaticResource Small}" Text="安装命令" Margin="0,0,0,6"/>
+        <TextBox Text="{Binding InstallCommand, Mode=OneWay}" IsReadOnly="True" FontFamily="{StaticResource CodeFont}" FontSize="{StaticResource Size.Small}"
+                 TextWrapping="Wrap" Height="Auto" Padding="8,8" AutomationProperties.Name="安装命令"/>
+        <Button Tag="Copy" Content="{Binding CopyText}" Command="{Binding Copy}" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+      </StackPanel>
+
+      <Border Background="{StaticResource Back}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="{StaticResource Radius}"
+              Padding="12,8" Margin="0,16,0,0" Visibility="{Binding HasChecks, Converter={StaticResource Show}}">
+        <StackPanel>
+          <TextBlock Style="{StaticResource Small}" Text="检查结果" Margin="0,0,0,4"/>
+          <ItemsControl ItemsSource="{Binding Checks}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Grid Margin="0,4">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="72"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <local:Badge Level="{Binding Level}" Text="{Binding LevelText}" VerticalAlignment="Top" Height="22"/>
+                  <TextBlock Grid.Column="1" Style="{StaticResource Para}" Text="{Binding Text}"/>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+    <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding StateLevel}" Value="Good"><Setter TargetName="StateBox" Property="Background" Value="{StaticResource GoodSoft}"/></DataTrigger>
+      <DataTrigger Binding="{Binding StateLevel}" Value="Warn"><Setter TargetName="StateBox" Property="Background" Value="{StaticResource WarnSoft}"/></DataTrigger>
+      <DataTrigger Binding="{Binding StateLevel}" Value="Bad"><Setter TargetName="StateBox" Property="Background" Value="{StaticResource BadSoft}"/></DataTrigger>
+      <DataTrigger Binding="{Binding StateDetail}" Value="{x:Null}"><Setter TargetName="Detail" Property="Visibility" Value="Collapsed"/></DataTrigger>
+    </DataTemplate.Triggers>
+  </DataTemplate>
 </ResourceDictionary>

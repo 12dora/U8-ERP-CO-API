@@ -17,6 +17,11 @@ begin
   TNewButton(Sender).Caption := '已复制';
 end;
 
+function HasManagerInstalled: Boolean;
+begin
+  Result := WizardIsComponentSelected('manager') or FileExists(ExpandConstant('{app}\manager\u8co-manager.exe'));
+end;
+
 procedure OpenManager(Sender: TObject);
 var
   Code: Integer;
@@ -25,6 +30,18 @@ begin
   Params := GetManagerParams('');
   { 有服务没装好时先处理问题，不打开“开始使用”；它也不适用于只有事件推送服务的计算机。 }
   if not StepsFailed and (BridgeSelected or HasBridge or ApiSelected or HasApi) then Params := Params + ' --guide';
+  if not ShellExec('open', ExpandConstant('{app}\manager\u8co-manager.exe'), Params, ExpandConstant('{app}\manager'), SW_SHOWNORMAL, ewNoWait, Code) then
+    ErrorBox('无法打开管理工具：' + SysErrorMessage(Code));
+end;
+
+procedure ConnectLinux(Sender: TObject);
+var
+  Code: Integer;
+  Params, Client: String;
+begin
+  Params := GetManagerParams('') + ' --connect-linux';
+  Client := FirstItem(Opt.BridgeClients);
+  if Client <> '' then Params := Params + ' ' + Client;
   if not ShellExec('open', ExpandConstant('{app}\manager\u8co-manager.exe'), Params, ExpandConstant('{app}\manager'), SW_SHOWNORMAL, ewNoWait, Code) then
     ErrorBox('无法打开管理工具：' + SysErrorMessage(Code));
 end;
@@ -51,8 +68,12 @@ begin
   Result := '';
   if StepsFailed then
     Result := '已复制的程序文件和已写入的设置会保留。处理上述问题后重新运行安装程序即可继续。' + #10 + '安装日志：' + ExpandConstant('{log}')
-  else if BridgeSelected and not LocalClients then
-    Result := '下一步：导出连接文件，用于在其他计算机上安装 API 服务或事件推送服务。文件包含连接密钥，请使用安全方式传送，导入后删除。'
+  else if BridgeSelected and not LocalClients then begin
+    if HasManagerInstalled then
+      Result := '下一步：单击「连接 Linux 主机」生成安装命令，在 Linux 主机上部署 API 服务；或导出连接文件，用于在其他计算机上安装 API 服务或事件推送服务（文件包含连接密钥，请使用安全方式传送，导入后删除）。'
+    else
+      Result := '下一步：导出连接文件，用于在其他计算机上安装 API 服务或事件推送服务。文件包含连接密钥，请使用安全方式传送，导入后删除。';
+  end
   else if ApiIsNew then begin
     Result := '下一步：打开管理工具，单击「开始使用」测试登录、读取一张单据并复制调用示例。';
     if KeyToken <> '' then Result := Result + '其中须填写上述调用方密钥。';
@@ -119,7 +140,7 @@ begin
   Button := TNewButton.Create(WizardForm);
   Button.Parent := Page;
   Button.Caption := Caption;
-  Button.SetBounds(Left, Top, ScaleX(120), ScaleY(24));
+  Button.SetBounds(Left, Top, ScaleX(128), ScaleY(24));
   Button.OnClick := Click;
 end;
 
@@ -145,11 +166,15 @@ begin
   if PushSecret <> '' then AddPushSecret(Page, Left, Width, Top);
   if WizardIsComponentSelected('manager') then begin
     AddPageButton(Page, Left, Bottom - ScaleY(24), '打开管理工具', @OpenManager);
-    Left := Left + ScaleX(128);
+    Left := Left + ScaleX(136);
   end;
   if BridgeOutcome.Done and not ApiSelected and not HasApi then begin
+    if HasManagerInstalled then begin
+      AddPageButton(Page, Left, Bottom - ScaleY(24), '连接 Linux 主机', @ConnectLinux);
+      Left := Left + ScaleX(136);
+    end;
     AddPageButton(Page, Left, Bottom - ScaleY(24), '导出连接文件', @ExportConnection);
-    Left := Left + ScaleX(128);
+    Left := Left + ScaleX(136);
   end;
   if Left > ScaleX(24) then Bottom := Bottom - ScaleY(36);
   Left := ScaleX(24);

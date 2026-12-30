@@ -24,7 +24,9 @@ namespace U8CoManager
                 PairsEvents, OffersEventsPage, BuildsEventsArguments, ReadsEventsSettings, DescribesEventsState, DescribesBlockedEvent, MergesEventErrors,
                 KeepsSecretWithItsInstallation, RejectsKnownEventAccount, ReadsWindowArguments, ChecksLiveReport, MarksStoredReport, ShowsOnlyOrigin, DescribesScriptResult,
                 ShowsSecretOnRequest, ShowsOnlyLatestEvents, DropsEventTestOfOtherSettings, ReadsListenerSwitch, ReadsTestExitCodes, PrefersStructuredHead, KeepsWaitingEventsOnRemove,
-                ReadsAccountNames, DescribesAccessChangesWithNames, ShowsAccountNamesOnPages
+                ReadsAccountNames, DescribesAccessChangesWithNames, ShowsAccountNamesOnPages,
+                BuildsPairArguments, ReadsPairEvents, FindsClientConnection, TransitionsLinuxConnectStates, CancelsLinuxConnectOnCloseAndEdit, HandlesLinuxConnectFailuresAndTest,
+                RequiresFreshProbeAfterPairing, DisablesTestWhilePairingOrVerifying, KeepsAllowedHostInAccessPage, WarnsBeforeGeneratingLinuxCommand
             };
             int failed = 0;
             foreach (Action test in tests)

@@ -56,16 +56,46 @@ begin
   end;
 end;
 
+{ 未填写目标计算机 IP 时询问一次。返回 False 表示取消。 }
+function AskExportClient(var Client: String): Boolean;
+var
+  Form: TSetupForm;
+  Edit: TPasswordEdit;
+  Top: Integer;
+begin
+  Form := CreateCustomForm(ScaleX(400), ScaleY(130), False, False);
+  try
+    Form.Caption := '目标计算机地址';
+    Top := ScaleY(16);
+    Edit := AddFormEdit(Form, Top, '运行 API 服务或事件推送服务的计算机 IP 地址');
+    Edit.Password := False;
+    AddFormButton(Form, 1, mrOk, '确定').Default := True;
+    AddFormButton(Form, 0, mrCancel, '取消').Cancel := True;
+    Form.ActiveControl := Edit;
+    Result := False;
+    while not Result do begin
+      if Form.ShowModal <> mrOk then Exit;
+      Client := CommaList(Edit.Text);
+      if Client = '' then ErrorBox('请填写目标计算机的 IP 地址。')
+      else if BadValue(Client) then ErrorBox('所填内容不能包含引号，且不能以连字符开头。')
+      else Result := True;
+    end;
+  finally
+    Form.Free;
+  end;
+end;
+
 procedure ExportConnection(Sender: TObject);
 var
-  FileName, Password, PasswordFile, Params: String;
+  FileName, Client, Password, PasswordFile, Params: String;
   R: TToolResult;
 begin
   FileName := 'u8co.u8co-connect';
   if not GetSaveFileName('保存连接文件', FileName, ExpandConstant('{userdocs}'), '连接文件 (*.u8co-connect)|*.u8co-connect', 'u8co-connect') then Exit;
-  if BadValue(FileName) or not AskExportPassword(Password) then Exit;
+  Client := Opt.BridgeClients;
+  if BadValue(FileName) or ((Client = '') and not AskExportClient(Client)) or not AskExportPassword(Password) then Exit;
   { 覆盖已有文件由保存对话框确认过。 }
-  Params := Arg('OutFile', FileName) + Arg('ClientAddress', Opt.BridgeClients) + Arg('BridgeRoot', Opt.BridgeRoot) +
+  Params := Arg('OutFile', FileName) + Arg('ClientAddress', Client) + Arg('BridgeRoot', Opt.BridgeRoot) +
     Arg('BridgeServiceName', BridgeService) + Arg('Root', Opt.ApiRoot) + Arg('ServiceName', ApiService) + ' -Force';
   PasswordFile := '';
   TNewButton(Sender).Enabled := False;

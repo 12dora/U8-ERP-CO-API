@@ -16,8 +16,8 @@ namespace U8CoManager
         readonly ShellViewModel _shell;
         readonly ShellView _view;
 
-        /// <summary>guide 为真时，打开后显示「开始使用」。</summary>
-        public MainWindow(ShellViewModel shell, bool guide)
+        /// <summary>按启动开关打开主窗口和初始对话框。</summary>
+        public MainWindow(ShellViewModel shell, WindowOptions options)
         {
             _shell = shell;
             Title = Texts.Product;
@@ -43,9 +43,17 @@ namespace U8CoManager
             Loaded += delegate
             {
                 shell.Page = shell.Pages[0];
-                if (guide && shell.Backend != null)
+                if (options == null || shell.Backend == null)
+                {
+                    return;
+                }
+                if (options.Guide)
                 {
                     shell.Open(new GuideDialog(shell));
+                }
+                else if (options.ConnectLinux && shell.Backend.Installation.HasBridge)
+                {
+                    shell.Show<AccessViewModel>().OpenLinuxConnect(options.ConnectAddress);
                 }
             };
         }
@@ -68,6 +76,10 @@ namespace U8CoManager
             {
                 MessageBox.Show(this, _shell.Activity + "，请等待完成后再关闭。", Texts.Product, MessageBoxButton.OK, MessageBoxImage.Information);
                 e.Cancel = true;
+            }
+            else
+            {
+                _shell.CloseDialog();
             }
             base.OnClosing(e);
         }

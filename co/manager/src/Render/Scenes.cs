@@ -25,6 +25,7 @@ namespace U8CoManager
             OidcScenes.Add(list);
             AccessScenes(list);
             AccessDialogScenes(list);
+            LinuxConnectScenes.Add(list);
             PolicyScenes.Add(list);
             UsageScenes.Add(list);
             DiagnosticScenes(list);

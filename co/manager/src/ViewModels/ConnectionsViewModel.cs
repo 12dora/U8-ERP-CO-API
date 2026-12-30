@@ -116,7 +116,7 @@ namespace U8CoManager
                 return Only("U8 连接服务未运行，启动后将显示各计算机连接状态。");
             }
             data.Rows = Connections.Rows(backend.Bridge.Peers(), backend.Installation.HasApi);
-            return data.Rows.Count > 0 ? data : Only("暂无计算机连接。请在「账套与访问」中添加允许访问的计算机，并导出连接文件。");
+            return data.Rows.Count > 0 ? data : Only("暂无计算机连接。请在「账套与访问」中连接 Linux 主机，或添加允许访问的计算机并导出连接文件。");
         }
     }
 }
